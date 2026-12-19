@@ -1,0 +1,439 @@
+package com.wak.app
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import kotlin.math.abs
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var webView: WebView
+    private lateinit var scriptStore: ScriptStore
+
+    private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingWebPermissionRequest: PermissionRequest? = null
+    private var lastBackPressTime = 0L
+    private var notifCounter = 100
+
+    private val fileChooserLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val callback = filePathCallback ?: return@registerForActivityResult
+        filePathCallback = null
+
+        if (result.resultCode != Activity.RESULT_OK || result.data == null) {
+            callback.onReceiveValue(null)
+            return@registerForActivityResult
+        }
+
+        val data = result.data
+        val uris = mutableListOf<Uri>()
+        val clip = data?.clipData
+        if (clip != null) {
+            for (i in 0 until clip.itemCount) {
+                clip.getItemAt(i).uri?.let { uris.add(it) }
+            }
+        } else {
+            data?.data?.let { uris.add(it) }
+        }
+        callback.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
+    }
+
+    private val mediaPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val req = pendingWebPermissionRequest ?: return@registerForActivityResult
+        pendingWebPermissionRequest = null
+
+        val allGranted = grants.values.all { it }
+        if (allGranted) {
+            req.grant(req.resources)
+        } else {
+            req.deny()
+            Toast.makeText(this, "Brak uprawnień mikrofonu/kamery", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private val notifPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
+    @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        scriptStore = ScriptStore(this)
+        createNotificationChannel()
+        requestNotificationPermissionIfNeeded()
+
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#090D1A"))
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        webView = WebView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            setBackgroundColor(Color.parseColor("#090D1A"))
+        }
+
+        configureWebView(webView)
+        root.addView(webView)
+
+        val wakFab = createFloatingButton()
+        root.addView(wakFab)
+
+        setContentView(root)
+        setupBackNavigation()
+
+        if (savedInstanceState != null) {
+            webView.restoreState(savedInstanceState)
+        } else {
+            webView.loadUrl(WA_URL)
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configureWebView(wv: WebView) {
+        WebView.setWebContentsDebuggingEnabled(true)
+
+        val cookieManager = CookieManager.getInstance()
+        cookieManager.setAcceptCookie(true)
+        cookieManager.setAcceptThirdPartyCookies(wv, true)
+
+        wv.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            allowFileAccess = true
+            allowContentAccess = true
+            mediaPlaybackRequiresUserGesture = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            useWideViewPort = true
+            loadWithOverviewMode = false
+            setSupportZoom(false)
+            builtInZoomControls = false
+            displayZoomControls = false
+            userAgentString = DESKTOP_UA
+            cacheMode = WebSettings.LOAD_DEFAULT
+        }
+
+        wv.addJavascriptInterface(WakBridge(), "WAk")
+
+        wv.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val uri = request?.url ?: return false
+                val host = uri.host.orEmpty().lowercase()
+                if (host.endsWith("whatsapp.com") || host.endsWith("whatsapp.net")) {
+                    return false
+                }
+                return try {
+                    startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                if (url != null && url.contains("web.whatsapp.com")) {
+                    injectAllScripts()
+                }
+            }
+        }
+
+        wv.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                webView: WebView?,
+                callback: ValueCallback<Array<Uri>>?,
+                params: FileChooserParams?
+            ): Boolean {
+                filePathCallback?.onReceiveValue(null)
+                filePathCallback = callback
+
+                val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    val accept = params?.acceptTypes?.filter { it.isNotBlank() }
+                    if (!accept.isNullOrEmpty() && accept.size == 1 && accept[0].contains("/")) {
+                        type = accept[0]
+                    }
+                    if (params?.mode == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                        putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    }
+                }
+                return try {
+                    fileChooserLauncher.launch(Intent.createChooser(intent, "Wybierz plik"))
+                    true
+                } catch (_: Exception) {
+                    filePathCallback = null
+                    false
+                }
+            }
+
+            override fun onPermissionRequest(request: PermissionRequest?) {
+                val req = request ?: return
+                runOnUiThread {
+                    val needed = mutableListOf<String>()
+                    if (req.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) {
+                        if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                            needed.add(Manifest.permission.RECORD_AUDIO)
+                        }
+                    }
+                    if (req.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) {
+                        if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                            needed.add(Manifest.permission.CAMERA)
+                        }
+                    }
+
+                    if (needed.isEmpty()) {
+                        req.grant(req.resources)
+                    } else {
+                        pendingWebPermissionRequest = req
+                        mediaPermissionLauncher.launch(needed.toTypedArray())
+                    }
+                }
+            }
+        }
+    }
+
+    private fun injectAllScripts() {
+        if (scriptStore.isMobileViewEnabled()) {
+            val mobileJs = scriptStore.readAssetScript("wa_mobile_view.js")
+            if (mobileJs.isNotBlank()) {
+                evalSafe("WA Mobile View", mobileJs)
+            }
+        }
+
+        val scripts = scriptStore.loadAll()
+        for (s in scripts) {
+            if (s.enabled && s.code.isNotBlank()) {
+                evalSafe(s.name, s.code)
+            }
+        }
+    }
+
+    private fun evalSafe(name: String, rawJs: String) {
+        val escapedName = name.replace("\\", "\\\\").replace("'", "\\'")
+        val wrapped = "try {\n$rawJs\n} catch (e) { console.error('[WAk Error in $escapedName]', e); }"
+        webView.evaluateJavascript(wrapped, null)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun createFloatingButton(): ImageButton {
+        val sizePx = dp(44)
+        val marginPx = dp(12)
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+
+        val btn = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_wak_fab)
+            setBackgroundResource(R.drawable.bg_wak_fab)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            contentDescription = "WAk Menedżer skryptów"
+            elevation = dp(10).toFloat()
+            alpha = 0.88f
+            layoutParams = FrameLayout.LayoutParams(sizePx, sizePx).apply {
+                gravity = Gravity.END or Gravity.BOTTOM
+                rightMargin = marginPx
+                bottomMargin = dp(82)
+            }
+        }
+
+        var dX = 0f
+        var dY = 0f
+        var startRawX = 0f
+        var startRawY = 0f
+        var moved = false
+
+        btn.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    dX = v.x - event.rawX
+                    dY = v.y - event.rawY
+                    startRawX = event.rawX
+                    startRawY = event.rawY
+                    moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (abs(event.rawX - startRawX) > slop || abs(event.rawY - startRawY) > slop) {
+                        moved = true
+                    }
+                    if (moved) {
+                        val parent = v.parent as ViewGroup
+                        val nextX = (event.rawX + dX).coerceIn(0f, (parent.width - v.width).toFloat())
+                        val nextY = (event.rawY + dY).coerceIn(0f, (parent.height - v.height).toFloat())
+                        v.x = nextX
+                        v.y = nextY
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!moved) {
+                        openScriptsManager()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+
+        return btn
+    }
+
+    private fun openScriptsManager() {
+        ScriptsManagerDialog(this, scriptStore) {
+            webView.reload()
+        }.show()
+    }
+
+    private fun setupBackNavigation() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                webView.evaluateJavascript("(function(){ return window.__wakHandleBack ? window.__wakHandleBack() : false; })()") { res ->
+                    if (res == "true") return@evaluateJavascript
+                    val now = System.currentTimeMillis()
+                    if (now - lastBackPressTime < 2000L) {
+                        finish()
+                    } else {
+                        lastBackPressTime = now
+                        Toast.makeText(this@MainActivity, "Naciśnij Wstecz ponownie, aby wyjść", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        })
+    }
+
+    private fun createNotificationChannel() {
+        val channel = NotificationChannel(
+            NOTIF_CHANNEL_ID,
+            "Wiadomości WAk",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Powiadomienia ze skryptów WAk"
+        }
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.createNotificationChannel(channel)
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    private fun showNativeNotification(title: String, body: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            this,
+            0,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notif = NotificationCompat.Builder(this, NOTIF_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_wak_fab)
+            .setContentTitle(title.ifBlank { "WAk" })
+            .setContentText(body)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(notifCounter++, notif)
+    }
+
+    inner class WakBridge {
+        @JavascriptInterface
+        fun openManager() {
+            runOnUiThread { openScriptsManager() }
+        }
+
+        @JavascriptInterface
+        fun reload() {
+            runOnUiThread { webView.reload() }
+        }
+
+        @JavascriptInterface
+        fun toast(message: String) {
+            runOnUiThread {
+                Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        @JavascriptInterface
+        fun notify(title: String, body: String) {
+            runOnUiThread { showNativeNotification(title, body) }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        webView.saveState(outState)
+    }
+
+    override fun onDestroy() {
+        webView.destroy()
+        super.onDestroy()
+    }
+
+    private fun dp(value: Int): Int {
+        return (value * resources.displayMetrics.density).toInt()
+    }
+
+    companion object {
+        private const val WA_URL = "https://web.whatsapp.com"
+        private const val NOTIF_CHANNEL_ID = "wak_messages"
+        private const val DESKTOP_UA =
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    }
+}
