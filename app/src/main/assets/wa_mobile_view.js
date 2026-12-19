@@ -1,21 +1,28 @@
 (() => {
-  if (window.__wakMobileViewV5) return;
-  window.__wakMobileViewV5 = true;
+  if (window.__wakMobileViewV61) return;
+  window.__wakMobileViewV61 = true;
 
-  // Wyczyść stare arkusze i klasy z v1–v4
+  // Wyczyść stare arkusze i elementy z v1–v6
   [
     "wak-mobile-view-style",
     "wak-mobile-view-v2-style",
     "wak-mobile-view-v3-style",
-    "wak-mobile-view-v4-style"
+    "wak-mobile-view-v4-style",
+    "wak-mobile-view-v5-style",
+    "wak-mobile-view-v6-style"
   ].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.remove();
   });
+  ["wak-bottom-nav", "wak-fabs-wrap", "wak-calls-fab"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.remove();
+  });
   document.documentElement.classList.remove(
-    "wak-v2", "wak-v3", "wak-v4",
+    "wak-v2", "wak-v3", "wak-v4", "wak-v5", "wak-v6",
     "wak-view-login", "wak-view-list", "wak-view-chat",
-    "wak-mode-login", "wak-mode-list", "wak-mode-chat", "wak-mode-info", "wak-has-ldrawer"
+    "wak-mode-login", "wak-mode-list", "wak-mode-chat", "wak-mode-info",
+    "wak-has-ldrawer", "wak-drawer-open", "wak-kbd-open", "wak-tab-chats", "wak-tab-calls"
   );
 
   let vp = document.querySelector('meta[name="viewport"]');
@@ -27,10 +34,10 @@
   vp.content = "width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover";
 
   const style = document.createElement("style");
-  style.id = "wak-mobile-view-v5-style";
+  style.id = "wak-mobile-view-v61-style";
   style.textContent = `
-    html.wak-v5,
-    html.wak-v5 body {
+    html.wak-v61,
+    html.wak-v61 body {
       width: 100vw !important;
       max-width: 100vw !important;
       height: 100dvh !important;
@@ -39,15 +46,36 @@
       overflow: hidden !important;
     }
 
-    html.wak-v5 #app,
-    html.wak-v5 .wak-unlock {
+    /* Natywna ciemna paleta Android WhatsApp (tylko gdy WA Glassmorphism jest wyłączony) */
+    html.wak-v61:not(.wa-glass-on),
+    html.wak-v61:not(.wa-glass-on) body {
+      background-color: #0b141a !important;
+      --app-background: #0b141a !important;
+      --app-background-deeper: #0b141a !important;
+      --background-default: #0b141a !important;
+      --panel-background: #0b141a !important;
+      --panel-background-deeper: #0b141a !important;
+      --panel-header-background: #0b141a !important;
+      --conversation-panel-background: #0b141a !important;
+      --compose-panel-background: #0b141a !important;
+      --rich-text-panel-background: #0b141a !important;
+      --search-container-background: #0b141a !important;
+      --search-input-background: #1f2c34 !important;
+      --compose-input-background: #1f2c34 !important;
+      --WDS-surface-default: #0b141a !important;
+      --WDS-surface-emphasized: #16222a !important;
+      --border-list: rgba(255, 255, 255, 0.04) !important;
+      --border-stronger: rgba(255, 255, 255, 0.06) !important;
+    }
+
+    html.wak-v61 #app,
+    html.wak-v61 .wak-unlock {
       min-width: 0 !important;
       max-width: 100vw !important;
       box-sizing: border-box !important;
     }
 
-    /* Główny rząd: poziomy flex */
-    html.wak-v5 .wak-outer-row {
+    html.wak-v61 .wak-outer-row {
       display: flex !important;
       flex-direction: row !important;
       width: 100vw !important;
@@ -57,37 +85,35 @@
       overflow: hidden !important;
     }
 
-    /* Wąski lewy pasek ikon */
-    html.wak-v5 .wak-rail-col {
-      flex: 0 0 52px !important;
+    /* Oryginalny desktopowy pasek boczny schowany poza ekranem */
+    html.wak-v61 .wak-rail-col {
+      position: fixed !important;
+      left: -9999px !important;
+      top: 0 !important;
       width: 52px !important;
-      min-width: 52px !important;
-      max-width: 52px !important;
-      height: 100% !important;
+      height: 100vh !important;
+      opacity: 0 !important;
+      pointer-events: none !important;
       overflow: hidden !important;
-      z-index: 5 !important;
     }
 
-    html.wak-v5.wak-mode-chat .wak-rail-col,
-    html.wak-v5.wak-mode-info .wak-rail-col {
-      display: none !important;
-    }
-
-    /* Kontener roboczy obok paska ikon */
-    html.wak-v5 .wak-workspace {
+    html.wak-v61 .wak-workspace {
       display: flex !important;
       flex-direction: row !important;
-      flex: 1 1 0% !important;
-      width: auto !important;
+      flex: 1 1 100% !important;
+      width: 100vw !important;
       min-width: 0 !important;
-      max-width: 100% !important;
-      height: 100% !important;
+      max-width: 100vw !important;
+      height: 100dvh !important;
       position: relative !important;
       overflow: hidden !important;
     }
 
-    /* Aktywna kolumna / zakładka / szuflada / czat na 100% dostępnej szerokości */
-    html.wak-v5 .wak-pane-full {
+    html.wak-v61.wak-mode-list:not(.wak-drawer-open):not(.wak-kbd-open) .wak-workspace {
+      height: calc(100dvh - 64px) !important;
+    }
+
+    html.wak-v61 .wak-pane-full {
       flex: 1 1 100% !important;
       flex-basis: 100% !important;
       width: 100% !important;
@@ -99,41 +125,361 @@
       box-sizing: border-box !important;
     }
 
-    html.wak-v5 .wak-pane-hide {
+    html.wak-v61 .wak-pane-hide,
+    html.wak-v61 .wak-banner-hide {
       display: none !important;
     }
 
-    /* Otwarty czat */
-    html.wak-v5.wak-mode-chat #main {
+    /* Ekran kafelków połączeń (Rozpocznij rozmowę / Link / Zadzwoń pod numer) bez nachodzenia napisu */
+    html.wak-v61 .wak-calls-actions-pane {
+      overflow-y: auto !important;
+      overflow-x: hidden !important;
+      padding: 16px 12px 84px 12px !important;
+      box-sizing: border-box !important;
+    }
+    html.wak-v61 .wak-calls-actions-pane .wak-calls-enc-fix {
+      position: static !important;
+      inset: auto !important;
+      margin-top: 28px !important;
+      padding: 0 12px 12px 12px !important;
+      text-align: center !important;
+    }
+
+    /* === LISTA CZATÓW === */
+    html.wak-v61 .wak-hide-top-newchat {
+      position: absolute !important;
+      opacity: 0 !important;
+      pointer-events: none !important;
+      width: 1px !important;
+      height: 1px !important;
+      overflow: hidden !important;
+    }
+
+    html.wak-v61.wak-mode-list:not(.wa-glass-on) #pane-side [aria-selected="true"],
+    html.wak-v61.wak-mode-list:not(.wa-glass-on) #pane-side [aria-selected="true"] > div {
+      background-color: transparent !important;
+    }
+
+    html.wak-v61 #side > header {
+      padding-left: 16px !important;
+      padding-right: 10px !important;
+      border-bottom: none !important;
+    }
+
+    /* === EKRAN CZATU === */
+    html.wak-v61.wak-mode-chat #main {
       width: 100vw !important;
       max-width: 100vw !important;
       min-width: 0 !important;
       flex: 1 1 100% !important;
     }
 
-    html.wak-v5.wak-mode-chat #main header,
-    html.wak-v5.wak-mode-chat #main footer {
+    html.wak-v61.wak-mode-chat #main header {
       max-width: 100vw !important;
       min-width: 0 !important;
+      padding-left: 4px !important;
+      padding-right: 4px !important;
+      gap: 4px !important;
       box-sizing: border-box !important;
     }
 
-    html.wak-v5.wak-mode-chat #main footer {
+    html.wak-v61.wak-mode-chat #main header .wak-hide-chat-search {
+      display: none !important;
+    }
+
+    html.wak-v61.wak-mode-chat #main header button,
+    html.wak-v61.wak-mode-chat #main header [role="button"] {
+      min-width: 0 !important;
+    }
+
+    #wak-back-btn {
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      width: 34px !important;
+      height: 36px !important;
+      margin: 0 2px 0 0 !important;
+      padding: 0 !important;
+      border-radius: 50% !important;
+      border: none !important;
+      background: transparent !important;
+      color: #e9edef !important;
+      cursor: pointer !important;
+      flex-shrink: 0 !important;
+      z-index: 10 !important;
+      touch-action: manipulation !important;
+    }
+    #wak-back-btn:active {
+      background: rgba(255, 255, 255, 0.12) !important;
+    }
+
+    html.wak-v61.wak-mode-chat #main [role="row"] > div {
+      padding-left: 10px !important;
+      padding-right: 10px !important;
+    }
+
+    html.wak-v61.wak-mode-chat #main [role="row"] img,
+    html.wak-v61.wak-mode-chat #main [role="row"] video,
+    html.wak-v61.wak-mode-chat #main [role="row"] canvas {
+      max-width: calc(100vw - 54px) !important;
+    }
+
+    html.wak-v61.wak-mode-chat #main footer {
+      max-width: 100vw !important;
+      min-width: 0 !important;
+      padding: 6px 8px 8px 8px !important;
+      box-sizing: border-box !important;
+      border-top: none !important;
+    }
+
+    html.wak-v61.wak-mode-chat:not(.wa-glass-on) #main footer,
+    html.wak-v61.wak-mode-chat:not(.wa-glass-on) #main footer > div {
+      background-color: transparent !important;
+      background-image: none !important;
+    }
+
+    html.wak-v61.wak-mode-chat .wak-compose-pill {
+      border-radius: 26px !important;
       padding-left: 6px !important;
       padding-right: 6px !important;
     }
 
-    /* Logowanie */
-    html.wak-v5.wak-mode-login,
-    html.wak-v5.wak-mode-login body,
-    html.wak-v5.wak-mode-login #app {
+    html.wak-v61.wak-mode-chat:not(.wa-glass-on) .wak-compose-pill {
+      background-color: #1f2c34 !important;
+      border: 1px solid rgba(255, 255, 255, 0.05) !important;
+    }
+
+    html.wak-v61.wak-mode-chat .wak-send-fab {
+      width: 44px !important;
+      height: 44px !important;
+      min-width: 44px !important;
+      min-height: 44px !important;
+      border-radius: 50% !important;
+      background-color: #21c063 !important;
+      color: #0b141a !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      margin-left: 6px !important;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35) !important;
+      flex-shrink: 0 !important;
+    }
+    html.wak-v61.wak-mode-chat .wak-send-fab svg,
+    html.wak-v61.wak-mode-chat .wak-send-fab svg path {
+      color: #0b141a !important;
+      fill: #0b141a !important;
+    }
+
+    /* === DOLNY PASEK NAWIGACJI === */
+    #wak-bottom-nav {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 64px;
+      z-index: 9000;
+      display: none;
+      align-items: center;
+      justify-content: space-around;
+      padding: 4px 4px env(safe-area-inset-bottom, 0px) 4px;
+      box-sizing: border-box;
+      background: #0b141a;
+      border-top: 1px solid rgba(255, 255, 255, 0.07);
+      font-family: system-ui, -apple-system, Roboto, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html.wa-glass-on #wak-bottom-nav {
+      background: rgba(11, 16, 28, 0.82);
+      backdrop-filter: blur(18px) saturate(140%);
+      -webkit-backdrop-filter: blur(18px) saturate(140%);
+      border-top: 1px solid rgba(255, 255, 255, 0.11);
+    }
+
+    html.wak-v61.wak-mode-list:not(.wak-drawer-open):not(.wak-kbd-open) #wak-bottom-nav {
+      display: flex;
+    }
+
+    #wak-bottom-nav .wbn-tab {
+      flex: 1 1 0;
+      min-width: 0;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      background: transparent;
+      border: none;
+      padding: 0;
+      color: #aebac1;
+      cursor: pointer;
+      touch-action: manipulation;
+      position: relative;
+    }
+
+    #wak-bottom-nav .wbn-pill {
+      width: 48px;
+      height: 28px;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      transition: background-color 0.16s ease, color 0.16s ease;
+    }
+
+    #wak-bottom-nav .wbn-tab.is-active .wbn-pill {
+      background: #103529;
+      color: #d9fdd3;
+    }
+
+    html.wa-glass-on #wak-bottom-nav .wbn-tab.is-active .wbn-pill {
+      background: rgba(56, 189, 248, 0.22);
+      color: #7dd3fc;
+    }
+
+    #wak-bottom-nav .wbn-tab.is-active {
+      color: #f1f5f9;
+    }
+
+    #wak-bottom-nav .wbn-label {
+      font-size: 10.5px;
+      font-weight: 500;
+      line-height: 1.1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 100%;
+    }
+
+    #wak-bottom-nav .wbn-tab.is-active .wbn-label {
+      font-weight: 700;
+    }
+
+    #wak-bottom-nav .wbn-avatar {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      object-fit: cover;
+      display: block;
+      border: 1.5px solid transparent;
+    }
+
+    #wak-bottom-nav .wbn-tab.is-active .wbn-avatar {
+      border-color: #25d366;
+    }
+
+    #wak-bottom-nav .wbn-badge {
+      position: absolute;
+      top: 0;
+      right: 4px;
+      min-width: 16px;
+      height: 16px;
+      padding: 0 4px;
+      border-radius: 999px;
+      background: #21c063;
+      color: #0b141a;
+      font-size: 10px;
+      font-weight: 800;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      box-sizing: border-box;
+    }
+
+    #wak-bottom-nav .wbn-badge.has-count {
+      display: flex;
+    }
+
+    /* === PŁYWAJĄCE PRZYCISKI NA LIŚCIE CZATÓW === */
+    #wak-fabs-wrap {
+      position: fixed;
+      right: 16px;
+      bottom: 80px;
+      z-index: 8900;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      pointer-events: none;
+    }
+
+    html.wak-v61.wak-mode-list.wak-tab-chats:not(.wak-drawer-open):not(.wak-kbd-open) #wak-fabs-wrap {
+      display: flex;
+    }
+
+    #wak-fabs-wrap button,
+    #wak-calls-fab {
+      pointer-events: auto;
+      border: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: manipulation;
+      transition: transform 0.14s ease;
+    }
+    #wak-fabs-wrap button:active,
+    #wak-calls-fab:active {
+      transform: scale(0.92);
+    }
+
+    #wak-meta-fab {
+      width: 42px;
+      height: 42px;
+      border-radius: 13px;
+      background: #1f2c34;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+      display: none;
+    }
+
+    #wak-newchat-fab {
+      width: 56px;
+      height: 56px;
+      border-radius: 16px;
+      background: #21c063;
+      color: #0b141a;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+    }
+
+    html.wa-glass-on #wak-newchat-fab,
+    html.wa-glass-on #wak-calls-fab {
+      background: linear-gradient(135deg, #3b82f6, #0ea5e9);
+      color: #ffffff;
+    }
+
+    /* Przycisk przełączania w Połączeniach (Historia <-> Nowe połączenie / klawiatura) */
+    #wak-calls-fab {
+      position: fixed;
+      right: 16px;
+      bottom: 80px;
+      z-index: 8900;
+      width: 56px;
+      height: 56px;
+      border-radius: 16px;
+      background: #21c063;
+      color: #0b141a;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+      display: none;
+    }
+
+    html.wak-v61.wak-mode-list.wak-tab-calls.wak-calls-split:not(.wak-drawer-open):not(.wak-kbd-open) #wak-calls-fab {
+      display: flex;
+    }
+
+    /* Ekran logowania */
+    html.wak-v61.wak-mode-login,
+    html.wak-v61.wak-mode-login body,
+    html.wak-v61.wak-mode-login #app {
       overflow-y: auto !important;
       overflow-x: hidden !important;
     }
 
-    /* === DOPASOWANIE WSZYSTKICH OKIENEK / MODALI (Edytuj, Usuń, Przekaż, itp.) === */
-    html.wak-v5 [data-animate-modal-backdrop="true"],
-    html.wak-v5 .wak-modal-backdrop {
+    /* === MODALE I MENU === */
+    html.wak-v61 [data-animate-modal-backdrop="true"],
+    html.wak-v61 .wak-modal-backdrop {
       position: fixed !important;
       inset: 0 !important;
       width: 100vw !important;
@@ -149,8 +495,8 @@
       overflow-y: auto !important;
     }
 
-    html.wak-v5 [data-animate-modal-popup="true"],
-    html.wak-v5 .wak-modal-fit {
+    html.wak-v61 [data-animate-modal-popup="true"],
+    html.wak-v61 .wak-modal-fit {
       width: calc(100vw - 24px) !important;
       max-width: calc(100vw - 24px) !important;
       min-width: 0 !important;
@@ -163,18 +509,18 @@
       overflow-y: auto !important;
     }
 
-    html.wak-v5 [data-animate-modal-popup="true"] *,
-    html.wak-v5 .wak-modal-fit * {
+    html.wak-v61 [data-animate-modal-popup="true"] *,
+    html.wak-v61 .wak-modal-fit * {
       max-width: 100% !important;
       box-sizing: border-box !important;
     }
 
-    html.wak-v5 [data-animate-modal-popup="true"] div,
-    html.wak-v5 .wak-modal-fit div {
+    html.wak-v61 [data-animate-modal-popup="true"] div,
+    html.wak-v61 .wak-modal-fit div {
       min-width: 0 !important;
     }
 
-    html.wak-v5 [data-animate-modal-body="true"] {
+    html.wak-v61 [data-animate-modal-body="true"] {
       width: 100% !important;
       max-width: 100% !important;
       min-width: 0 !important;
@@ -183,8 +529,7 @@
       box-sizing: border-box !important;
     }
 
-    /* Zawijanie przycisków w dialogach typu "Usunąć wiadomość?" */
-    html.wak-v5 .wak-modal-btns {
+    html.wak-v61 .wak-modal-btns {
       display: flex !important;
       flex-wrap: wrap !important;
       justify-content: flex-end !important;
@@ -192,78 +537,165 @@
       width: 100% !important;
     }
 
-    /* Menu kontekstowe nie wychodzi poza ekran */
-    html.wak-v5 [role="menu"],
-    html.wak-v5 .wak-menu-fit {
+    html.wak-v61 [role="menu"],
+    html.wak-v61 .wak-menu-fit {
       max-width: calc(100vw - 16px) !important;
       max-height: calc(100dvh - 24px) !important;
       overflow-y: auto !important;
       box-sizing: border-box !important;
     }
 
-    /* Przycisk Wstecz w nagłówku rozmowy */
-    #wak-back-btn {
-      display: inline-flex !important;
-      align-items: center !important;
-      justify-content: center !important;
-      width: 36px !important;
-      height: 36px !important;
-      margin-right: 6px !important;
-      border-radius: 50% !important;
-      border: none !important;
-      background: rgba(255, 255, 255, 0.10) !important;
-      color: #f1f5f9 !important;
-      font-size: 20px !important;
-      line-height: 1 !important;
-      cursor: pointer !important;
-      flex-shrink: 0 !important;
-      z-index: 10 !important;
-      touch-action: manipulation !important;
-    }
-    #wak-back-btn:active {
-      transform: scale(0.92);
-      background: rgba(56, 189, 248, 0.28) !important;
-    }
-
-    /* Blokada systemowego "Kopiuj / Zaznacz wszystko" z Androida przy przytrzymaniu wiadomości i czatów */
-    html.wak-v5 #pane-side [role="listitem"],
-    html.wak-v5 #pane-side [role="row"],
-    html.wak-v5 #main [role="row"],
-    html.wak-v5 #main [role="row"] .selectable-text,
-    html.wak-v5 #main [role="row"] [data-testid="selectable-text"] {
+    /* Blokada systemowego zaznaczania przy długim przytrzymaniu */
+    html.wak-v61 #pane-side [role="listitem"],
+    html.wak-v61 #pane-side [role="row"],
+    html.wak-v61 #main [role="row"],
+    html.wak-v61 #main [role="row"] .selectable-text,
+    html.wak-v61 #main [role="row"] [data-testid="selectable-text"] {
       -webkit-user-select: none !important;
       user-select: none !important;
       -webkit-touch-callout: none !important;
     }
 
-    /* Pola wpisywania i edycji muszą pozostać w pełni edytowalne */
-    html.wak-v5 input,
-    html.wak-v5 textarea,
-    html.wak-v5 [contenteditable="true"] {
+    html.wak-v61 input,
+    html.wak-v61 textarea,
+    html.wak-v61 [contenteditable="true"] {
       -webkit-user-select: text !important;
       user-select: text !important;
       -webkit-touch-callout: default !important;
     }
   `;
   document.head.appendChild(style);
-  document.documentElement.classList.add("wak-v5");
+  document.documentElement.classList.add("wak-v61");
+
+  const ICONS = {
+    back: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>`,
+    chats: `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-3 10H7v-2h10v2zm0-4H7V6h10v2z"/></svg>`,
+    status: `<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 3a9 9 0 0 1 7.8 4.5"/><path d="M20.8 11.5a9 9 0 0 1-5.8 8.9"/><path d="M11 20.9a9 9 0 0 1-7.8-6.4"/><path d="M3.5 10.5A9 9 0 0 1 9 3.5"/><circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none"/></svg>`,
+    channels: `<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>`,
+    communities: `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>`,
+    calls: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>`,
+    newCall: `<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M20 15.5c-1.25 0-2.45-.2-3.57-.57-.35-.11-.74-.03-1.02.24l-2.2 2.2c-2.83-1.44-5.15-3.75-6.59-6.59l2.2-2.21c.28-.26.36-.65.25-1C8.7 6.45 8.5 5.25 8.5 4c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1 0 9.39 7.61 17 17 17 .55 0 1-.45 1-1v-3.5c0-.55-.45-1-1-1zM19 6h-2V4h-2v2h-2v2h2v2h2V8h2V6z"/></svg>`,
+    history: `<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>`,
+    profile: `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12c2.7 0 5-2.3 5-5s-2.3-5-5-5-5 2.3-5 5 2.3 5 5 5zm0 2c-3.3 0-10 1.7-10 5v3h20v-3c0-3.3-6.7-5-10-5z"/></svg>`,
+    newChat: `<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M19 3H5c-1.1 0-2 .9-2 2v14l4-4h12c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-3 8h-3v3h-2v-3H8V9h3V6h2v3h3v2z"/></svg>`,
+    metaAi: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><defs><linearGradient id="wakMetaG61" x1="0" y1="0" x2="24" y2="24"><stop offset="0%" stop-color="#38bdf8"/><stop offset="50%" stop-color="#8b5cf6"/><stop offset="100%" stop-color="#ec4899"/></linearGradient></defs><circle cx="12" cy="12" r="8" stroke="url(#wakMetaG61)" stroke-width="3.2"/></svg>`
+  };
 
   let mode = "login"; // "login" | "list" | "chat" | "info"
-  let activeRailTab = "chats"; // "chats" | "other" | "meta_ai"
+  let activeTab = "chats"; // "chats" | "status" | "channels" | "communities" | "calls" | "profile"
+  let callsSubView = "list"; // "list" | "actions"
+  let hasCallsSplit = false;
   let hadMain = false;
   let lastChatName = "";
   let userClickChatUntil = 0;
   let exitCooldownUntil = 0;
   let suppressNextClickUntil = 0;
+  let maxViewportH = window.innerHeight;
 
+  let curRailEl = null;
   let curRailCol = null;
   let curWorkspace = null;
   let curRightCol = null;
   let curWinner = null;
   let lastHoveredBubble = null;
+  let railMap = {};
 
   const managedFull = new Set();
   const managedHide = new Set();
+
+  // === DOLNY PASEK NAWIGACJI ===
+  const bottomNav = document.createElement("nav");
+  bottomNav.id = "wak-bottom-nav";
+  const TAB_DEFS = [
+    { id: "chats", label: "Czaty", icon: ICONS.chats },
+    { id: "status", label: "Status", icon: ICONS.status },
+    { id: "channels", label: "Kanały", icon: ICONS.channels },
+    { id: "communities", label: "Społ.", icon: ICONS.communities },
+    { id: "calls", label: "Poł.", icon: ICONS.calls },
+    { id: "profile", label: "Ty", icon: ICONS.profile }
+  ];
+
+  TAB_DEFS.forEach(t => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "wbn-tab" + (t.id === "chats" ? " is-active" : "");
+    btn.dataset.tab = t.id;
+    btn.innerHTML = `
+      <span class="wbn-pill">${t.icon}<span class="wbn-badge"></span></span>
+      <span class="wbn-label">${t.label}</span>
+    `;
+    btn.addEventListener("click", e => {
+      e.preventDefault();
+      e.stopPropagation();
+      switchBottomTab(t.id);
+    });
+    bottomNav.appendChild(btn);
+  });
+
+  // === PŁYWAJĄCE PRZYCISKI NA CZATACH ===
+  const fabsWrap = document.createElement("div");
+  fabsWrap.id = "wak-fabs-wrap";
+
+  const metaFab = document.createElement("button");
+  metaFab.id = "wak-meta-fab";
+  metaFab.type = "button";
+  metaFab.setAttribute("aria-label", "Meta AI");
+  metaFab.innerHTML = ICONS.metaAi;
+  metaFab.addEventListener("click", e => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (railMap.meta_ai) {
+      userClickChatUntil = Date.now() + 2500;
+      railMap.meta_ai.click();
+      setTimeout(syncLayout, 150);
+      setTimeout(syncLayout, 420);
+    }
+  });
+
+  const newChatFab = document.createElement("button");
+  newChatFab.id = "wak-newchat-fab";
+  newChatFab.type = "button";
+  newChatFab.setAttribute("aria-label", "Nowy czat");
+  newChatFab.innerHTML = ICONS.newChat;
+  newChatFab.addEventListener("click", e => {
+    e.preventDefault();
+    e.stopPropagation();
+    const realBtn = findTopNewChatButton();
+    if (realBtn) {
+      realBtn.click();
+      setTimeout(syncLayout, 100);
+      setTimeout(syncLayout, 300);
+    }
+  });
+
+  fabsWrap.appendChild(metaFab);
+  fabsWrap.appendChild(newChatFab);
+
+  // === PRZYCISK PRZEŁĄCZANIA W POŁĄCZENIACH ===
+  const callsFab = document.createElement("button");
+  callsFab.id = "wak-calls-fab";
+  callsFab.type = "button";
+  callsFab.setAttribute("aria-label", "Nowe połączenie / historia");
+  callsFab.innerHTML = ICONS.newCall;
+  callsFab.addEventListener("click", e => {
+    e.preventDefault();
+    e.stopPropagation();
+    callsSubView = callsSubView === "actions" ? "list" : "actions";
+    updateCallsFabIcon();
+    syncLayout();
+  });
+
+  function updateCallsFabIcon() {
+    callsFab.innerHTML = callsSubView === "actions" ? ICONS.history : ICONS.newCall;
+    callsFab.setAttribute("aria-label", callsSubView === "actions" ? "Wróć do historii połączeń" : "Nowe połączenie");
+  }
+
+  function ensureChromeMounted() {
+    if (!document.body) return;
+    if (!bottomNav.isConnected) document.body.appendChild(bottomNav);
+    if (!fabsWrap.isConnected) document.body.appendChild(fabsWrap);
+    if (!callsFab.isConnected) document.body.appendChild(callsFab);
+  }
 
   function setMode(next) {
     mode = next;
@@ -336,32 +768,6 @@
     syncLayout();
   }
 
-  function ensureBackButton(main) {
-    if (!main) return;
-    const header = main.querySelector("header");
-    if (!header || header.querySelector("#wak-back-btn")) return;
-
-    const btn = document.createElement("button");
-    btn.id = "wak-back-btn";
-    btn.type = "button";
-    btn.textContent = "←";
-    btn.setAttribute("aria-label", "Wróć do listy czatów");
-
-    ["touchstart", "pointerdown", "mousedown"].forEach(ev => {
-      btn.addEventListener(ev, e => {
-        e.stopPropagation();
-      }, true);
-    });
-
-    btn.addEventListener("click", e => {
-      e.preventDefault();
-      e.stopPropagation();
-      exitChat();
-    }, true);
-
-    header.prepend(btn);
-  }
-
   function findRailEl(app, side, main) {
     const cached = app.querySelector('[data-wak-role="rail"]');
     if (cached && (!side || !cached.contains(side)) && (!main || !cached.contains(main))) {
@@ -372,10 +778,11 @@
       if ((side && (el.contains(side) || side.contains(el))) || (main && (el.contains(main) || main.contains(el)))) {
         continue;
       }
+      if (el.id === "wak-bottom-nav") continue;
       const btns = el.querySelectorAll('button, [role="button"]');
       if (btns.length < 3) continue;
       const hasNavIcon = !!el.querySelector(
-        '[data-icon*="chat"], [data-icon*="status"], [data-icon*="newsletter"], [data-icon*="communit"], [data-icon*="call"], [aria-label*="Czaty" i], [aria-label*="Chats" i], [aria-label*="Status" i], [aria-label*="Kanały" i], [aria-label*="Połączenia" i]'
+        '[data-icon*="chat"], [data-icon*="status"], [data-icon*="newsletter"], [data-icon*="communit"], [data-icon*="call"], [aria-label*="Czaty" i], [aria-label*="Chats" i], [aria-label*="Status" i], [aria-label*="Kanały" i], [aria-label*="Połączenia" i], [aria-label*="Rozmowy" i]'
       );
       if (hasNavIcon) {
         el.dataset.wakRole = "rail";
@@ -385,12 +792,233 @@
     return null;
   }
 
-  function isPlaceholderPane(el) {
+  function mapRailButtons(railEl) {
+    const map = {};
+    if (!railEl) return map;
+
+    const btns = Array.from(railEl.querySelectorAll('button, [role="button"]')).filter(b => {
+      return !b.closest("#wak-bottom-nav") && b.id !== "wa-tux-hub-btn";
+    });
+
+    btns.forEach((btn, idx) => {
+      const lbl = ((btn.getAttribute("aria-label") || "") + " " + (btn.title || "")).toLowerCase();
+      const iconEl = btn.querySelector("[data-icon]");
+      const icon = (iconEl ? iconEl.getAttribute("data-icon") || "" : "").toLowerCase();
+      const testid = (btn.getAttribute("data-testid") || "").toLowerCase();
+      const hasAvatarImg = !!btn.querySelector("img");
+
+      if (!map.chats && (idx === 0 || lbl.includes("czat") || lbl.includes("chat") || icon.includes("chat"))) {
+        map.chats = btn;
+      } else if (
+        !map.calls &&
+        (lbl.includes("połączen") ||
+          lbl.includes("rozmow") ||
+          lbl.includes("call") ||
+          icon.includes("call") ||
+          icon.includes("phone") ||
+          icon.includes("telephone") ||
+          testid.includes("call"))
+      ) {
+        map.calls = btn;
+      } else if (!map.status && (lbl.includes("status") || icon.includes("status"))) {
+        map.status = btn;
+      } else if (!map.channels && (lbl.includes("kanał") || lbl.includes("channel") || icon.includes("newsletter") || icon.includes("channel"))) {
+        map.channels = btn;
+      } else if (!map.communities && (lbl.includes("społecznoś") || lbl.includes("communit") || icon.includes("communit"))) {
+        map.communities = btn;
+      } else if (!map.meta_ai && (lbl.includes("meta ai") || icon.includes("meta"))) {
+        map.meta_ai = btn;
+      } else if (hasAvatarImg || lbl.includes("profil") || lbl.includes("profile")) {
+        map.profile = btn;
+      } else if (!map.settings && (lbl.includes("ustawien") || lbl.includes("setting") || icon.includes("setting"))) {
+        map.settings = btn;
+      }
+    });
+
+    // Awaryjnie: w WhatsApp Web przycisk Połączeń to druga ikona od góry (zaraz pod Czatami)
+    if (!map.calls && btns.length >= 4) {
+      const used = new Set(Object.values(map));
+      if (!used.has(btns[1])) map.calls = btns[1];
+    }
+
+    if (!map.profile && map.settings) map.profile = map.settings;
+    return map;
+  }
+
+  function syncBottomNavUI() {
+    railMap = mapRailButtons(curRailEl);
+
+    TAB_DEFS.forEach(def => {
+      const btn = bottomNav.querySelector(`.wbn-tab[data-tab="${def.id}"]`);
+      if (!btn) return;
+      const realBtn = railMap[def.id];
+      btn.style.display = realBtn ? "flex" : "none";
+      btn.classList.toggle("is-active", activeTab === def.id);
+
+      const badge = btn.querySelector(".wbn-badge");
+      if (badge && def.id === "chats" && realBtn) {
+        const numMatch = (realBtn.textContent || "").match(/\d+/);
+        if (numMatch && Number(numMatch[0]) > 0) {
+          badge.textContent = Number(numMatch[0]) > 99 ? "99+" : numMatch[0];
+          badge.classList.add("has-count");
+        } else {
+          badge.classList.remove("has-count");
+        }
+      }
+
+      if (def.id === "profile" && realBtn) {
+        const img = realBtn.querySelector("img");
+        const pill = btn.querySelector(".wbn-pill");
+        if (img && img.src && pill) {
+          let av = pill.querySelector(".wbn-avatar");
+          if (!av) {
+            pill.innerHTML = `<img class="wbn-avatar" alt="Ty" /><span class="wbn-badge"></span>`;
+            av = pill.querySelector(".wbn-avatar");
+          }
+          if (av && av.src !== img.src) av.src = img.src;
+        }
+      }
+    });
+
+    metaFab.style.display = railMap.meta_ai ? "flex" : "none";
+    document.documentElement.classList.toggle("wak-tab-chats", activeTab === "chats");
+    document.documentElement.classList.toggle("wak-tab-calls", activeTab === "calls");
+    document.documentElement.classList.toggle("wak-calls-split", hasCallsSplit);
+    updateCallsFabIcon();
+  }
+
+  function switchBottomTab(tabId) {
+    activeTab = tabId;
+    if (tabId === "calls") {
+      callsSubView = "list";
+      updateCallsFabIcon();
+    }
+    if (mode !== "list") setMode("list");
+    const targetBtn = railMap[tabId];
+    if (targetBtn) {
+      targetBtn.click();
+    }
+    syncBottomNavUI();
+    setTimeout(syncLayout, 60);
+    setTimeout(syncLayout, 220);
+    setTimeout(syncLayout, 520);
+  }
+
+  function findTopNewChatButton() {
+    const scope = document.getElementById("side") || curWinner;
+    if (!scope) return null;
+    const header = scope.querySelector("header");
+    if (!header) return null;
+    const btns = Array.from(header.querySelectorAll('button, [role="button"]'));
+    return (
+      btns.find(b => {
+        const lbl = ((b.getAttribute("aria-label") || "") + " " + (b.title || "")).toLowerCase();
+        return (
+          lbl.includes("nowy czat") ||
+          lbl.includes("new chat") ||
+          !!b.querySelector('[data-icon*="new-chat"], [data-icon*="plus"], [data-icon*="compose"]')
+        );
+      }) || null
+    );
+  }
+
+  function hasSideBySideSplit(el) {
+    const kids = Array.from(el.children).filter(c =>
+      isElementVisibleByWA(c) &&
+      c.tagName !== "HEADER" &&
+      c.tagName !== "FOOTER" &&
+      c.getAttribute("role") !== "dialog" &&
+      hasAnyContent(c)
+    );
+    if (kids.length < 2) return false;
+    const cs = getComputedStyle(el);
+    if ((cs.display.includes("flex") && cs.flexDirection !== "column") || cs.display.includes("grid")) {
+      return true;
+    }
+    const bigKids = kids.filter(k => {
+      const r = k.getBoundingClientRect();
+      return r.height >= window.innerHeight * 0.45 && r.width >= 60;
+    });
+    return bigKids.length >= 2;
+  }
+
+  // Osobne wykrywanie ekranu akcji połączeń (Rozpocznij rozmowę / Nowy link / Zadzwoń pod numer)
+  function isCallsActionPane(el) {
     if (!el || el.nodeType !== 1) return false;
     if (el.querySelector("#side, #main, #pane-side")) return false;
-    // Prawdziwe panele z polem wyszukiwania lub strzałką wstecz nie są zaślepkami
+    if (hasSideBySideSplit(el)) return false;
+    if (el.querySelector('input, [contenteditable="true"]')) return false;
+    const txt = (el.textContent || "").toLowerCase();
+    return (
+      txt.includes("rozpocznij rozmowę") ||
+      txt.includes("nowy link do rozmowy") ||
+      txt.includes("zadzwoń pod numer") ||
+      txt.includes("start a call") ||
+      txt.includes("new call link") ||
+      txt.includes("call a number")
+    );
+  }
+
+  function polishCallsActionPane(pane) {
+    if (!pane) return;
+    pane.classList.add("wak-calls-actions-pane");
+    pane.querySelectorAll("div, span, p, footer").forEach(el => {
+      if (el === pane) return;
+      const txt = (el.textContent || "").toLowerCase();
+      if (
+        (txt.includes("w pełni zaszyfrowane") || txt.includes("end-to-end encrypted")) &&
+        txt.length < 120
+      ) {
+        let box = el;
+        for (let i = 0; i < 3 && box && box !== pane; i++) {
+          const cs = getComputedStyle(box);
+          if (cs.position === "absolute" || cs.position === "fixed") {
+            box.classList.add("wak-calls-enc-fix");
+            break;
+          }
+          box = box.parentElement;
+        }
+      }
+    });
+  }
+
+  function isLeafPlaceholder(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.tagName === "HEADER" || el.tagName === "FOOTER") return false;
+    if (el.querySelector("#side, #main, #pane-side")) return false;
     if (el.querySelector('input, [contenteditable="true"], [data-icon="back"], [data-icon="arrow-back"], [aria-label="Wstecz"], [aria-label="Back"]')) {
       return false;
+    }
+    if (el.querySelector('[role="listitem"], [role="row"], [role="grid"]')) {
+      return false;
+    }
+    if (hasSideBySideSplit(el)) return false;
+
+    // W zakładce Połączenia ekran kafelków akcji jest prawdziwą funkcją, nie zaślepką!
+    if (isCallsActionPane(el)) {
+      return activeTab !== "calls";
+    }
+
+    const hdr = el.querySelector("header, h1, h2");
+    if (hdr) {
+      const htxt = (hdr.textContent || "").toLowerCase();
+      if (
+        htxt.includes("kanał") ||
+        htxt.includes("channel") ||
+        htxt.includes("status") ||
+        htxt.includes("społecznoś") ||
+        htxt.includes("communit") ||
+        htxt.includes("połączen") ||
+        htxt.includes("rozmow") ||
+        htxt.includes("call") ||
+        htxt.includes("ostatnie") ||
+        htxt.includes("ulubione") ||
+        htxt.includes("profil") ||
+        htxt.includes("ustawien") ||
+        htxt.includes("zarchiwizowan")
+      ) {
+        return false;
+      }
     }
 
     const txt = (el.textContent || "").toLowerCase();
@@ -408,10 +1036,6 @@
       "odkryj kanały",
       "discover channels",
       "eksploruj kanały",
-      "rozpocznij rozmowę",
-      "nowy link do rozmowy",
-      "zadzwoń pod numer",
-      "twoje osobiste połączenia są w pełni zaszyfrowane",
       "twoje wiadomości osobiste w społecznościach są w pełni zaszyfrowane",
       "send and receive messages",
       "używaj whatsapp na komputerze"
@@ -429,7 +1053,7 @@
     if (!el || !main) return false;
     if (el.contains(main) || el.querySelector("#side")) return false;
     if (el.getAttribute("role") === "dialog") return false;
-    if (isPlaceholderPane(el)) return false;
+    if (isLeafPlaceholder(el) || isCallsActionPane(el)) return false;
     if (!hasAnyContent(el)) return false;
 
     const hasClose = !!el.querySelector(
@@ -476,32 +1100,154 @@
     }
   }
 
+  function polishChatHeaderAndFooter(main) {
+    if (!main) return;
+
+    const header = main.querySelector("header");
+    if (header) {
+      if (!header.querySelector("#wak-back-btn")) {
+        const btn = document.createElement("button");
+        btn.id = "wak-back-btn";
+        btn.type = "button";
+        btn.innerHTML = ICONS.back;
+        btn.setAttribute("aria-label", "Wróć do listy czatów");
+        ["touchstart", "pointerdown", "mousedown"].forEach(ev => {
+          btn.addEventListener(ev, e => e.stopPropagation(), true);
+        });
+        btn.addEventListener("click", e => {
+          e.preventDefault();
+          e.stopPropagation();
+          exitChat();
+        }, true);
+        header.prepend(btn);
+      }
+
+      header.querySelectorAll('button, [role="button"]').forEach(b => {
+        if (b.id === "wak-back-btn") return;
+        const lbl = ((b.getAttribute("aria-label") || "") + " " + (b.title || "")).toLowerCase();
+        const isSearch =
+          lbl.includes("szukaj") ||
+          lbl.includes("search") ||
+          !!b.querySelector('[data-icon*="search"]');
+        if (isSearch) b.classList.add("wak-hide-chat-search");
+      });
+    }
+
+    const footer = main.querySelector("footer");
+    if (footer) {
+      const textbox = footer.querySelector('[contenteditable="true"], [role="textbox"]');
+      if (textbox) {
+        let pill = textbox.parentElement;
+        for (let i = 0; i < 4 && pill && pill !== footer; i++) {
+          const r = pill.getBoundingClientRect();
+          if (r.height >= 34 && r.height <= 64 && r.width >= window.innerWidth * 0.48) {
+            pill.classList.add("wak-compose-pill");
+            break;
+          }
+          pill = pill.parentElement;
+        }
+      }
+
+      footer.querySelectorAll(".wak-send-fab").forEach(el => el.classList.remove("wak-send-fab"));
+      const rightBtns = Array.from(footer.querySelectorAll('button, [role="button"]')).filter(b => {
+        const lbl = ((b.getAttribute("aria-label") || "") + " " + (b.title || "")).toLowerCase();
+        return (
+          lbl.includes("wyślij") ||
+          lbl.includes("send") ||
+          lbl.includes("głosow") ||
+          lbl.includes("voice") ||
+          !!b.querySelector('[data-icon="send"], [data-icon="wds-ic-send-filled"], [data-icon="ptt"], [data-icon="mic"]')
+        );
+      });
+      if (rightBtns.length > 0) {
+        rightBtns[rightBtns.length - 1].classList.add("wak-send-fab");
+      }
+    }
+  }
+
+  function polishChatListUI() {
+    const topNewChat = findTopNewChatButton();
+    if (topNewChat) topNewChat.classList.add("wak-hide-top-newchat");
+
+    const side = document.getElementById("side");
+    if (side) {
+      side.querySelectorAll("div, a, button").forEach(el => {
+        if (el.id === "side" || el.id === "pane-side" || el.contains(document.getElementById("pane-side"))) return;
+        const r = el.getBoundingClientRect();
+        if (r.height <= 0 || r.height > 120) return;
+        const txt = (el.textContent || "").toLowerCase();
+        if (
+          (txt.includes("pobierz whatsapp dla") || txt.includes("get whatsapp for")) &&
+          txt.length < 90
+        ) {
+          let banner = el;
+          while (banner.parentElement && banner.parentElement !== side) {
+            const pr = banner.parentElement.getBoundingClientRect();
+            if (pr.height <= 120 && !banner.parentElement.contains(document.getElementById("pane-side"))) {
+              banner = banner.parentElement;
+            } else {
+              break;
+            }
+          }
+          banner.classList.add("wak-banner-hide");
+        }
+      });
+    }
+  }
+
   function expandNestedSplitAndDrawers(rootPane) {
     if (!rootPane) return;
     markFull(rootPane);
+    if (activeTab === "calls" && isCallsActionPane(rootPane)) {
+      polishCallsActionPane(rootPane);
+    }
 
     let cur = rootPane;
     for (let depth = 0; depth < 7 && cur; depth++) {
       const kids = Array.from(cur.children).filter(c =>
         isElementVisibleByWA(c) &&
+        c.tagName !== "HEADER" &&
+        c.tagName !== "FOOTER" &&
+        c.tagName !== "NAV" &&
         c.getAttribute("role") !== "dialog" &&
         !c.hasAttribute("data-animate-modal-backdrop") &&
         hasAnyContent(c)
       );
 
+      const cs = getComputedStyle(cur);
+      const isVerticalStack = cs.display.includes("flex") && cs.flexDirection === "column";
+
       if (kids.length === 1) {
-        if ((kids[0].tagName === "DIV" || kids[0].tagName === "SPAN") && kids[0].id !== "pane-side") {
-          markFull(kids[0]);
-          cur = kids[0];
+        const only = kids[0];
+        if ((only.tagName === "DIV" || only.tagName === "SPAN") && only.id !== "pane-side" && !isVerticalStack) {
+          markFull(only);
+          if (activeTab === "calls" && isCallsActionPane(only)) polishCallsActionPane(only);
+          cur = only;
           continue;
         }
         break;
       }
 
       if (kids.length >= 2) {
-        // 1. Zawsze ukryj desktopowe zaślepki (Pobierz WhatsApp, Odkrywaj kanały, Twórz społeczności, Udostępnij statusy)
-        const placeholders = kids.filter(k => isPlaceholderPane(k));
-        const realPanes = kids.filter(k => !isPlaceholderPane(k));
+        // Specjalna obsługa podziału 2 kolumn w zakładce Połączenia (lista + kafelki akcji)
+        if (activeTab === "calls" && mode === "list") {
+          const actionChild = kids.find(k => isCallsActionPane(k));
+          const listChild = kids.find(k => k !== actionChild && !isLeafPlaceholder(k) && !k.querySelector("#side"));
+          if (actionChild && listChild) {
+            hasCallsSplit = true;
+            const chosen = callsSubView === "actions" ? actionChild : listChild;
+            kids.forEach(k => {
+              if (k === chosen) markFull(k);
+              else markHide(k);
+            });
+            if (chosen === actionChild) polishCallsActionPane(actionChild);
+            cur = chosen;
+            continue;
+          }
+        }
+
+        const placeholders = kids.filter(k => isLeafPlaceholder(k));
+        const realPanes = kids.filter(k => !isLeafPlaceholder(k));
 
         if (placeholders.length > 0 && realPanes.length > 0) {
           placeholders.forEach(p => markHide(p));
@@ -514,44 +1260,45 @@
 
         const activePool = realPanes.length > 0 ? realPanes : kids;
 
-        // 2. Jeśli wśród dzieci jest #side ORAZ otwarta szuflada lub inna zakładka -> ukryj #side, rozciągnij aktywny panel
         const sideChild = activePool.find(k => k.id === "side" || k.querySelector("#side"));
-        const otherPanels = activePool.filter(k => k !== sideChild);
+        const otherFullPanels = activePool.filter(k => {
+          if (k === sideChild) return false;
+          if (k.tagName === "HEADER" || k.tagName === "FOOTER") return false;
+          const r = k.getBoundingClientRect();
+          const kcs = getComputedStyle(k);
+          return r.height >= window.innerHeight * 0.4 || kcs.position === "absolute";
+        });
 
-        if (sideChild && otherPanels.length > 0) {
-          const backDrawer = otherPanels.find(k =>
+        if (sideChild && otherFullPanels.length > 0) {
+          const backDrawer = otherFullPanels.find(k =>
             !!k.querySelector('[data-icon="back"], [data-icon="arrow-back"], [aria-label="Wstecz"], [aria-label="Back"]')
           );
           if (backDrawer) {
             markHide(sideChild);
-            otherPanels.forEach(o => { if (o !== backDrawer) markHide(o); });
+            otherFullPanels.forEach(o => { if (o !== backDrawer) markHide(o); });
             markFull(backDrawer);
             cur = backDrawer;
             continue;
           }
-          if (activeRailTab === "other") {
-            const tabPanel = otherPanels[otherPanels.length - 1];
+          if (activeTab !== "chats") {
+            const tabPanel = otherFullPanels[otherFullPanels.length - 1];
             markHide(sideChild);
-            otherPanels.forEach(o => { if (o !== tabPanel) markHide(o); });
+            otherFullPanels.forEach(o => { if (o !== tabPanel) markHide(o); });
             markFull(tabPanel);
+            if (activeTab === "calls" && isCallsActionPane(tabPanel)) polishCallsActionPane(tabPanel);
             cur = tabPanel;
             continue;
           }
         }
 
-        // 3. Jeśli nadal 2 poziome panele obok siebie (np. lewa zakładka + nierozpoznana prawa kolumna w trybie listy)
-        const cs = getComputedStyle(cur);
-        const isRowFlex = (cs.display.includes("flex") && cs.flexDirection !== "column") || cs.display.includes("grid");
-        if (mode === "list" && isRowFlex && activePool.length === 2) {
+        const isRowSplit = (cs.display.includes("flex") && cs.flexDirection !== "column") || cs.display.includes("grid");
+        if (mode === "list" && isRowSplit && activePool.length === 2) {
           const r0 = activePool[0].getBoundingClientRect();
           const r1 = activePool[1].getBoundingClientRect();
-          // Tylko gdy to dwie wysokie kolumny (nie zwykły nagłówek z dwoma przyciskami)
-          if (r0.height > window.innerHeight * 0.55 && r1.height > window.innerHeight * 0.55) {
-            const keep = activePool[0];
-            const hide = activePool[1];
-            markFull(keep);
-            markHide(hide);
-            cur = keep;
+          if (r0.height > window.innerHeight * 0.5 && r1.height > window.innerHeight * 0.5) {
+            markFull(activePool[0]);
+            markHide(activePool[1]);
+            cur = activePool[0];
             continue;
           }
         }
@@ -559,7 +1306,6 @@
       break;
     }
 
-    // Zdejmij desktopowe ograniczenia szerokości (30–45%) ze szuflad (Zarchiwizowane, Nowy czat, Profil)
     const drawerAnchors = rootPane.querySelectorAll(
       '[data-icon="back"], [data-icon="arrow-back"], [aria-label="Wstecz"], [aria-label="Back"]'
     );
@@ -571,15 +1317,15 @@
           (node.tagName === "DIV" || node.tagName === "SPAN") &&
           !node.matches('header, footer, nav, button, [role="button"], [role="listitem"], [role="row"], [role="dialog"], [role="menu"]')
         ) {
-          const cs = getComputedStyle(node);
+          const ncs = getComputedStyle(node);
           const r = node.getBoundingClientRect();
-          const isFullHeightPane = r.height >= window.innerHeight * 0.45;
-          const isNarrowDesktopCap =
-            (cs.maxWidth && cs.maxWidth.endsWith("%") && parseFloat(cs.maxWidth) < 85) ||
-            (cs.flexBasis && cs.flexBasis.endsWith("%") && parseFloat(cs.flexBasis) < 85) ||
-            (isFullHeightPane && r.width > 40 && r.width < window.innerWidth - 70);
+          const isFullHeight = r.height >= window.innerHeight * 0.45;
+          const isNarrowCap =
+            (ncs.maxWidth && ncs.maxWidth.endsWith("%") && parseFloat(ncs.maxWidth) < 85) ||
+            (ncs.flexBasis && ncs.flexBasis.endsWith("%") && parseFloat(ncs.flexBasis) < 85) ||
+            (isFullHeight && r.width > 40 && r.width < window.innerWidth - 40);
 
-          if (isFullHeightPane && (isNarrowDesktopCap || cs.position === "absolute")) {
+          if (isFullHeight && (isNarrowCap || ncs.position === "absolute")) {
             markFull(node);
           }
         }
@@ -605,7 +1351,6 @@
     const railCol = directChildOf(outerRow, railEl);
     if (!railCol) return null;
 
-    // Filtruj po hasAnyContent, żeby puste portale <div></div> nie blokowały zejścia do właściwego podziału 2 kolumn
     const otherTopKids = Array.from(outerRow.children).filter(c =>
       c !== railCol &&
       isElementVisibleByWA(c) &&
@@ -639,17 +1384,14 @@
     return { outerRow, railCol, workspaceRow };
   }
 
-  // === DOPASOWANIE MODALI I MENU KONTEKSTOWYCH DO EKRANU TELEFONU ===
   function fitModalsAndMenus() {
     const vw = window.innerWidth;
 
-    // 1. Modale (Edytuj wiadomość, Usunąć wiadomość?, Przekaż, Zablokuj, itd.)
     const modals = new Set(document.querySelectorAll('[data-animate-modal-popup="true"], [role="dialog"]'));
     modals.forEach(modal => {
       if (modal.querySelector('[data-icon="x-viewer"], [data-testid*="media-viewer"]')) return;
       if (modal.closest('[data-testid*="media-viewer"]')) return;
 
-      // Jeśli to pełnoekranowy wrapper (backdrop), oznacz go jako backdrop a wnętrze jako popup
       const r = modal.getBoundingClientRect();
       if (r.width === 0 || r.height === 0) return;
 
@@ -659,7 +1401,6 @@
         innerPopup.classList.add("wak-modal-fit");
       } else {
         modal.classList.add("wak-modal-fit");
-        // Znajdź i wyśrodkuj pełnoekranowe tło (backdrop)
         let cur = modal.parentElement;
         for (let i = 0; i < 4 && cur && cur !== document.body; i++) {
           const cs = getComputedStyle(cur);
@@ -671,17 +1412,13 @@
         }
       }
 
-      // Zawijaj rzędy przycisków akcji w modalu (np. Anuluj / Usuń u mnie / Usuń u wszystkich)
       const targetBox = innerPopup || modal;
       targetBox.querySelectorAll("div").forEach(d => {
         const directBtns = Array.from(d.children).filter(ch => ch.matches('button, [role="button"]'));
-        if (directBtns.length >= 2) {
-          d.classList.add("wak-modal-btns");
-        }
+        if (directBtns.length >= 2) d.classList.add("wak-modal-btns");
       });
     });
 
-    // 2. Menu kontekstowe / dropdowny — nie pozwól im wyjść poza krawędzie ekranu
     const menus = new Set(document.querySelectorAll('[role="menu"]'));
     document.querySelectorAll('[data-animate-dropdown-item="true"]').forEach(item => {
       let cur = item.parentElement;
@@ -700,8 +1437,7 @@
       const r = menu.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0) return;
       if (r.right > vw - 8) {
-        const newLeft = Math.max(8, vw - r.width - 8);
-        menu.style.left = newLeft + "px";
+        menu.style.left = Math.max(8, vw - r.width - 8) + "px";
         menu.style.right = "auto";
       } else if (r.left < 8) {
         menu.style.left = "8px";
@@ -710,7 +1446,19 @@
     });
   }
 
+  function updateKeyboardState() {
+    if (window.innerHeight > maxViewportH) maxViewportH = window.innerHeight;
+    const active = document.activeElement;
+    const isTyping = !!(active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.isContentEditable));
+    const shrunk = maxViewportH > 400 && window.innerHeight < maxViewportH * 0.78;
+    document.documentElement.classList.toggle("wak-kbd-open", shrunk || isTyping);
+  }
+
   function syncLayout() {
+    ensureChromeMounted();
+    updateKeyboardState();
+    hasCallsSplit = false;
+
     const app = document.querySelector("#app");
     if (!app) return;
 
@@ -727,6 +1475,7 @@
       return;
     }
 
+    curRailEl = railEl;
     const struct = findStructure(app, side, main, railEl);
     if (!struct) {
       fitModalsAndMenus();
@@ -754,7 +1503,7 @@
     const mainCol = main ? directChildOf(workspaceRow, main) : null;
     const sideCol = side ? directChildOf(workspaceRow, side) : null;
 
-    if (main) ensureBackButton(main);
+    if (main) polishChatHeaderAndFooter(main);
 
     let rightCol = null;
     if (main && (mode === "chat" || mode === "info")) {
@@ -804,44 +1553,65 @@
     resetManaged();
 
     if (mode === "info" && rightCol) {
+      document.documentElement.classList.remove("wak-drawer-open");
       cols.forEach(c => {
         if (c === rightCol) markFull(c);
         else markHide(c);
       });
       expandNestedSplitAndDrawers(rightCol);
       curWinner = rightCol;
+      syncBottomNavUI();
       fitModalsAndMenus();
       return;
     }
 
     if (mode === "chat" && mainCol) {
+      document.documentElement.classList.remove("wak-drawer-open");
       cols.forEach(c => {
         if (c === mainCol) markFull(c);
         else markHide(c);
       });
       curWinner = mainCol;
+      syncBottomNavUI();
       fitModalsAndMenus();
       return;
     }
 
     // === TRYB LISTY I ZAKŁADEK ===
     const nonMainCols = cols.filter(c => c !== mainCol);
-    const placeholderCols = nonMainCols.filter(c => c !== sideCol && isPlaceholderPane(c));
-    const leftCols = nonMainCols.filter(c => !placeholderCols.includes(c));
+    const leafPlaceholders = nonMainCols.filter(c => c !== sideCol && isLeafPlaceholder(c));
+    const realCols = nonMainCols.filter(c => !leafPlaceholders.includes(c));
 
     let winner = null;
 
-    if (activeRailTab === "other") {
-      const nonSide = leftCols.filter(c => c !== sideCol);
-      if (nonSide.length > 0) {
-        winner = nonSide[nonSide.length - 1];
-      } else if (leftCols.length > 0) {
-        winner = leftCols[leftCols.length - 1];
-      } else if (placeholderCols.length > 0) {
-        winner = placeholderCols[0];
+    if (activeTab === "calls") {
+      const nonSide = realCols.filter(c => c !== sideCol);
+      const callsActionsCol = nonSide.find(c => isCallsActionPane(c)) || cols.find(c => c !== sideCol && isCallsActionPane(c));
+      const callsListCol = nonSide.find(c => c !== callsActionsCol);
+
+      if (callsListCol && callsActionsCol) {
+        hasCallsSplit = true;
+        winner = callsSubView === "actions" ? callsActionsCol : callsListCol;
+      } else if (callsListCol) {
+        winner = callsListCol;
+      } else if (callsActionsCol) {
+        winner = callsActionsCol;
+      } else if (realCols.length > 0) {
+        winner = realCols[realCols.length - 1];
+      } else if (nonMainCols.length > 0) {
+        winner = nonMainCols[nonMainCols.length - 1];
+      }
+    } else if (activeTab !== "chats") {
+      const nonSideReal = realCols.filter(c => c !== sideCol);
+      if (nonSideReal.length > 0) {
+        winner = nonSideReal[nonSideReal.length - 1];
+      } else if (realCols.length > 0) {
+        winner = realCols[realCols.length - 1];
+      } else if (nonMainCols.length > 0) {
+        winner = nonMainCols[nonMainCols.length - 1];
       }
     } else {
-      const drawerCol = leftCols.find(c =>
+      const drawerCol = realCols.find(c =>
         c !== sideCol &&
         !!c.querySelector('[data-icon="back"], [data-icon="arrow-back"], [aria-label="Wstecz"], [aria-label="Back"]')
       );
@@ -849,10 +1619,10 @@
         winner = drawerCol;
       } else if (sideCol) {
         winner = sideCol;
-      } else if (leftCols.length > 0) {
-        winner = leftCols[leftCols.length - 1];
-      } else if (placeholderCols.length > 0) {
-        winner = placeholderCols[0];
+      } else if (realCols.length > 0) {
+        winner = realCols[realCols.length - 1];
+      } else if (nonMainCols.length > 0) {
+        winner = nonMainCols[0];
       }
     }
 
@@ -863,12 +1633,18 @@
       });
       expandNestedSplitAndDrawers(winner);
       curWinner = winner;
+
+      const hasSubDrawer =
+        activeTab === "chats" &&
+        !!winner.querySelector('[data-icon="back"], [data-icon="arrow-back"], [aria-label="Wstecz"], [aria-label="Back"]');
+      document.documentElement.classList.toggle("wak-drawer-open", hasSubDrawer);
     }
 
+    syncBottomNavUI();
+    polishChatListUI();
     fitModalsAndMenus();
   }
 
-  // === SYMULACJA HOVERA (najechania myszką) PO TAPNIĘCIU DYMKA ===
   function simulateHover(el, x, y) {
     if (lastHoveredBubble && lastHoveredBubble !== el && lastHoveredBubble.isConnected) {
       lastHoveredBubble.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false, view: window }));
@@ -891,7 +1667,6 @@
     el.dispatchEvent(new MouseEvent("mousemove", base));
   }
 
-  // === OBSŁUGA KLIKNIĘĆ ===
   document.addEventListener("click", e => {
     if (Date.now() < suppressNextClickUntil) {
       e.preventDefault();
@@ -901,33 +1676,8 @@
 
     const target = e.target;
     if (!target || !target.closest) return;
+    if (target.closest("#wak-bottom-nav") || target.closest("#wak-fabs-wrap") || target.closest("#wak-calls-fab")) return;
 
-    // 1. Kliknięcie ikony na lewym pasku nawigacji
-    if (curRailCol && curRailCol.contains(target)) {
-      const btn = target.closest('button, [role="button"]');
-      if (btn) {
-        const lbl = ((btn.getAttribute("aria-label") || "") + " " + (btn.title || "")).toLowerCase();
-        const allBtns = Array.from(curRailCol.querySelectorAll('button, [role="button"]'));
-        const isFirst = allBtns[0] === btn;
-
-        if (lbl.includes("meta ai")) {
-          activeRailTab = "meta_ai";
-          userClickChatUntil = Date.now() + 2400;
-        } else if (isFirst || lbl.includes("czat") || lbl.includes("chat")) {
-          activeRailTab = "chats";
-          if (mode !== "list") setMode("list");
-        } else {
-          activeRailTab = "other";
-          if (mode !== "list") setMode("list");
-        }
-      }
-      setTimeout(syncLayout, 70);
-      setTimeout(syncLayout, 260);
-      setTimeout(syncLayout, 550);
-      return;
-    }
-
-    // 2. Pojedyncze tapnięcie wiadomości w czacie = hover (pokazuje buźkę reakcji i strzałkę menu)
     if (mode === "chat") {
       const msgRow = target.closest('#main [role="row"]');
       if (
@@ -954,7 +1704,6 @@
       return;
     }
 
-    // Kliknięcie rozmowy na liście czatów
     const inPaneSide = target.closest("#pane-side");
     if (inPaneSide) {
       if (target.closest("button")) return;
@@ -979,7 +1728,13 @@
       return;
     }
 
-    // Kliknięcie czatu w Zarchiwizowanych / Nowym czacie / Społecznościach / Kanałach
+    // W zakładce Połączenia kliknięcie wiersza nie wymusza na ślepo przełączenia w czat, chyba że otworzy #main
+    if (activeTab === "calls") {
+      setTimeout(syncLayout, 120);
+      setTimeout(fitModalsAndMenus, 180);
+      return;
+    }
+
     const inListItem = target.closest('[role="listitem"], [role="row"]');
     if (inListItem && curWorkspace && curWorkspace.contains(inListItem)) {
       if (target.closest('button[aria-label*="Obserwuj" i], button[aria-label*="Follow" i]')) return;
@@ -1050,7 +1805,7 @@
     const t = e.touches[0];
     const el = e.target;
     if (!el || !el.closest) return;
-    if (el.closest('header, footer, [contenteditable="true"], input, textarea, [role="menu"], [role="dialog"]')) return;
+    if (el.closest('header, footer, #wak-bottom-nav, #wak-fabs-wrap, #wak-calls-fab, [contenteditable="true"], input, textarea, [role="menu"], [role="dialog"]')) return;
 
     const msgRow = el.closest('#main [role="row"]');
     const listRow = el.closest('#pane-side [role="listitem"], #pane-side [role="row"]');
@@ -1083,9 +1838,16 @@
   document.addEventListener("touchend", cancelLongPress, { passive: true, capture: true });
   document.addEventListener("touchcancel", cancelLongPress, { passive: true, capture: true });
 
-  // === OBSŁUGA GESTU / PRZYCISKU WSTECZ Z ANDROIDA ===
+  window.addEventListener("resize", () => {
+    updateKeyboardState();
+    fitModalsAndMenus();
+  });
+
+  document.addEventListener("focusin", updateKeyboardState, true);
+  document.addEventListener("focusout", () => setTimeout(updateKeyboardState, 120), true);
+
+  // === GEST / PRZYCISK WSTECZ Z ANDROIDA ===
   window.__wakHandleBack = () => {
-    // 1. Otwarte okienko modalne (Edytuj, Usuń, Przekaż)
     const openModal = document.querySelector('[data-animate-modal-popup="true"]');
     if (openModal) {
       const cancelBtn = openModal.querySelector(
@@ -1099,13 +1861,11 @@
       return true;
     }
 
-    // 2. Otwarte menu kontekstowe
     if (document.querySelector('[role="menu"], [data-animate-dropdown-item="true"]')) {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
       return true;
     }
 
-    // 3. Podgląd zdjęcia / statusu
     const closeViewer = document.querySelector(
       '[data-icon="x-viewer"], [role="dialog"] [data-icon="x"], [role="dialog"] [aria-label="Zamknij"], [role="dialog"] [aria-label="Close"]'
     );
@@ -1114,7 +1874,6 @@
       return true;
     }
 
-    // 4. Prawa szuflada (Info o kontakcie / Szukaj) -> wróć do czatu
     if (mode === "info" && curRightCol) {
       const closeRight = curRightCol.querySelector(
         '[data-icon="x"], [data-icon="back"], [data-icon="arrow-back"], [aria-label="Zamknij"], [aria-label="Close"], [aria-label="Wstecz"], [aria-label="Back"]'
@@ -1125,13 +1884,18 @@
       return true;
     }
 
-    // 5. Otwarty czat -> wróć na listę czatów
     if (mode === "chat") {
       exitChat();
       return true;
     }
 
-    // 6. Otwarta szuflada (Zarchiwizowane, Nowy czat, podmenu Profilu) -> kliknij jej strzałkę wstecz
+    if (mode === "list" && activeTab === "calls" && callsSubView === "actions") {
+      callsSubView = "list";
+      updateCallsFabIcon();
+      syncLayout();
+      return true;
+    }
+
     if (mode === "list" && curWinner) {
       const backBtn = curWinner.querySelector(
         '[data-icon="back"], [data-icon="arrow-back"], [aria-label="Wstecz"], [aria-label="Back"]'
@@ -1143,15 +1907,9 @@
       }
     }
 
-    // 7. Inna zakładka niż Czaty -> wróć na Czaty
-    if (mode === "list" && curRailCol && activeRailTab !== "chats") {
-      activeRailTab = "chats";
-      const chatsBtn = curRailCol.querySelector('[aria-label*="Czaty" i], [aria-label*="Chats" i], button, [role="button"]');
-      if (chatsBtn) {
-        chatsBtn.click();
-        setTimeout(syncLayout, 90);
-        return true;
-      }
+    if (mode === "list" && activeTab !== "chats") {
+      switchBottomTab("chats");
+      return true;
     }
 
     return false;
@@ -1173,5 +1931,5 @@
   setInterval(syncLayout, 800);
   syncLayout();
 
-  console.log("[WAk Mobile View v5] Aktywny!");
+  console.log("[WAk Mobile View v6.1 — Android UI + Calls Fix] Aktywny!");
 })();
