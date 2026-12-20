@@ -1,0 +1,4 @@
+[
+  { "name": "Profile Fix", "file": "profile-fix.js", "enabled": true },
+  { "name": "Notify Bridge", "file": "notify-bridge.js", "enabled": true }
+]
