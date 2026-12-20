@@ -36,6 +36,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import kotlin.math.abs
+import org.json.JSONArray
+import java.net.HttpURLConnection
+import java.net.URL
 
 class MainActivity : AppCompatActivity() {
 
@@ -176,10 +179,11 @@ class MainActivity : AppCompatActivity() {
                 super.onPageFinished(view, url)
                 if (url != null && url.contains("web.whatsapp.com")) {
                     injectAllScripts()
+                    injectGithubPlugins()
                 }
             }
-        }
-
+        }               
+                
         wv.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(
                 webView: WebView?,
@@ -428,6 +432,50 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(value: Int): Int {
         return (value * resources.displayMetrics.density).toInt()
+    }
+    private fun injectGithubPlugins() {
+        Thread {
+            try {
+                val base = "https://raw.githubusercontent.com/koszTV/WAk/main/plugins/"
+                val bust = "?t=${System.currentTimeMillis()}"
+
+                val listText = fetchText(base + "List.json" + bust)
+                val list = JSONArray(listText)
+
+                for (i in 0 until list.length()) {
+                    val item = list.getJSONObject(i)
+                    if (!item.optBoolean("enabled", false)) continue
+                    val file = item.optString("file", "")
+                    if (file.isEmpty()) continue
+
+                    try {
+                        val code = fetchText(base + file + bust)
+                        webView.post {
+                            webView.evaluateJavascript(code, null)
+                        }
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                    }
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }.start()
+    }
+
+    private fun fetchText(urlStr: String): String {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10000
+            readTimeout = 10000
+            useCaches = false
+            setRequestProperty("Cache-Control", "no-cache")
+        }
+        return try {
+            if (conn.responseCode !in 200..299) error("HTTP ${conn.responseCode}")
+            conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
     }
 
     companion object {
