@@ -1,6 +1,5 @@
 [
   { "name": "Profile Fix", "file": "profile-fix.js", "enabled": true },
   { "name": "Notify Bridge", "file": "notify-bridge.js", "enabled": true },
-  { "name": "WAk Mobile View v6.2", "file": "mobile-view-v62.js", "enabled": true },
-  { "name": "Composer Fix (Emotki i Spinacz)", "file": "composer-fix.js", "enabled": true }
+  { "name": "WAk Mobile View v6.3", "file": "mobile-view-v63.js", "enabled": true }
 ]
