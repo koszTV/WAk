@@ -1,8 +1,32 @@
 (() => {
-  if (window.__wakNotifyBridgeV1) return;
-  window.__wakNotifyBridgeV1 = true;
+  if (window.__wakNotifyBridgeV2) return;
+  window.__wakNotifyBridgeV2 = true;
 
   const sentCache = new Map();
+
+  function findBridge() {
+    const names = ["WakBridge", "WAkBridge", "WakAndroid", "WakNative", "WAk", "Wak", "Android", "NativeBridge", "WhatsAppBridge"];
+    for (const n of names) {
+      try {
+        const obj = window[n];
+        if (obj && typeof obj === "object" && typeof obj.notify === "function") {
+          return { name: n, obj };
+        }
+      } catch {}
+    }
+    try {
+      for (const k in window) {
+        if (k === "window" || k === "self" || k === "top" || k === "parent" || k === "frames") continue;
+        try {
+          const obj = window[k];
+          if (obj && typeof obj === "object" && typeof obj.notify === "function") {
+            return { name: k, obj };
+          }
+        } catch {}
+      }
+    } catch {}
+    return null;
+  }
 
   function sendNative(title, body, tag = "") {
     const t = (title || "WhatsApp").trim();
@@ -12,15 +36,21 @@
     if (now - (sentCache.get(key) || 0) < 4000) return;
     sentCache.set(key, now);
 
-    if (window.WakAndroid && typeof window.WakAndroid.notify === "function") {
+    const found = findBridge();
+    if (found) {
       try {
-        window.WakAndroid.notify(t, b, tag || t);
-      } catch (e) {
-        console.warn("[WAk Notify] Błąd mostka WakAndroid:", e);
+        found.obj.notify(t, b);
+        return;
+      } catch (e1) {
+        try {
+          found.obj.notify(t, b, tag || t);
+          return;
+        } catch (e2) {
+          console.warn(`[WAk Notify v2] Błąd mostka ${found.name}:`, e1, e2);
+        }
       }
     } else {
-      console.log(`[WAk Notify - brak mostka APK] ${t}: ${b}`);
-      if (navigator.vibrate) try { navigator.vibrate([100, 50, 100]); } catch {}
+      console.warn(`[WAk Notify v2] Brak mostka APK w window. Próba: ${t}: ${b}`);
     }
   }
 
@@ -50,38 +80,49 @@
     window.Notification = WakNotification;
   }
 
-  let lastUnreadTitleCount = 0;
+  let initialized = false;
+  let lastUnreadSig = "";
 
-  function checkTitleUnread() {
-    const m = (document.title || "").match(/^\((\d+)\)/);
-    const count = m ? parseInt(m[1], 10) : 0;
-    if (count > lastUnreadTitleCount) {
-      const pane = document.getElementById("pane-side");
-      if (pane) {
-        const unreadBadge = pane.querySelector('[aria-label*="nieprzeczytan" i], [aria-label*="unread" i]');
-        const row = unreadBadge ? unreadBadge.closest('[role="listitem"], [role="row"]') : null;
-        if (row) {
-          const nameEl = row.querySelector('span[dir="auto"][title]');
-          const msgEls = row.querySelectorAll('span[dir="ltr"], span[dir="auto"]');
-          const title = (nameEl && nameEl.getAttribute("title")) || "Nowa wiadomość";
-          const lastText = Array.from(msgEls)
-            .map(el => (el.textContent || "").trim())
-            .filter(s => s && s !== title && !/^\d{1,2}:\d{2}$/.test(s))
-            .pop();
-          sendNative(title, lastText || "Nowa wiadomość", title);
-        } else {
-          sendNative("WAk", `Masz nowe wiadomości (${count})`, "wak-unread");
-        }
-      }
+  function scanUnread() {
+    const pane = document.getElementById("pane-side");
+    if (!pane) return;
+
+    const badges = pane.querySelectorAll('[aria-label*="nieprzeczytan" i], [aria-label*="unread" i]');
+    if (!badges.length) {
+      lastUnreadSig = "";
+      initialized = true;
+      return;
     }
-    lastUnreadTitleCount = count;
+
+    const firstBadge = badges[0];
+    const row = firstBadge.closest('[role="listitem"], [role="row"]') || firstBadge.parentElement?.parentElement?.parentElement;
+    if (!row) return;
+
+    const nameEl = row.querySelector('span[dir="auto"][title]');
+    const title = (nameEl && nameEl.getAttribute("title")) || "Nowa wiadomość";
+    const msgEls = row.querySelectorAll('span[dir="ltr"], span[dir="auto"]');
+    const lastText = Array.from(msgEls)
+      .map(el => (el.textContent || "").trim())
+      .filter(s => s && s !== title && !/^\d{1,2}:\d{2}$/.test(s) && !/^\d+$/.test(s))
+      .pop() || "Nowa wiadomość";
+
+    const badgeText = (firstBadge.textContent || "").trim();
+    const sig = `${title}|${lastText}|${badgeText}`;
+
+    if (!initialized) {
+      lastUnreadSig = sig;
+      initialized = true;
+      return;
+    }
+
+    if (sig !== lastUnreadSig) {
+      lastUnreadSig = sig;
+      sendNative(title, lastText, title);
+    }
   }
 
-  const titleEl = document.querySelector("title");
-  if (titleEl) {
-    new MutationObserver(checkTitleUnread).observe(titleEl, { childList: true, characterData: true, subtree: true });
-  }
-  setInterval(checkTitleUnread, 2500);
+  setInterval(scanUnread, 2500);
 
-  console.log("[WAk Notify Bridge v1] Aktywny. Mostek APK:", !!(window.WakAndroid && window.WakAndroid.notify));
+  const detected = findBridge();
+  console.log("[WAk Notify v2] Aktywny. Wykryty mostek APK:", detected ? detected.name : "BRAK");
 })();
