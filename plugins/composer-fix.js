@@ -1,13 +1,14 @@
 (() => {
-  if (window.__wakComposerFixV5) return;
-  window.__wakComposerFixV5 = true;
+  if (window.__wakComposerFixV6) return;
+  window.__wakComposerFixV6 = true;
 
-  const STYLE_ID = "wak-composer-fix-v5-style";
+  const STYLE_ID = "wak-composer-fix-v6-style";
   [
     "wak-composer-fix-v1-style",
     "wak-composer-fix-v2-style",
     "wak-composer-fix-v3-style",
     "wak-composer-fix-v4-style",
+    "wak-composer-fix-v5-style",
     STYLE_ID
   ].forEach(id => {
     const old = document.getElementById(id);
@@ -17,13 +18,13 @@
   // Wyczyść ewentualne stare klasy/atrybuty po poprzednich wersjach
   document.documentElement.classList.remove("wak-emoji-open", "wak-emoji-inside", "wak-emoji-footer-fixed");
   document.querySelectorAll(
-    "[data-wak-emoji-panel], [data-wak-emoji-wrap], [data-wak-emoji-shell], [data-wak-emoji-body], [data-wak-emoji-bar], [data-wak-emoji-row], [data-wak-emoji-flex], [data-wak-attach-menu], [data-wak-attach-grid], [data-wak-attach-item], [data-wak-attach-icon], .wak-minh-unlock"
+    "[data-wak-emoji-panel], [data-wak-emoji-wrap], [data-wak-emoji-shell], [data-wak-emoji-body], [data-wak-emoji-bar], [data-wak-emoji-row], [data-wak-emoji-flex], [data-wak-attach-menu], [data-wak-attach-grid], [data-wak-attach-item], [data-wak-attach-icon], [data-wak-force-send], .wak-minh-unlock"
   ).forEach(el => {
     [
       "data-wak-emoji-panel", "data-wak-emoji-wrap", "data-wak-emoji-shell",
       "data-wak-emoji-body", "data-wak-emoji-bar", "data-wak-emoji-row",
       "data-wak-emoji-flex", "data-wak-attach-menu", "data-wak-attach-grid",
-      "data-wak-attach-item", "data-wak-attach-icon"
+      "data-wak-attach-item", "data-wak-attach-icon", "data-wak-force-send"
     ].forEach(a => el.removeAttribute(a));
     el.classList.remove("wak-minh-unlock");
   });
@@ -37,7 +38,7 @@
   const style = document.createElement("style");
   style.id = STYLE_ID;
   style.textContent = `
-    /* === 0. NAPRAWA KLAWIATURY I MIN-HEIGHT (NAGŁÓWEK ZAWSZE NA GÓRZE, PISANIE ZAWSZE NAD KLAWIATURĄ) === */
+    /* === 0. NAPRAWA KLAWIATURY I MIN-HEIGHT (NAGŁÓWEK ZAWSZE NA GÓRZE, PISANIE NAD KLAWIATURĄ) === */
     html.wak-v62,
     html.wak-v62 body {
       height: var(--wak-vh, 100%) !important;
@@ -86,7 +87,24 @@
       flex-shrink: 0 !important;
     }
 
-    /* === 1. PANEL EMOTEK / GIF / NAKLEJEK NA DOLE (BEZ UCINANIA DOŁU I BEZ BŁYSKU W ROGU) === */
+    /* === 0.5. PRZYCISK WYŚLIJ ZAMIAST MIKROFONU PODCZAS PISANIA (SAMSUNG IME) === */
+    html.wak-mode-chat #main footer [data-wak-force-send="1"] svg {
+      display: none !important;
+    }
+
+    html.wak-mode-chat #main footer [data-wak-force-send="1"]::after {
+      content: "" !important;
+      display: block !important;
+      width: 21px !important;
+      height: 21px !important;
+      margin-left: 2px !important;
+      background-color: #0b141a !important;
+      clip-path: polygon(8% 12%, 96% 50%, 8% 88%, 8% 58%, 68% 50%, 8% 42%) !important;
+      -webkit-clip-path: polygon(8% 12%, 96% 50%, 8% 88%, 8% 58%, 68% 50%, 8% 42%) !important;
+      pointer-events: none !important;
+    }
+
+    /* === 1. PANEL EMOTEK / GIF / NAKLEJEK NA DOLE (BEZ BŁYSKU I BEZ UCINANIA DOŁU) === */
     html.wak-mode-chat [data-wak-emoji-panel="1"] {
       position: fixed !important;
       left: 0 !important;
@@ -100,6 +118,7 @@
       max-height: var(--wak-emoji-h, 320px) !important;
       min-height: 0 !important;
       margin: 0 !important;
+      opacity: 1 !important;
       transform: none !important;
       transform-origin: bottom center !important;
       animation: none !important;
@@ -118,7 +137,6 @@
       animation-duration: 0s !important;
     }
 
-    /* Wnętrze panelu dopasowane do wysokości --wak-emoji-h (żeby dolny pasek Emoji/GIF/Naklejki nie był ucięty!) */
     html.wak-mode-chat [data-wak-emoji-wrap="1"] {
       width: 100% !important;
       max-width: 100% !important;
@@ -337,7 +355,7 @@
     "wydarzenie", "event"
   ];
 
-  const EMOJI_PROPS = ["position", "transform", "left", "right", "top", "bottom", "width", "max-width", "height", "max-height", "z-index"];
+  const EMOJI_PROPS = ["position", "transform", "left", "right", "top", "bottom", "width", "max-width", "height", "max-height", "z-index", "opacity"];
   const ATTACH_PROPS = ["position", "transform", "left", "right", "top", "bottom", "width", "max-width", "z-index"];
 
   let activeEmojiEl = null;
@@ -346,10 +364,33 @@
   let hasAttachMarks = false;
   let lastEmojiScrollSig = "";
   let lastViewportH = 0;
+  let maxFullHeight = 0;
   let scheduled = false;
+
+  // Kontrola płynnego przejścia Klawiatura -> Emotki (bez zamykania panelu przez resize!)
+  let bypassEmojiClick = false;
+  let pendingEmojiSince = 0;
+  let pendingEmojiTimer = 0;
+  let pendingEmojiPoll = 0;
+  let emojiOpeningGuardUntil = 0;
+  let userTappedEmojiSearchUntil = 0;
+  let lastForceSendAt = 0;
 
   function isChatMode() {
     return document.documentElement.classList.contains("wak-mode-chat") && !!document.getElementById("main");
+  }
+
+  function getComposeBox() {
+    return document.querySelector('#main footer div[contenteditable="true"], #main footer [role="textbox"]');
+  }
+
+  function hasComposeText() {
+    const box = getComposeBox();
+    if (!box) return false;
+    const raw = (box.innerText || box.textContent || "").replace(/[\u200B-\u200D\uFEFF\u00A0]/g, "").trim();
+    if (!raw) return false;
+    const low = raw.toLowerCase();
+    return low !== "wpisz wiadomość" && low !== "type a message";
   }
 
   function getRealViewportHeight() {
@@ -357,6 +398,18 @@
     const vvh = window.visualViewport ? Math.round(window.visualViewport.height) : ih;
     const h = ih > 0 && vvh > 0 ? Math.min(ih, vvh) : (vvh || ih || 720);
     return Math.max(240, h);
+  }
+
+  function isKeyboardOpen() {
+    const h = getRealViewportHeight();
+    if (maxFullHeight > 450 && h < maxFullHeight - 90) return true;
+    const active = document.activeElement;
+    const compose = getComposeBox();
+    if (compose && active === compose && compose.getAttribute("inputmode") !== "none") {
+      // Klawiatura mogła jeszcze nie zmniejszyć viewportu, ale pole ma normalny fokus
+      return maxFullHeight > 450 && h < maxFullHeight - 40;
+    }
+    return false;
   }
 
   function unlockMinHeights() {
@@ -381,6 +434,8 @@
 
   function syncViewportHeight() {
     const h = getRealViewportHeight();
+    if (h > maxFullHeight) maxFullHeight = h;
+
     if (h !== lastViewportH) {
       const shrank = lastViewportH > 0 && (lastViewportH - h > 80);
       lastViewportH = h;
@@ -398,13 +453,13 @@
     if (h < 500) {
       return Math.max(165, Math.min(230, Math.round(h * 0.48)));
     }
-    return Math.max(280, Math.min(350, Math.round(h * 0.43)));
+    return Math.max(290, Math.min(355, Math.round(h * 0.43)));
   }
 
   function isVisible(el) {
     if (!el || !el.isConnected) return false;
     const cs = getComputedStyle(el);
-    if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) < 0.85) return false;
+    if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) <= 0.01) return false;
     const r = el.getBoundingClientRect();
     return r.width > 10 && r.height > 10;
   }
@@ -417,7 +472,7 @@
     if (el.childElementCount === 0) return false;
 
     const cs = getComputedStyle(el);
-    if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) < 0.85) return false;
+    if (cs.display === "none" || cs.visibility === "hidden") return false;
 
     const r = el.getBoundingClientRect();
     if (r.width < 150 || r.height < 110) return false;
@@ -430,6 +485,202 @@
     const interactiveCount = el.querySelectorAll('button, [role="button"], [role="tab"], img').length;
     return interactiveCount >= 4;
   }
+
+  function isEmojiTriggerBtn(btn) {
+    if (!btn || !btn.closest || !btn.closest("#main footer")) return false;
+    const svgTitle = btn.querySelector("svg title") ? btn.querySelector("svg title").textContent || "" : "";
+    const lbl = ((btn.getAttribute("aria-label") || "") + " " + (btn.title || "") + " " + svgTitle).toLowerCase();
+    const iconEl = btn.querySelector("[data-icon]");
+    const icon = (iconEl ? iconEl.getAttribute("data-icon") || "" : "").toLowerCase();
+
+    if (
+      lbl.includes("załącz") || lbl.includes("attach") ||
+      lbl.includes("wyślij") || lbl.includes("send") ||
+      lbl.includes("głosow") || lbl.includes("voice") ||
+      icon.includes("plus") || icon.includes("clip") || icon.includes("attach") ||
+      icon.includes("send") || icon.includes("ptt") || icon.includes("mic")
+    ) {
+      return false;
+    }
+
+    return (
+      lbl.includes("emoji") ||
+      lbl.includes("emotikon") ||
+      lbl.includes("wyrażen") ||
+      lbl.includes("expression") ||
+      lbl.includes("naklejk") ||
+      lbl.includes("sticker") ||
+      lbl.includes("gif") ||
+      icon.includes("smiley") ||
+      icon.includes("emoji") ||
+      icon.includes("expression") ||
+      icon.includes("sticker")
+    );
+  }
+
+  // ==================== NAPRAWA PRZYCISKU WYŚLIJ (SAMSUNG IME) ====================
+
+  function findRightActionBtn() {
+    const footer = document.querySelector("#main footer");
+    if (!footer) return null;
+    const tagged = footer.querySelector(".wak-send-fab");
+    if (tagged && tagged.isConnected) return tagged;
+
+    const btns = Array.from(footer.querySelectorAll('button, [role="button"]')).filter(b => {
+      const lbl = ((b.getAttribute("aria-label") || "") + " " + (b.title || "")).toLowerCase();
+      return (
+        lbl.includes("wyślij") || lbl.includes("send") ||
+        lbl.includes("głosow") || lbl.includes("voice") ||
+        !!b.querySelector('[data-icon="send"], [data-icon="wds-ic-send-filled"], [data-icon="ptt"], [data-icon="mic"]')
+      );
+    });
+    return btns.length > 0 ? btns[btns.length - 1] : null;
+  }
+
+  function isRealSendBtn(btn) {
+    if (!btn) return false;
+    const lbl = ((btn.getAttribute("aria-label") || "") + " " + (btn.title || "")).toLowerCase();
+    return lbl.includes("wyślij") || lbl.includes("send") || !!btn.querySelector('[data-icon*="send"]');
+  }
+
+  function syncSendButtonState() {
+    if (!isChatMode()) return;
+    const btn = findRightActionBtn();
+    const hasText = hasComposeText();
+
+    document.querySelectorAll('[data-wak-force-send="1"]').forEach(el => {
+      if (el !== btn || !hasText || isRealSendBtn(el)) {
+        el.removeAttribute("data-wak-force-send");
+      }
+    });
+
+    if (btn && hasText && !isRealSendBtn(btn)) {
+      if (btn.getAttribute("data-wak-force-send") !== "1") {
+        btn.setAttribute("data-wak-force-send", "1");
+      }
+    }
+  }
+
+  function forceSendMessage() {
+    const now = Date.now();
+    if (now - lastForceSendAt < 350) return;
+    lastForceSendAt = now;
+
+    const compose = getComposeBox();
+    if (!compose || !hasComposeText()) return;
+
+    const wasKbdOpen = isKeyboardOpen();
+    const realNow = findRightActionBtn();
+    if (realNow && isRealSendBtn(realNow)) {
+      realNow.click();
+      setTimeout(syncSendButtonState, 60);
+      return;
+    }
+
+    // 1. Najpierw spróbuj wysłać klawiszem Enter (działa natychmiast bez ruszania klawiatury!)
+    compose.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true
+    }));
+
+    // 2. Jeśli Samsung IME nadal trzymał kompozycję słowa — zatwierdź ją przez krótki blur i wyślij
+    setTimeout(() => {
+      if (!hasComposeText()) {
+        syncSendButtonState();
+        return;
+      }
+      try { compose.blur(); } catch {}
+      setTimeout(() => {
+        const sendBtn = findRightActionBtn();
+        if (sendBtn && isRealSendBtn(sendBtn)) {
+          sendBtn.click();
+        } else if (hasComposeText()) {
+          try { compose.focus(); } catch {}
+          compose.dispatchEvent(new KeyboardEvent("keydown", {
+            key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true
+          }));
+        }
+        setTimeout(() => {
+          syncSendButtonState();
+          if (wasKbdOpen && !activeEmojiEl) {
+            const c = getComposeBox();
+            if (c) {
+              c.removeAttribute("inputmode");
+              try { c.focus(); } catch {}
+            }
+          }
+        }, 60);
+      }, 40);
+    }, 55);
+  }
+
+  // ==================== DWUETAPOWE OTWIERANIE EMOTEK Z KLAWIATURY ====================
+
+  function cancelPendingEmojiOpen() {
+    if (pendingEmojiTimer) {
+      clearTimeout(pendingEmojiTimer);
+      pendingEmojiTimer = 0;
+    }
+    if (pendingEmojiPoll) {
+      clearInterval(pendingEmojiPoll);
+      pendingEmojiPoll = 0;
+    }
+  }
+
+  function waitForKeyboardCloseThenOpenEmoji(triggerBtn) {
+    cancelPendingEmojiOpen();
+    emojiOpeningGuardUntil = Date.now() + 1400;
+
+    const compose = getComposeBox();
+    if (compose) {
+      compose.setAttribute("inputmode", "none");
+      compose.dataset.wakEmojiLock = "1";
+      try { compose.blur(); } catch {}
+    }
+
+    const startTime = Date.now();
+    let fired = false;
+
+    const fireClick = () => {
+      if (fired) return;
+      fired = true;
+      cancelPendingEmojiOpen();
+      syncViewportHeight();
+
+      // Dopiero gdy klawiatura na 100% zjechała i nie polecą już eventy resize -> otwórz emotki!
+      const c = getComposeBox();
+      if (c) c.setAttribute("inputmode", "none");
+      emojiOpeningGuardUntil = Date.now() + 1000;
+
+      bypassEmojiClick = true;
+      try {
+        if (triggerBtn && triggerBtn.isConnected) {
+          triggerBtn.click();
+        }
+      } finally {
+        setTimeout(() => { bypassEmojiClick = false; }, 140);
+      }
+      [20, 80, 180].forEach(ms => setTimeout(scheduleScan, ms));
+    };
+
+    const checkReady = () => {
+      const h = getRealViewportHeight();
+      const elapsed = Date.now() - startTime;
+      const kbdClosed = maxFullHeight <= 450 || h >= maxFullHeight - 60;
+      if ((kbdClosed && elapsed >= 70) || elapsed >= 460) {
+        if (pendingEmojiPoll) {
+          clearInterval(pendingEmojiPoll);
+          pendingEmojiPoll = 0;
+        }
+        // Krótki 60ms bufor po zamknięciu klawiatury, żeby Android nie wysłał spóźnionego resize
+        pendingEmojiTimer = setTimeout(fireClick, 60);
+      }
+    };
+
+    pendingEmojiPoll = setInterval(checkReady, 30);
+    checkReady();
+  }
+
+  // ==================== PANEL EMOTEK I MENU SPINACZA ====================
 
   function setPropIfChanged(el, prop, val) {
     if (el.style.getPropertyValue(prop) !== val || el.style.getPropertyPriority(prop) !== "important") {
@@ -514,9 +765,15 @@
     return null;
   }
 
+  function lockEmojiSearchInputs(panelRoot) {
+    if (Date.now() <= userTappedEmojiSearchUntil) return;
+    panelRoot.querySelectorAll('input, textarea').forEach(inp => {
+      if (inp.getAttribute("inputmode") !== "none") inp.setAttribute("inputmode", "none");
+      if (!inp.readOnly) inp.readOnly = true;
+    });
+  }
+
   function layoutEmojiInternals(panelRoot) {
-    // Dopasuj pojedyncze wrappery w dół aż do głównego kontenera z paskami i siatką emotek,
-    // żeby dolny pasek (Emoji / GIF / Naklejki) mieścił się w --wak-emoji-h bez ucinania
     let cur = panelRoot;
     for (let depth = 0; depth < 6 && cur; depth++) {
       const visibleKids = Array.from(cur.children).filter(ch => {
@@ -612,6 +869,7 @@
     }
     setPropIfChanged(el, "position", "fixed");
     setPropIfChanged(el, "transform", "none");
+    setPropIfChanged(el, "opacity", "1");
     setPropIfChanged(el, "left", "0px");
     setPropIfChanged(el, "right", "0px");
     setPropIfChanged(el, "top", "auto");
@@ -656,6 +914,12 @@
     });
     document.documentElement.classList.remove("wak-emoji-open", "wak-emoji-inside");
     lastEmojiScrollSig = "";
+
+    const compose = getComposeBox();
+    if (compose && Date.now() > emojiOpeningGuardUntil) {
+      compose.removeAttribute("inputmode");
+      delete compose.dataset.wakEmojiLock;
+    }
   }
 
   function clearAttachMarks() {
@@ -748,6 +1012,8 @@
       emojiPanel.classList.add("wak-emoji-panel");
     }
 
+    lockEmojiSearchInputs(emojiPanel);
+
     const insideFooter = !!(footer && footer.contains(emojiPanel));
     document.documentElement.classList.add("wak-emoji-open");
     document.documentElement.classList.toggle("wak-emoji-inside", insideFooter);
@@ -770,25 +1036,21 @@
       clearEmojiMarks();
       return false;
     }
-    // Klikamy fizyczny przycisk zamykania/przełączania emotek w stopce (nigdy Escape przy tapnięciu pola tekstu!)
     const closeBtn =
       document.querySelector('#main footer button[aria-expanded="true"]') ||
       document.querySelector(
         '#main footer button[aria-label*="zamknij" i], #main footer button[aria-label*="close" i], #main footer button[aria-label*="klawiatur" i], #main footer button[aria-label*="keyboard" i]'
       ) ||
-      Array.from(document.querySelectorAll('#main footer button, #main footer [role="button"]')).find(b => {
-        const lbl = ((b.getAttribute("aria-label") || "") + " " + (b.title || "")).toLowerCase();
-        return (
-          lbl.includes("emoji") ||
-          lbl.includes("wyrażen") ||
-          lbl.includes("emotikon") ||
-          !!b.querySelector('[data-icon*="smiley"], [data-icon*="emoji"], [data-icon*="expressions"]')
-        );
-      });
+      Array.from(document.querySelectorAll('#main footer button, #main footer [role="button"]')).find(b => isEmojiTriggerBtn(b));
 
     if (closeBtn) {
       clearEmojiMarks();
-      closeBtn.click();
+      bypassEmojiClick = true;
+      try {
+        closeBtn.click();
+      } finally {
+        setTimeout(() => { bypassEmojiClick = false; }, 120);
+      }
       [40, 120, 260].forEach(ms => setTimeout(scheduleScan, ms));
       return true;
     }
@@ -805,6 +1067,7 @@
     }
 
     unlockMinHeights();
+    syncSendButtonState();
 
     // 1. Panel emotek
     const emojiPanel = (activeEmojiEl && isRealEmojiPanel(activeEmojiEl))
@@ -891,13 +1154,13 @@
       try {
         scanUI();
       } catch (e) {
-        console.error("[WAk Composer Fix v5]", e);
+        console.error("[WAk Composer Fix v6]", e);
       }
     });
   }
 
   function installBackHook() {
-    if (window.__wakHandleBack && window.__wakHandleBack.__composerV5Wrapped) return;
+    if (window.__wakHandleBack && window.__wakHandleBack.__composerV6Wrapped) return;
     const prevBack = window.__wakHandleBack;
     const wrapped = function () {
       if (activeAttachEl && isVisible(activeAttachEl)) {
@@ -916,11 +1179,11 @@
       }
       return typeof prevBack === "function" ? prevBack() : false;
     };
-    wrapped.__composerV5Wrapped = true;
+    wrapped.__composerV6Wrapped = true;
     window.__wakHandleBack = wrapped;
   }
 
-  // Szybkie przechwycenie nowo dodanego panelu emotek PRZED pierwszą klatką (zero błysku w lewym górnym rogu!)
+  // Natychmiastowe przechwycenie panelu emotek w microtasku PRZED malowaniem klatki (zero błysku!)
   const observer = new MutationObserver(mutations => {
     if (!isChatMode()) {
       if (hasEmojiMarks || hasAttachMarks) scheduleScan();
@@ -932,7 +1195,7 @@
       if (m.addedNodes && m.addedNodes.length > 0) {
         for (const node of m.addedNodes) {
           if (node.nodeType !== 1) continue;
-          if (node.id === "main" || node.id === "side" || node.closest && node.closest('#main [role="row"]')) continue;
+          if (node.id === "main" || node.id === "side" || (node.closest && node.closest('#main [role="row"]'))) continue;
           const found = findEmojiPanelInScope(node);
           if (found) {
             applyEmojiPanel(found);
@@ -944,7 +1207,6 @@
       if (caughtNow) break;
     }
 
-    // Jeśli panel emotek został usunięty z DOM, natychmiast wyczyść margines (zero czarnej dziury!)
     if (activeEmojiEl && (!activeEmojiEl.isConnected || !isRealEmojiPanel(activeEmojiEl))) {
       clearEmojiMarks();
     }
@@ -965,7 +1227,120 @@
       subtree: true
     });
 
-    // Natychmiastowa reakcja na zmianę rozmiaru przy otwieraniu/zamykaniu klawiatury
+    // === CAPTURE NA WINDOW (wykonuje się ZANIM ruszy mobile-view-v62.js oraz React!) ===
+
+    // 1. Przechwyć tapnięcie zielonego przycisku Wyślij (gdy Samsung IME trzyma podkreślone słowo)
+    ["touchstart", "pointerdown", "mousedown", "click"].forEach(evName => {
+      window.addEventListener(evName, e => {
+        if (!isChatMode()) return;
+        const t = e.target;
+        if (!t || !t.closest) return;
+        const forceBtn = t.closest('#main footer [data-wak-force-send="1"]');
+        if (!forceBtn) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (evName === "touchstart" || evName === "click") {
+          forceSendMessage();
+        }
+      }, true);
+    });
+
+    // 2. Przechwyć tapnięcie ikonki buźki, gdy klawiatura jest otwarta -> najpierw zamknij klawiaturę, potem otwórz emotki!
+    window.addEventListener("touchstart", e => {
+      if (!isChatMode()) return;
+      const t = e.target;
+      if (!t || !t.closest) return;
+
+      // Tap w wyszukiwarkę wewnątrz panelu emotek -> odblokuj klawiaturę dla wyszukiwarki
+      const emojiSearch = t.closest('[data-wak-emoji-panel="1"] input, [data-wak-emoji-panel="1"] textarea');
+      if (emojiSearch) {
+        userTappedEmojiSearchUntil = Date.now() + 6000;
+        emojiSearch.removeAttribute("inputmode");
+        emojiSearch.readOnly = false;
+        return;
+      }
+
+      // Tap w pole "Wpisz wiadomość" -> zamknij emotki i odblokuj klawiaturę
+      const tappedCompose = t.closest('#main footer [contenteditable="true"], #main footer [role="textbox"]');
+      if (tappedCompose) {
+        cancelPendingEmojiOpen();
+        tappedCompose.removeAttribute("inputmode");
+        delete tappedCompose.dataset.wakEmojiLock;
+        if (activeEmojiEl && isRealEmojiPanel(activeEmojiEl)) {
+          closeRealEmojiPanelSafely();
+        }
+        [60, 180, 320].forEach(ms => setTimeout(syncViewportHeight, ms));
+        return;
+      }
+
+      // Tap w buźkę przy otwartej klawiaturze -> natychmiast zacznij chować klawiaturę
+      const footerBtn = t.closest('#main footer button, #main footer [role="button"]');
+      if (footerBtn && isEmojiTriggerBtn(footerBtn) && !activeEmojiEl && isKeyboardOpen()) {
+        pendingEmojiSince = Date.now();
+        const compose = getComposeBox();
+        if (compose) {
+          compose.setAttribute("inputmode", "none");
+          compose.dataset.wakEmojiLock = "1";
+          try { compose.blur(); } catch {}
+        }
+      }
+    }, { passive: true, capture: true });
+
+    window.addEventListener("click", e => {
+      if (!isChatMode() || bypassEmojiClick) return;
+      const t = e.target;
+      if (!t || !t.closest) return;
+
+      const footerBtn = t.closest('#main footer button, #main footer [role="button"]');
+      if (footerBtn && isEmojiTriggerBtn(footerBtn)) {
+        if (activeEmojiEl && isRealEmojiPanel(activeEmojiEl)) {
+          // Zamykanie już otwartych emotek
+          clearEmojiMarks();
+          return;
+        }
+        const kbdClosingNow = (Date.now() - pendingEmojiSince < 500) && (maxFullHeight > 450 && getRealViewportHeight() < maxFullHeight - 60);
+        if (isKeyboardOpen() || kbdClosingNow) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          waitForKeyboardCloseThenOpenEmoji(footerBtn);
+          return;
+        }
+        // Klawiatura już zamknięta — zablokuj jej przypadkowe wyskoczenie przy otwarciu emotek
+        emojiOpeningGuardUntil = Date.now() + 900;
+        const compose = getComposeBox();
+        if (compose) {
+          compose.setAttribute("inputmode", "none");
+          compose.dataset.wakEmojiLock = "1";
+        }
+      }
+    }, true);
+
+    // 3. Blokada automatycznego focusa na polu wyszukiwania emoji przy otwieraniu (bez blur zamykającego popover!)
+    window.addEventListener("focusin", e => {
+      if (!isChatMode()) return;
+      const t = e.target;
+      if (!t) return;
+      if (Date.now() > userTappedEmojiSearchUntil) {
+        const inEmoji = !!(activeEmojiEl && activeEmojiEl.contains(t)) || !!(t.closest && t.closest('[data-wak-emoji-panel="1"], .wak-emoji-panel'));
+        const duringOpen = Date.now() < emojiOpeningGuardUntil && !t.closest("#side");
+        if ((inEmoji || duringOpen) && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) {
+          t.setAttribute("inputmode", "none");
+          t.readOnly = true;
+          e.stopImmediatePropagation();
+          return;
+        }
+      }
+      [50, 160, 320].forEach(ms => setTimeout(syncViewportHeight, ms));
+    }, true);
+
+    // 4. Natychmiastowa aktualizacja ikony Wyślij podczas pisania i kompozycji IME
+    ["input", "compositionstart", "compositionupdate", "compositionend", "keyup"].forEach(evName => {
+      document.addEventListener(evName, () => {
+        if (!isChatMode()) return;
+        syncSendButtonState();
+      }, true);
+    });
+
     if (window.visualViewport) {
       window.visualViewport.addEventListener("resize", () => {
         syncViewportHeight();
@@ -981,25 +1356,14 @@
       scheduleScan();
     }, { passive: true });
 
+    window.addEventListener("orientationchange", () => {
+      maxFullHeight = 0;
+      setTimeout(syncViewportHeight, 250);
+    }, { passive: true });
+
     window.addEventListener("scroll", () => {
       if (isChatMode()) resetPageScroll();
     }, { passive: true });
-
-    // Przy tapnięciu pola "Wpisz wiadomość" zamknij otwarte emotki i dopasuj wysokość pod klawiaturę
-    document.addEventListener("touchstart", e => {
-      const target = e.target;
-      if (!target || !target.closest) return;
-      if (target.closest('#main footer [contenteditable="true"], #main footer [role="textbox"]')) {
-        if (activeEmojiEl && isRealEmojiPanel(activeEmojiEl)) {
-          closeRealEmojiPanelSafely();
-        }
-        [60, 180, 320].forEach(ms => setTimeout(syncViewportHeight, ms));
-      }
-    }, { passive: true, capture: true });
-
-    document.addEventListener("focusin", () => {
-      [50, 160, 320].forEach(ms => setTimeout(syncViewportHeight, ms));
-    }, true);
 
     document.addEventListener("focusout", () => {
       [80, 220, 380].forEach(ms => setTimeout(() => {
@@ -1016,7 +1380,7 @@
     }, true);
 
     scheduleScan();
-    console.log("[WAk Composer Fix v5 (Keyboard + Emoji + Attach)] Aktywny!");
+    console.log("[WAk Composer Fix v6 (Emoji Handoff + Instant Send + Keyboard)] Aktywny!");
   }
 
   start();
