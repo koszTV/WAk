@@ -44,6 +44,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private lateinit var scriptStore: ScriptStore
+    private lateinit var wakFeatures: WakFeatures
 
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingWebPermissionRequest: PermissionRequest? = null
@@ -99,7 +100,6 @@ class MainActivity : AppCompatActivity() {
 
         scriptStore = ScriptStore(this)
         createNotificationChannel()
-        requestNotificationPermissionIfNeeded()
 
         val root = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#090D1A"))
@@ -124,9 +124,13 @@ class MainActivity : AppCompatActivity() {
         root.addView(wakFab)
 
         setContentView(root)
+
+        wakFeatures = WakFeatures(this, root, webView, DESKTOP_UA)
+        wakFeatures.setupAll(intent)
+
+        requestNotificationPermissionIfNeeded()
         setupBackNavigation()
         startKeepAliveService()
-
 
         if (savedInstanceState != null) {
             webView.restoreState(savedInstanceState)
@@ -182,10 +186,11 @@ class MainActivity : AppCompatActivity() {
                 if (url != null && url.contains("web.whatsapp.com")) {
                     injectAllScripts()
                     injectGithubPlugins()
+                    wakFeatures.onPageFinished()
                 }
             }
-        }               
-                
+        }
+
         wv.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(
                 webView: WebView?,
@@ -207,6 +212,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 return try {
+                    wakFeatures.suppressLockOnce()
                     fileChooserLauncher.launch(Intent.createChooser(intent, "Wybierz plik"))
                     true
                 } catch (_: Exception) {
@@ -234,6 +240,7 @@ class MainActivity : AppCompatActivity() {
                         req.grant(req.resources)
                     } else {
                         pendingWebPermissionRequest = req
+                        wakFeatures.suppressLockOnce()
                         mediaPermissionLauncher.launch(needed.toTypedArray())
                     }
                 }
@@ -364,6 +371,7 @@ class MainActivity : AppCompatActivity() {
     private fun requestNotificationPermissionIfNeeded() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                wakFeatures.suppressLockOnce()
                 notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
@@ -375,12 +383,14 @@ class MainActivity : AppCompatActivity() {
         ) {
             return
         }
+        val reqCode = notifCounter++
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(WakFeatures.EXTRA_CHAT_NAME, title)
         }
         val pi = PendingIntent.getActivity(
             this,
-            0,
+            reqCode,
             launchIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -395,7 +405,7 @@ class MainActivity : AppCompatActivity() {
             .build()
 
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(notifCounter++, notif)
+        nm.notify(reqCode, notif)
     }
 
     inner class WakBridge {
@@ -420,6 +430,17 @@ class MainActivity : AppCompatActivity() {
         fun notify(title: String, body: String) {
             runOnUiThread { showNativeNotification(title, body) }
         }
+
+        @JavascriptInterface
+        fun saveBase64File(dataUrl: String, fileName: String, mimeType: String) {
+            wakFeatures.saveBase64File(dataUrl, fileName, mimeType)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        wakFeatures.handleIntent(intent)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -427,9 +448,15 @@ class MainActivity : AppCompatActivity() {
         webView.saveState(outState)
     }
 
-        override fun onResume() {
+    override fun onResume() {
         super.onResume()
         startKeepAliveService()
+        wakFeatures.onActivityResume()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        wakFeatures.onActivityStop()
     }
 
     private fun startKeepAliveService() {
@@ -448,10 +475,10 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-
     private fun dp(value: Int): Int {
         return (value * resources.displayMetrics.density).toInt()
     }
+
     private fun injectGithubPlugins() {
         Thread {
             try {
