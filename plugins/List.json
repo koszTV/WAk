@@ -1,5 +1,5 @@
 [
   { "name": "Profile Fix", "file": "profile-fix.js", "enabled": true },
-  { "name": "Notify Bridge", "file": "notify-bridge.js", "enabled": true }
- { "name": "mobile-view-v62-fixed", "file": "mobile-view-v62-fixed.js", "enabled": true}
+  { "name": "Notify Bridge", "file": "notify-bridge.js", "enabled": true },
+  { "name": "WAk Mobile View v6.2", "file": "mobile-view-v62.js", "enabled": true }
 ]
