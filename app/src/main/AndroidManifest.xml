@@ -12,11 +12,6 @@
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
-   
-    <service
-            android:name=".KeepAliveService"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
 
     <application
         android:allowBackup="true"
@@ -39,6 +34,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        
+        <service
+            android:name=".KeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
     </application>
 </manifest>
