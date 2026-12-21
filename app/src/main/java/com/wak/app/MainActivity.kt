@@ -125,6 +125,8 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(root)
         setupBackNavigation()
+        startKeepAliveService()
+
 
         if (savedInstanceState != null) {
             webView.restoreState(savedInstanceState)
@@ -425,10 +427,27 @@ class MainActivity : AppCompatActivity() {
         webView.saveState(outState)
     }
 
+        override fun onResume() {
+        super.onResume()
+        startKeepAliveService()
+    }
+
+    private fun startKeepAliveService() {
+        try {
+            ContextCompat.startForegroundService(this, Intent(this, KeepAliveService::class.java))
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
     override fun onDestroy() {
+        if (isFinishing) {
+            stopService(Intent(this, KeepAliveService::class.java))
+        }
         webView.destroy()
         super.onDestroy()
     }
+
 
     private fun dp(value: Int): Int {
         return (value * resources.displayMetrics.density).toInt()
