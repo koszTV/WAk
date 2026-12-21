@@ -1,9 +1,9 @@
 (() => {
-  if (window.__wakComposerFixV2) return;
-  window.__wakComposerFixV2 = true;
+  if (window.__wakComposerFixV3) return;
+  window.__wakComposerFixV3 = true;
 
-  const STYLE_ID = "wak-composer-fix-v2-style";
-  ["wak-composer-fix-v1-style", STYLE_ID].forEach(id => {
+  const STYLE_ID = "wak-composer-fix-v3-style";
+  ["wak-composer-fix-v1-style", "wak-composer-fix-v2-style", STYLE_ID].forEach(id => {
     const old = document.getElementById(id);
     if (old) old.remove();
   });
@@ -11,7 +11,7 @@
   const style = document.createElement("style");
   style.id = STYLE_ID;
   style.textContent = `
-    /* === 1. PANEL EMOTEK / GIF / NAKLEJEK POD PASKIEM PISANIA (JAK KLAWIATURA) === */
+    /* === 1. PANEL EMOTEK / GIF / NAKLEJEK NA DOLE (POD PASKIEM PISANIA) === */
     html.wak-mode-chat #expressions-panel-container,
     html.wak-mode-chat [data-testid="expressions-panel"],
     html.wak-mode-chat [data-testid="emoji-panel"],
@@ -50,7 +50,7 @@
       border-top: 1px solid rgba(255, 255, 255, 0.12) !important;
     }
 
-    /* Jeśli WhatsApp renderuje panel WEWNĄTRZ #main footer — ustaw go pod paskiem pisania */
+    /* Jeśli panel jest WEWNĄTRZ #main footer — ustawiamy go pod paskiem pisania */
     html.wak-mode-chat.wak-emoji-inside [data-wak-emoji-panel="1"] {
       position: relative !important;
       left: auto !important;
@@ -88,7 +88,6 @@
       overflow: hidden !important;
     }
 
-    /* Wnętrze panelu emotek dopasowane równo do ekranu telefonu */
     html.wak-mode-chat [data-wak-emoji-panel="1"] > div {
       width: 100% !important;
       max-width: 100% !important;
@@ -102,7 +101,7 @@
       box-sizing: border-box !important;
     }
 
-    /* Podniesienie całej rozmowy i pola "Wpisz wiadomość" dokładnie nad panel emotek */
+    /* Podniesienie rozmowy i pola "Wpisz wiadomość" nad panel emotek */
     html.wak-mode-chat.wak-emoji-open:not(.wak-emoji-inside) .wak-workspace,
     html.wak-mode-chat.wak-emoji-open:not(.wak-emoji-inside) #main {
       height: calc(100dvh - var(--wak-emoji-h, 300px)) !important;
@@ -117,16 +116,7 @@
       padding-bottom: 6px !important;
     }
 
-    html.wak-mode-chat.wak-emoji-open.wak-emoji-footer-fixed:not(.wak-emoji-inside) #main footer {
-      position: fixed !important;
-      left: 0 !important;
-      right: 0 !important;
-      bottom: var(--wak-emoji-h, 300px) !important;
-      top: auto !important;
-      z-index: 8850 !important;
-    }
-
-    /* === 2. MENU SPINACZA JAKO SIATKA IKON (3 KOLUMNY) NAD PASKIEM PISANIA === */
+    /* === 2. MENU SPINACZA JAKO SIATKA 3 KOLUMNY NAD PASKIEM PISANIA === */
     html.wak-mode-chat [data-wak-attach-menu="1"] {
       position: fixed !important;
       left: 10px !important;
@@ -256,9 +246,11 @@
 
   let activeEmojiEl = null;
   let activeAttachEl = null;
+  let hasEmojiMarks = false;
+  let hasAttachMarks = false;
   let lastEmojiScrollSig = "";
   let lastKbdHeight = window.innerHeight || 0;
-  let isApplying = false;
+  let scheduled = false;
 
   function isChatMode() {
     return document.documentElement.classList.contains("wak-mode-chat") && !!document.getElementById("main");
@@ -266,7 +258,6 @@
 
   function calcEmojiHeight() {
     const h = window.innerHeight || document.documentElement.clientHeight || 720;
-    // Gdy użytkownik otworzył wyszukiwarkę emoji i wyskoczyła klawiatura (mniejszy ekran)
     if (h < 500) {
       return Math.max(150, Math.min(230, Math.round(h * 0.48)));
     }
@@ -275,14 +266,20 @@
 
   function isVisible(el) {
     if (!el || !el.isConnected) return false;
-    const cs = getComputedStyle(el);
-    if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return false;
-    return el.getClientRects().length > 0;
+    const r = el.getBoundingClientRect();
+    return r.width > 10 && r.height > 10;
+  }
+
+  function setPropIfChanged(el, prop, val) {
+    if (el.style.getPropertyValue(prop) !== val || el.style.getPropertyPriority(prop) !== "important") {
+      el.style.setProperty(prop, val, "important");
+    }
   }
 
   function climbFloatingRoot(startEl, stopAtFooter) {
     let cur = startEl;
-    while (cur && cur.parentElement && cur.parentElement !== document.body && cur.parentElement.id !== "app") {
+    let steps = 0;
+    while (steps++ < 6 && cur && cur.parentElement && cur.parentElement !== document.body && cur.parentElement.id !== "app") {
       const p = cur.parentElement;
       if (p.id === "main" || p.id === "side" || p.querySelector("#main") || p.querySelector("#side")) break;
       if (stopAtFooter && p.tagName === "FOOTER") break;
@@ -298,76 +295,55 @@
   }
 
   function findEmojiPanel() {
-    if (!isChatMode()) return null;
-
-    // 1. Stabilne selektory WA Web + klasa nadawana przez v6.2
     const direct = document.querySelector(
       '#expressions-panel-container, [data-testid="expressions-panel"], [data-testid="emoji-panel"], [data-testid="panel-expressions"], .wak-emoji-panel'
     );
-    if (direct && isVisible(direct)) return climbFloatingRoot(direct, true);
+    if (direct && isVisible(direct)) {
+      const root = climbFloatingRoot(direct, true);
+      if (!root.querySelector('#main footer [contenteditable="true"]')) return root;
+    }
 
-    // 2. Po przycisku GIF / zakładkach panelu wyrażeń (zgodne z v6.2)
-    const gifBtns = Array.from(document.querySelectorAll('button, [role="button"], [role="tab"]')).filter(b => {
-      if (b.closest("#side") || b.closest('#main [role="row"]') || b.closest("#wak-bottom-nav")) return false;
-      const t = (b.textContent || "").trim().toUpperCase();
-      const lbl = (b.getAttribute("aria-label") || b.title || "").toUpperCase();
-      return t === "GIF" || lbl.includes("GIF") || !!b.querySelector('[data-icon*="gif"]');
-    });
+    // Fallback: szukamy panelu zawierającego przycisk GIF poza listą czatów, dymkami i paskiem pisania
+    const gifBtns = document.querySelectorAll('button[aria-label*="GIF" i], [role="tab"][aria-label*="GIF" i], [data-icon*="gif"]');
     for (const gb of gifBtns) {
+      if (gb.closest("#side") || gb.closest('#main [role="row"]') || gb.closest("#main footer") || gb.closest("#wak-bottom-nav")) {
+        continue;
+      }
       let cur = gb.parentElement;
-      for (let i = 0; i < 8 && cur && cur !== document.body && cur.id !== "app" && cur.id !== "main"; i++, cur = cur.parentElement) {
+      for (let i = 0; i < 7 && cur && cur !== document.body && cur.id !== "app" && cur.id !== "main"; i++, cur = cur.parentElement) {
         if (cur.tagName === "FOOTER") break;
         const r = cur.getBoundingClientRect();
-        if (r.height >= 120 && r.height <= window.innerHeight * 0.85 && r.width >= 180) {
+        if (r.height >= 140 && r.height <= window.innerHeight * 0.85 && r.width >= 180) {
           const cs = getComputedStyle(cur);
-          if (
-            cs.position === "fixed" ||
-            cs.position === "absolute" ||
-            cur.querySelector('[data-icon*="sticker"], [aria-label*="Naklejk" i], [aria-label*="Sticker" i], img.emoji, [data-emoji]')
-          ) {
+          if (cs.position === "fixed" || cs.position === "absolute") {
             return climbFloatingRoot(cur, true);
           }
         }
       }
     }
-
-    // 3. Po polu wyszukiwania emoji / GIF / naklejek
-    const inputs = document.querySelectorAll("input[placeholder], input[aria-label]");
-    for (const inp of inputs) {
-      if (inp.closest("#side") || !isVisible(inp)) continue;
-      const meta = ((inp.getAttribute("placeholder") || "") + " " + (inp.getAttribute("aria-label") || "")).toLowerCase();
-      if (
-        meta.includes("emoji") ||
-        meta.includes("emotikon") ||
-        meta.includes("gif") ||
-        meta.includes("naklejk") ||
-        meta.includes("sticker")
-      ) {
-        let cur = inp.parentElement;
-        while (cur && cur !== document.body && cur.id !== "app" && cur.id !== "main" && cur.tagName !== "FOOTER") {
-          const btns = cur.querySelectorAll('button, [role="tab"]').length;
-          if (btns >= 3 && cur.getBoundingClientRect().height >= 120) {
-            return climbFloatingRoot(cur, true);
-          }
-          cur = cur.parentElement;
-        }
-      }
-    }
-
     return null;
   }
 
   function findAttachMenu() {
-    if (!isChatMode()) return null;
+    const candidates = new Set();
 
-    const candidates = document.querySelectorAll(
-      '[role="application"], [role="menu"], [role="dialog"], div[tabindex="-1"]'
-    );
+    document.querySelectorAll('[role="application"], [role="menu"], ul[role="menu"]').forEach(el => {
+      candidates.add(el);
+    });
+
+    // Szybki skrót przez elementy dropdownu (bez skanowania wszystkich div[tabindex="-1"])
+    const firstDropItem = document.querySelector('[data-animate-dropdown-item="true"]');
+    if (firstDropItem) {
+      const ul = firstDropItem.closest('ul, [role="application"], [role="menu"]');
+      if (ul) candidates.add(ul);
+    }
+
     for (const el of candidates) {
       if (
         el.id === "main" ||
         el.id === "app" ||
         el.closest("#side") ||
+        el.closest("#main") ||
         el.closest("#wak-bottom-nav") ||
         el.closest('[data-wak-emoji-panel="1"]') ||
         el.querySelector("#main")
@@ -384,24 +360,8 @@
       }
       if (hits < 3) continue;
       if (!isVisible(el)) continue;
-      if (el.getBoundingClientRect().height > window.innerHeight * 0.78) continue;
 
-      let gridContainer = el.querySelector("ul") || el;
-      if (!el.querySelector("ul")) {
-        const mItems = Array.from(el.querySelectorAll('li, [role="menuitem"], button, [role="button"]'));
-        if (mItems.length >= 3 && mItems[0].parentElement && el.contains(mItems[0].parentElement)) {
-          const p = mItems[0].parentElement;
-          const sameParent = mItems.filter(it => it.parentElement === p);
-          if (sameParent.length >= 3) {
-            gridContainer = p;
-          } else {
-            while (gridContainer.children.length === 1 && gridContainer.firstElementChild) {
-              gridContainer = gridContainer.firstElementChild;
-            }
-          }
-        }
-      }
-
+      const gridContainer = el.querySelector("ul") || el;
       const items = gridContainer.querySelectorAll('li, [role="menuitem"], button, [role="button"]');
       if (items.length >= 3 && items.length <= 24) {
         return { root: climbFloatingRoot(el, true), listContainer: gridContainer };
@@ -410,44 +370,43 @@
     return null;
   }
 
-  function enforceEmojiInlineStyles(el, emojiH, insideFooter) {
+  function enforceEmojiStyles(el, emojiH, insideFooter) {
     if (!el) return;
     if (insideFooter) {
-      ["position", "left", "right", "top", "bottom", "width", "max-width", "max-height", "transform"].forEach(prop => {
-        el.style.removeProperty(prop);
+      ["position", "left", "right", "top", "bottom", "width", "max-width", "height", "max-height", "transform"].forEach(prop => {
+        if (el.style.getPropertyValue(prop)) el.style.removeProperty(prop);
       });
       return;
     }
-    // Nadpisuje ewentualne inline style z v6.2 (bottom: bottomPx !important) i trzyma panel na samym dole
-    el.style.setProperty("position", "fixed", "important");
-    el.style.setProperty("transform", "none", "important");
-    el.style.setProperty("left", "0px", "important");
-    el.style.setProperty("right", "0px", "important");
-    el.style.setProperty("top", "auto", "important");
-    el.style.setProperty("bottom", "0px", "important");
-    el.style.setProperty("width", "100vw", "important");
-    el.style.setProperty("max-width", "100vw", "important");
-    el.style.setProperty("height", `${emojiH}px`, "important");
-    el.style.setProperty("max-height", `${emojiH}px`, "important");
-    el.style.setProperty("z-index", "8800", "important");
+    setPropIfChanged(el, "position", "fixed");
+    setPropIfChanged(el, "transform", "none");
+    setPropIfChanged(el, "left", "0px");
+    setPropIfChanged(el, "right", "0px");
+    setPropIfChanged(el, "top", "auto");
+    setPropIfChanged(el, "bottom", "0px");
+    setPropIfChanged(el, "width", "100vw");
+    setPropIfChanged(el, "max-width", "100vw");
+    setPropIfChanged(el, "height", `${emojiH}px`);
+    setPropIfChanged(el, "max-height", `${emojiH}px`);
+    setPropIfChanged(el, "z-index", "8800");
   }
 
-  function enforceAttachInlineStyles(el, bottomGap) {
+  function enforceAttachStyles(el, bottomGap) {
     if (!el) return;
-    // Trzyma okno spinacza w bezpiecznych granicach (left=10, right=10, bottom>=64),
-    // dzięki czemu fitModalsAndMenus() z v6.2 nie przerzuca go na górę
-    el.style.setProperty("position", "fixed", "important");
-    el.style.setProperty("transform", "none", "important");
-    el.style.setProperty("left", "10px", "important");
-    el.style.setProperty("right", "10px", "important");
-    el.style.setProperty("top", "auto", "important");
-    el.style.setProperty("bottom", `${bottomGap}px`, "important");
-    el.style.setProperty("width", "calc(100vw - 20px)", "important");
-    el.style.setProperty("max-width", "calc(100vw - 20px)", "important");
-    el.style.setProperty("z-index", "8860", "important");
+    setPropIfChanged(el, "position", "fixed");
+    setPropIfChanged(el, "transform", "none");
+    setPropIfChanged(el, "left", "10px");
+    setPropIfChanged(el, "right", "10px");
+    setPropIfChanged(el, "top", "auto");
+    setPropIfChanged(el, "bottom", `${bottomGap}px`);
+    setPropIfChanged(el, "width", "calc(100vw - 20px)");
+    setPropIfChanged(el, "max-width", "calc(100vw - 20px)");
+    setPropIfChanged(el, "z-index", "8860");
   }
 
   function clearEmojiMarks() {
+    if (!hasEmojiMarks && !activeEmojiEl) return;
+    hasEmojiMarks = false;
     if (activeEmojiEl) {
       activeEmojiEl.removeAttribute("data-wak-emoji-panel");
       activeEmojiEl = null;
@@ -456,11 +415,13 @@
       el.removeAttribute("data-wak-emoji-row");
       el.removeAttribute("data-wak-emoji-flex");
     });
-    document.documentElement.classList.remove("wak-emoji-open", "wak-emoji-inside", "wak-emoji-footer-fixed");
+    document.documentElement.classList.remove("wak-emoji-open", "wak-emoji-inside");
     lastEmojiScrollSig = "";
   }
 
   function clearAttachMarks() {
+    if (!hasAttachMarks && !activeAttachEl) return;
+    hasAttachMarks = false;
     if (activeAttachEl) {
       activeAttachEl.removeAttribute("data-wak-attach-menu");
       activeAttachEl = null;
@@ -478,15 +439,14 @@
     const named = main.querySelector('[data-testid="conversation-panel-messages"]');
     if (named) return named;
     const divs = main.querySelectorAll("div");
-    let best = null;
     for (const d of divs) {
       if (d.closest("header") || d.closest("footer")) continue;
       if (d.scrollHeight > d.clientHeight + 40) {
         const oy = getComputedStyle(d).overflowY;
-        if (oy === "auto" || oy === "scroll") best = d;
+        if (oy === "auto" || oy === "scroll") return d;
       }
     }
-    return best;
+    return null;
   }
 
   function scrollChatIfNearBottom() {
@@ -513,9 +473,12 @@
         return ch !== panelBranch && !!ch.querySelector('div[contenteditable="true"], [data-testid="conversation-compose-box-input"]');
       });
       if (otherHasInput) {
-        splitParent.setAttribute("data-wak-emoji-flex", "1");
+        if (splitParent.getAttribute("data-wak-emoji-flex") !== "1") {
+          splitParent.setAttribute("data-wak-emoji-flex", "1");
+        }
         Array.from(splitParent.children).forEach(ch => {
-          ch.setAttribute("data-wak-emoji-row", ch === panelBranch ? "panel" : "compose");
+          const val = ch === panelBranch ? "panel" : "compose";
+          if (ch.getAttribute("data-wak-emoji-row") !== val) ch.setAttribute("data-wak-emoji-row", val);
         });
         return;
       }
@@ -523,12 +486,6 @@
       panelBranch = splitParent;
       splitParent = splitParent.parentElement;
     }
-    let row = emojiPanel;
-    while (row.parentElement && row.parentElement !== footer) row = row.parentElement;
-    footer.setAttribute("data-wak-emoji-flex", "1");
-    Array.from(footer.children).forEach(ch => {
-      ch.setAttribute("data-wak-emoji-row", ch === row ? "panel" : "compose");
-    });
   }
 
   function closeEmojiPanel() {
@@ -540,124 +497,140 @@
         );
         if (closeBtn) closeBtn.click();
       }
-      scanUI();
-    }, 50);
+      scheduleScan();
+    }, 60);
   }
 
   function scanUI() {
-    if (isApplying) return;
-    isApplying = true;
-    try {
-      if (!isChatMode()) {
-        clearEmojiMarks();
-        clearAttachMarks();
-        return;
+    if (!isChatMode()) {
+      clearEmojiMarks();
+      clearAttachMarks();
+      return;
+    }
+
+    const footer = document.querySelector("#main footer");
+    const emojiH = calcEmojiHeight();
+    document.documentElement.style.setProperty("--wak-emoji-h", `${emojiH}px`);
+
+    // 1. Panel emotek
+    const emojiPanel = (activeEmojiEl && isVisible(activeEmojiEl)) ? activeEmojiEl : findEmojiPanel();
+    if (emojiPanel) {
+      if (activeEmojiEl && activeEmojiEl !== emojiPanel) {
+        activeEmojiEl.removeAttribute("data-wak-emoji-panel");
       }
-
-      const footer = document.querySelector("#main footer");
-      const emojiH = calcEmojiHeight();
-      document.documentElement.style.setProperty("--wak-emoji-h", `${emojiH}px`);
-
-      // 1. Panel emotek
-      const emojiPanel = (activeEmojiEl && isVisible(activeEmojiEl)) ? activeEmojiEl : findEmojiPanel();
-      if (emojiPanel) {
-        if (activeEmojiEl && activeEmojiEl !== emojiPanel) {
-          activeEmojiEl.removeAttribute("data-wak-emoji-panel");
-        }
-        activeEmojiEl = emojiPanel;
+      activeEmojiEl = emojiPanel;
+      hasEmojiMarks = true;
+      if (emojiPanel.getAttribute("data-wak-emoji-panel") !== "1") {
         emojiPanel.setAttribute("data-wak-emoji-panel", "1");
+      }
+      if (!emojiPanel.classList.contains("wak-emoji-panel")) {
         emojiPanel.classList.add("wak-emoji-panel");
-
-        const insideFooter = !!(footer && footer.contains(emojiPanel));
-        document.documentElement.classList.add("wak-emoji-open");
-        document.documentElement.classList.toggle("wak-emoji-inside", insideFooter);
-
-        if (insideFooter && footer) {
-          document.documentElement.classList.remove("wak-emoji-footer-fixed");
-          markInsideFooterRows(footer, emojiPanel);
-        } else {
-          const footerFixed = !!(footer && getComputedStyle(footer).position === "fixed");
-          document.documentElement.classList.toggle("wak-emoji-footer-fixed", footerFixed);
-        }
-
-        enforceEmojiInlineStyles(emojiPanel, emojiH, insideFooter);
-
-        const sig = `${emojiH}:${insideFooter}`;
-        if (sig !== lastEmojiScrollSig) {
-          lastEmojiScrollSig = sig;
-          scrollChatIfNearBottom();
-        }
-      } else if (activeEmojiEl || document.documentElement.classList.contains("wak-emoji-open")) {
-        clearEmojiMarks();
       }
 
-      // 2. Menu spinacza
-      const attachBottom = getAttachBottomOffset();
-      document.documentElement.style.setProperty("--wak-attach-bottom", `${attachBottom}px`);
+      const insideFooter = !!(footer && footer.contains(emojiPanel));
+      document.documentElement.classList.add("wak-emoji-open");
+      document.documentElement.classList.toggle("wak-emoji-inside", insideFooter);
 
-      if (activeAttachEl && isVisible(activeAttachEl)) {
-        enforceAttachInlineStyles(activeAttachEl, attachBottom);
-        return;
+      if (insideFooter && footer) {
+        markInsideFooterRows(footer, emojiPanel);
       }
+      enforceEmojiStyles(emojiPanel, emojiH, insideFooter);
 
-      const attach = findAttachMenu();
-      if (attach) {
-        if (activeAttachEl && activeAttachEl !== attach.root) {
-          clearAttachMarks();
-        }
-        activeAttachEl = attach.root;
+      const sig = `${emojiH}:${insideFooter}`;
+      if (sig !== lastEmojiScrollSig) {
+        lastEmojiScrollSig = sig;
+        scrollChatIfNearBottom();
+      }
+    } else if (hasEmojiMarks) {
+      clearEmojiMarks();
+    }
+
+    // 2. Menu spinacza
+    const attachBottom = getAttachBottomOffset();
+    document.documentElement.style.setProperty("--wak-attach-bottom", `${attachBottom}px`);
+
+    if (activeAttachEl && isVisible(activeAttachEl)) {
+      enforceAttachStyles(activeAttachEl, attachBottom);
+      return;
+    }
+
+    const attach = findAttachMenu();
+    if (attach) {
+      if (activeAttachEl && activeAttachEl !== attach.root) {
+        clearAttachMarks();
+      }
+      activeAttachEl = attach.root;
+      hasAttachMarks = true;
+      if (attach.root.getAttribute("data-wak-attach-menu") !== "1") {
         attach.root.setAttribute("data-wak-attach-menu", "1");
-        enforceAttachInlineStyles(attach.root, attachBottom);
+      }
+      enforceAttachStyles(attach.root, attachBottom);
 
-        const gridEl = attach.listContainer;
+      const gridEl = attach.listContainer;
+      if (gridEl.getAttribute("data-wak-attach-grid") !== "1") {
         gridEl.setAttribute("data-wak-attach-grid", "1");
+      }
 
-        const directChildren = Array.from(gridEl.children).filter(
-          ch => ch.tagName !== "HR" && ch.getAttribute("role") !== "separator"
-        );
-        const roleItems = Array.from(gridEl.querySelectorAll('li, [role="menuitem"]')).filter(
-          it => it.parentElement === gridEl
-        );
-        const finalItems = directChildren.length >= 3 ? directChildren : roleItems;
+      const directChildren = Array.from(gridEl.children).filter(
+        ch => ch.tagName !== "HR" && ch.getAttribute("role") !== "separator"
+      );
+      const roleItems = Array.from(gridEl.querySelectorAll('li, [role="menuitem"]')).filter(
+        it => it.parentElement === gridEl
+      );
+      const finalItems = directChildren.length >= 3 ? directChildren : roleItems;
 
-        finalItems.forEach(item => {
+      finalItems.forEach(item => {
+        if (item.getAttribute("data-wak-attach-item") !== "1") {
           item.setAttribute("data-wak-attach-item", "1");
-          const svg = item.querySelector("svg");
-          if (svg) {
-            let iconWrap = svg.parentElement;
-            while (
-              iconWrap &&
-              iconWrap !== item &&
-              iconWrap.parentElement !== item &&
-              (iconWrap.textContent || "").trim().length === 0
-            ) {
-              const next = iconWrap.parentElement;
-              if (next && next !== item && (next.textContent || "").trim().length === 0) {
-                iconWrap = next;
-              } else {
-                break;
-              }
+        }
+        const svg = item.querySelector("svg");
+        if (svg) {
+          let iconWrap = svg.parentElement;
+          while (
+            iconWrap &&
+            iconWrap !== item &&
+            iconWrap.parentElement !== item &&
+            (iconWrap.textContent || "").trim().length === 0
+          ) {
+            const next = iconWrap.parentElement;
+            if (next && next !== item && (next.textContent || "").trim().length === 0) {
+              iconWrap = next;
+            } else {
+              break;
             }
-            if (iconWrap && iconWrap !== item && (iconWrap.textContent || "").trim().length === 0) {
+          }
+          if (iconWrap && iconWrap !== item && (iconWrap.textContent || "").trim().length === 0) {
+            if (iconWrap.getAttribute("data-wak-attach-icon") !== "1") {
               iconWrap.setAttribute("data-wak-attach-icon", "1");
             }
           }
-        });
-      } else if (activeAttachEl) {
-        clearAttachMarks();
-      }
-    } finally {
-      isApplying = false;
+        }
+      });
+    } else if (hasAttachMarks) {
+      clearAttachMarks();
     }
   }
 
+  function scheduleScan() {
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(() => {
+      scheduled = false;
+      try {
+        scanUI();
+      } catch (e) {
+        console.error("[WAk Composer Fix v3]", e);
+      }
+    });
+  }
+
   function installBackHook() {
-    if (window.__wakHandleBack && window.__wakHandleBack.__composerV2Wrapped) return;
+    if (window.__wakHandleBack && window.__wakHandleBack.__composerV3Wrapped) return;
     const prevBack = window.__wakHandleBack;
     const wrapped = function () {
       if (activeAttachEl && isVisible(activeAttachEl)) {
         document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
-        setTimeout(scanUI, 40);
+        setTimeout(scheduleScan, 50);
         return true;
       }
       if (activeEmojiEl && isVisible(activeEmojiEl)) {
@@ -666,42 +639,43 @@
       }
       return typeof prevBack === "function" ? prevBack() : false;
     };
-    wrapped.__composerV2Wrapped = true;
+    wrapped.__composerV3Wrapped = true;
     window.__wakHandleBack = wrapped;
   }
 
+  // Tylko childList (bez attributes!) + requestAnimationFrame = brak pętli i zero zamrażania
   const observer = new MutationObserver(() => {
-    scanUI();
+    if (isChatMode() || hasEmojiMarks || hasAttachMarks) {
+      scheduleScan();
+    }
   });
 
   function start() {
     if (!document.body) {
-      setTimeout(start, 50);
+      setTimeout(start, 80);
       return;
     }
     installBackHook();
     observer.observe(document.body, {
       childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["class", "style", "aria-expanded"]
+      subtree: true
     });
 
-    // Płynne przejście: kliknięcie pola "Wpisz wiadomość" przy otwartych emotkach zamyka emotki i otwiera klawiaturę
     document.addEventListener("touchstart", e => {
+      if (!activeEmojiEl) return;
       const target = e.target;
       if (!target || !target.closest) return;
       const tappedCompose = target.closest('#main footer [contenteditable="true"], #main footer [role="textbox"]');
-      if (tappedCompose && activeEmojiEl && isVisible(activeEmojiEl)) {
+      if (tappedCompose && isVisible(activeEmojiEl)) {
         closeEmojiPanel();
       }
     }, { passive: true, capture: true });
 
     document.addEventListener("click", () => {
+      if (!isChatMode()) return;
       installBackHook();
-      setTimeout(scanUI, 0);
-      setTimeout(scanUI, 90);
-      setTimeout(scanUI, 240);
+      scheduleScan();
+      setTimeout(scheduleScan, 120);
     }, true);
 
     window.addEventListener("resize", () => {
@@ -710,11 +684,11 @@
         scrollChatIfNearBottom();
       }
       lastKbdHeight = curH;
-      scanUI();
+      if (isChatMode()) scheduleScan();
     }, { passive: true });
 
-    scanUI();
-    console.log("[WAk Composer Fix v2 (v6.2 compatible)] Aktywny!");
+    scheduleScan();
+    console.log("[WAk Composer Fix v3 (anti-freeze)] Aktywny!");
   }
 
   start();
