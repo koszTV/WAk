@@ -2,5 +2,6 @@
   { "name": "Profile Fix", "file": "profile-fix.js", "enabled": true },
   { "name": "Notify Bridge", "file": "notify-bridge.js", "enabled": true },
   { "name": "WAk Mobile View v6.8", "file": "mobile-view-v68.js", "enabled": true },
-  { "name": "Mini Konsola", "file": "mini-console.js", "enabled": true }
+  { "name": "Mini Konsola", "file": "mini-console.js", "enabled": true },
+  { "name": "Media & Emoji Fix", "file": "media-emoji-fix.js", "enabled": true }
 ]
