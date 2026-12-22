@@ -1,0 +1,1324 @@
+(() => {
+  if (window.__wakMediaEmojiFixV3) return;
+  window.__wakMediaEmojiFixV3 = true;
+  window.__wakMediaEmojiFixV2 = true;
+  window.__wakMediaEmojiFixV1 = true;
+
+  const STYLE_ID = "wak-media-emoji-fix-v3-style";
+  ["wak-media-emoji-fix-v1-style", "wak-media-emoji-fix-v2-style", STYLE_ID].forEach(id => {
+    const old = document.getElementById(id);
+    if (old) old.remove();
+  });
+
+  // Wyczyść stare znaczniki po v1/v2
+  document.documentElement.classList.remove("wak-mef-editor-open", "wak-mef-searching");
+  [
+    "data-wak-mef-editor", "data-wak-mef-portal", "data-wak-mef-close",
+    "data-wak-mef-spacer", "data-wak-mef-passthrough",
+    "data-wak-mef-erow", "data-wak-mef-etile", "data-wak-mef-ewide", "data-wak-mef-noscroll"
+  ].forEach(attr => {
+    document.querySelectorAll(`[${attr}]`).forEach(el => el.removeAttribute(attr));
+  });
+  const oldBridge = document.getElementById("wak-mef-kbd-bridge");
+  if (oldBridge) oldBridge.remove();
+
+  // =========================================================================
+  // 0. BEZPIECZNE WYCZYSZCZENIE 2 KONFLIKTOWYCH REGUŁ CSS Z v6.8 W PAMIĘCI
+  //    (plik mobile-view-v68.js na GitHubie zostaje w 100% nietknięty!)
+  // =========================================================================
+  function neutralizeConflictingV68Css() {
+    const v68Style = document.getElementById("wak-mobile-view-v62-style");
+    if (!v68Style || v68Style.dataset.wakMefPatched === "1") return;
+    const raw = v68Style.textContent || "";
+    const cleaned = raw.replace(
+      /[^{}]*(?:data-wak-emoji-gridrow|data-wak-media-editor|data-wak-media-portal|wak-media-editor-open)[^{}]*\{[^{}]*\}/gs,
+      ""
+    );
+    if (cleaned !== raw) {
+      v68Style.textContent = cleaned;
+    }
+    v68Style.dataset.wakMefPatched = "1";
+  }
+
+  // =========================================================================
+  // 0.5. CHIRURGICZNA BLOKADA AUTO-FOKUSA NA <input> WYSZUKIWARKI EMOTEK/NAKLEJEK
+  //      (tylko w krótkim oknie otwierania buźki — NIGDY nie blokuje pola "Wpisz wiadomość"!)
+  // =========================================================================
+  if (!window.__wakMefOrigFocus) {
+    window.__wakMefOrigFocus = HTMLElement.prototype.focus;
+  }
+  const origFocus = window.__wakMefOrigFocus;
+  let blockSearchAutoFocusUntil = 0;
+  let allowedFocusEl = null;
+
+  HTMLElement.prototype.focus = function () {
+    try {
+      if (
+        Date.now() < blockSearchAutoFocusUntil &&
+        this &&
+        this.nodeType === 1 &&
+        this !== allowedFocusEl &&
+        (this.tagName === "INPUT" || this.tagName === "TEXTAREA") &&
+        this.id !== "wak-mef-kbd-bridge" &&
+        !(this.closest && (this.closest("#side") || this.closest("#wak-con-panel")))
+      ) {
+        return;
+      }
+    } catch (_) {}
+    return origFocus.apply(this, arguments);
+  };
+
+  const style = document.createElement("style");
+  style.id = STYLE_ID;
+  style.textContent = `
+    /* =====================================================================
+       1. EKRAN PODGLĄDU I WYSYŁANIA PLIKÓW / ZDJĘĆ / FILMÓW (PEŁNY EKRAN 100vw)
+       ===================================================================== */
+    html.wak-v62.wak-mef-on [data-wak-mef-portal="1"] {
+      transform: none !important;
+      left: 0 !important;
+      top: 0 !important;
+      right: auto !important;
+      bottom: auto !important;
+      width: 100vw !important;
+      max-width: 100vw !important;
+      min-width: 0 !important;
+      margin: 0 !important;
+    }
+
+    html.wak-v62.wak-mef-on [data-wak-mef-editor="1"] {
+      position: fixed !important;
+      inset: 0 !important;
+      left: 0 !important;
+      top: 0 !important;
+      right: 0 !important;
+      bottom: 0 !important;
+      width: 100vw !important;
+      max-width: 100vw !important;
+      min-width: 0 !important;
+      height: var(--wak-mef-vh, 100dvh) !important;
+      max-height: var(--wak-mef-vh, 100dvh) !important;
+      min-height: 0 !important;
+      margin: 0 !important;
+      padding: 0 0 8px 0 !important;
+      transform: none !important;
+      background-color: #0b141a !important;
+      z-index: 9800 !important;
+      display: flex !important;
+      flex-direction: column !important;
+      box-sizing: border-box !important;
+      overflow: hidden !important;
+      -webkit-tap-highlight-color: transparent !important;
+    }
+
+    html.wak-v62.wak-mef-on [data-wak-mef-editor="1"] * {
+      max-width: 100% !important;
+      min-width: 0 !important;
+      box-sizing: border-box !important;
+      -webkit-tap-highlight-color: transparent !important;
+    }
+
+    html.wak-v62.wak-mef-on [data-wak-mef-editor="1"] > div {
+      width: 100% !important;
+      max-width: 100% !important;
+      min-height: 0 !important;
+    }
+
+    html.wak-v62.wak-mef-on [data-wak-mef-editor="1"] video,
+    html.wak-v62.wak-mef-on [data-wak-mef-editor="1"] img,
+    html.wak-v62.wak-mef-on [data-wak-mef-editor="1"] canvas {
+      max-width: 100% !important;
+      max-height: 100% !important;
+      object-fit: contain !important;
+    }
+
+    html.wak-v62.wak-mef-on [data-wak-mef-editor="1"] button,
+    html.wak-v62.wak-mef-on [data-wak-mef-editor="1"] [role="button"],
+    html.wak-v62.wak-mef-on [data-wak-mef-editor="1"] [contenteditable="true"],
+    html.wak-v62.wak-mef-on [data-wak-mef-editor="1"] [role="textbox"],
+    html.wak-v62.wak-mef-on [data-wak-mef-editor="1"] input,
+    html.wak-v62.wak-mef-on [data-wak-mef-editor="1"] textarea {
+      pointer-events: auto !important;
+      position: relative;
+      z-index: 25;
+    }
+
+    html.wak-v62.wak-mef-on [data-wak-mef-spacer="1"] {
+      display: none !important;
+    }
+
+    html.wak-v62.wak-mef-on [data-wak-mef-passthrough="1"] {
+      pointer-events: none !important;
+    }
+
+    /* Przycisk X zawsze widoczny w lewym górnym rogu nad podglądem pliku */
+    html.wak-v62.wak-mef-on [data-wak-mef-close="1"] {
+      position: fixed !important;
+      left: 10px !important;
+      top: 12px !important;
+      right: auto !important;
+      bottom: auto !important;
+      z-index: 9950 !important;
+      width: 40px !important;
+      height: 40px !important;
+      min-width: 40px !important;
+      min-height: 40px !important;
+      border-radius: 50% !important;
+      background: rgba(17, 27, 33, 0.88) !important;
+      color: #e9edef !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45) !important;
+      pointer-events: auto !important;
+    }
+
+    html.wak-v62.wak-mef-on.wak-mef-editor-open #wak-bottom-nav,
+    html.wak-v62.wak-mef-on.wak-mef-editor-open #wak-fabs-wrap,
+    html.wak-v62.wak-mef-on.wak-mef-editor-open #wak-calls-fab {
+      display: none !important;
+    }
+
+    /* =====================================================================
+       2. PANEL EMOTEK / NAKLEJEK — ZAWSZE W DOLNEJ POŁOWIE + 9 EMOTEK W EKRANIE
+       ===================================================================== */
+    html.wak-v62.wak-mef-on.wak-mode-chat [data-wak-emoji-panel="1"] {
+      position: fixed !important;
+      left: 0 !important;
+      right: 0 !important;
+      bottom: 0 !important;
+      top: auto !important;
+      width: 100vw !important;
+      max-width: 100vw !important;
+      height: var(--wak-mef-emoji-h, 320px) !important;
+      max-height: var(--wak-mef-emoji-h, 320px) !important;
+      z-index: 8800 !important;
+      overflow: hidden !important;
+    }
+
+    html.wak-v62.wak-mef-on.wak-mode-chat.wak-emoji-open:not(.wak-emoji-inside) .wak-workspace,
+    html.wak-v62.wak-mef-on.wak-mode-chat.wak-emoji-open:not(.wak-emoji-inside) #main {
+      height: calc(var(--wak-mef-vh, 100%) - var(--wak-mef-emoji-h, 320px)) !important;
+      max-height: calc(var(--wak-mef-vh, 100%) - var(--wak-mef-emoji-h, 320px)) !important;
+    }
+
+    /* Zbicie zbyt szerokich kontenerów wewnątrz panelu emotek (bez ruszania display i transform wierszy!) */
+    html.wak-v62.wak-mef-on.wak-mode-chat [data-wak-emoji-panel="1"] [data-wak-mef-ewide="1"] {
+      width: 100% !important;
+      max-width: 100vw !important;
+      min-width: 0 !important;
+      padding-left: 4px !important;
+      padding-right: 4px !important;
+      box-sizing: border-box !important;
+      overflow-x: hidden !important;
+    }
+
+    /* Rząd z 7..10 emotkami: tylko zwężenie marginesów bez psucia wirtualnego translateY! */
+    html.wak-v62.wak-mef-on.wak-mode-chat [data-wak-emoji-panel="1"] [data-wak-mef-erow="1"] {
+      width: 100% !important;
+      max-width: 100vw !important;
+      padding-left: 4px !important;
+      padding-right: 4px !important;
+      margin-left: 0 !important;
+      margin-right: 0 !important;
+      gap: 0 !important;
+      column-gap: 0 !important;
+      box-sizing: border-box !important;
+      overflow-x: hidden !important;
+    }
+
+    /* Pojedynczy kafelek emotki w pełnym rzędzie (7..10 szt.): szerokość = (100vw - 10px) / 9 -> zero ucięcia po prawej! */
+    html.wak-v62.wak-mef-on.wak-mode-chat [data-wak-emoji-panel="1"] [data-wak-mef-erow="1"] > * {
+      width: var(--wak-mef-tile, 38px) !important;
+      min-width: 0 !important;
+      max-width: var(--wak-mef-tile, 38px) !important;
+      flex: 0 0 var(--wak-mef-tile, 38px) !important;
+      padding-left: 0 !important;
+      padding-right: 0 !important;
+      margin-left: 0 !important;
+      margin-right: 0 !important;
+      box-sizing: border-box !important;
+    }
+
+    html.wak-v62.wak-mef-on.wak-mode-chat [data-wak-emoji-panel="1"] [data-wak-mef-erow="1"] span.emojik,
+    html.wak-v62.wak-mef-on.wak-mode-chat [data-wak-emoji-panel="1"] [data-wak-mef-erow="1"] img.emoji {
+      transform: scale(var(--wak-mef-escale, 0.90)) !important;
+      transform-origin: center center !important;
+    }
+
+    /* Brak podwójnego scrolla (który powodował podskakiwanie listy) */
+    html.wak-v62.wak-mef-on.wak-mode-chat [data-wak-emoji-panel="1"] [data-wak-mef-noscroll="1"] {
+      overflow-y: hidden !important;
+      overflow-x: hidden !important;
+    }
+
+    /* Ukryty mostek klawiatury dla wyszukiwarki emotek/naklejek */
+    #wak-mef-kbd-bridge {
+      position: fixed !important;
+      left: 0 !important;
+      top: 0 !important;
+      width: 2px !important;
+      height: 2px !important;
+      opacity: 0.01 !important;
+      border: 0 !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      background: transparent !important;
+      color: transparent !important;
+      caret-color: transparent !important;
+      z-index: 1 !important;
+      pointer-events: none !important;
+    }
+  `;
+  document.head.appendChild(style);
+  document.documentElement.classList.add("wak-mef-on");
+
+  const kbdBridge = document.createElement("input");
+  kbdBridge.id = "wak-mef-kbd-bridge";
+  kbdBridge.type = "text";
+  kbdBridge.setAttribute("autocomplete", "off");
+  kbdBridge.setAttribute("aria-hidden", "true");
+  kbdBridge.tabIndex = -1;
+
+  const EDITOR_PROPS = [
+    "position", "inset", "left", "top", "right", "bottom",
+    "width", "max-width", "min-width", "height", "max-height",
+    "margin", "padding", "transform", "z-index", "background-color", "display", "flex-direction"
+  ];
+
+  let activeEditorEl = null;
+  let activeCloseEl = null;
+  let lastVh = 0;
+  let maxVh = window.innerHeight || 720;
+
+  let searchActiveUntil = 0;
+  let searchInputEl = null;
+  let searchHandoffInFlight = false;
+  let searchHandoffPoll = 0;
+  let searchHandoffTimer = 0;
+  let lastEmojiRowScanAt = 0;
+  let lastFallbackClickAt = 0;
+  let scanRaf = 0;
+
+  function ensureBridgeMounted() {
+    if (document.body && !kbdBridge.isConnected) document.body.appendChild(kbdBridge);
+  }
+
+  function getVh() {
+    const ih = window.innerHeight || document.documentElement.clientHeight || 0;
+    const vvh = window.visualViewport ? Math.round(window.visualViewport.height) : ih;
+    const h = ih > 0 && vvh > 0 ? Math.min(ih, vvh) : (vvh || ih || 720);
+    if (h > maxVh) maxVh = h;
+    return Math.max(240, h);
+  }
+
+  function isKbdOpen() {
+    return maxVh > 450 && getVh() < maxVh - 90;
+  }
+
+  function isVisible(el) {
+    if (!el || !el.isConnected) return false;
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) <= 0.02) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 8 && r.height > 8;
+  }
+
+  function setImp(el, prop, val) {
+    if (el.style.getPropertyValue(prop) !== val || el.style.getPropertyPriority(prop) !== "important") {
+      el.style.setProperty(prop, val, "important");
+    }
+  }
+
+  function syncVhVar() {
+    const h = getVh();
+    const vw = window.innerWidth || document.documentElement.clientWidth || 360;
+    if (h !== lastVh) {
+      lastVh = h;
+      document.documentElement.style.setProperty("--wak-mef-vh", `${h}px`);
+    }
+    const emojiH = h < 520 ? Math.max(185, Math.min(255, h - 108)) : Math.max(300, Math.min(365, Math.round(h * 0.44)));
+    document.documentElement.style.setProperty("--wak-mef-emoji-h", `${emojiH}px`);
+
+    const tilePx = Math.max(30, Math.floor((vw - 10) / 9));
+    const scale = tilePx < 41 ? Math.max(0.78, Number(((tilePx - 2) / 40).toFixed(2))) : 1;
+    document.documentElement.style.setProperty("--wak-mef-tile", `${tilePx}px`);
+    document.documentElement.style.setProperty("--wak-mef-escale", String(scale));
+  }
+
+  function invokeReactClick(btn) {
+    if (!btn || !btn.isConnected) return false;
+    let cur = btn;
+    for (let i = 0; i < 4 && cur; i++, cur = cur.parentElement) {
+      const propKey = Object.keys(cur).find(k => k.startsWith("__reactProps$"));
+      if (propKey && cur[propKey] && typeof cur[propKey].onClick === "function") {
+        try {
+          cur[propKey].onClick({
+            preventDefault() {},
+            stopPropagation() {},
+            currentTarget: cur,
+            target: btn,
+            nativeEvent: new MouseEvent("click", { bubbles: true, cancelable: true })
+          });
+          return true;
+        } catch (err) {
+          console.warn("[WAk MEF v3] React onClick fallback:", err);
+        }
+      }
+    }
+    try { btn.click(); } catch (_) {}
+    return true;
+  }
+
+  // Sprawdza, czy element JEST lub ZAWIERA panel Emotki / GIF / Naklejki (żeby NIGDY nie uznać go za podgląd pliku!)
+  function isOrContainsExpressionsPanel(el) {
+    if (!el || !el.isConnected) return false;
+    if (el.getAttribute("data-wak-emoji-panel") === "1" || el.classList.contains("wak-emoji-panel")) return true;
+    if (el.closest && el.closest('[data-wak-emoji-panel="1"], .wak-emoji-panel')) return true;
+    if (el.querySelector && el.querySelector('[data-wak-emoji-panel="1"], .wak-emoji-panel, [data-testid="expressions-panel"], [data-testid="emoji-panel"]')) {
+      return true;
+    }
+    const inputs = el.querySelectorAll ? el.querySelectorAll("input, textarea") : [];
+    for (const inp of inputs) {
+      const ph = ((inp.getAttribute("placeholder") || "") + " " + (inp.getAttribute("aria-label") || "")).toLowerCase();
+      if (ph.includes("emotik") || ph.includes("emoji") || ph.includes("naklejk") || ph.includes("sticker") || ph.includes("giphy") || ph.includes("gif")) {
+        return true;
+      }
+    }
+    const hasGifTab = !!(el.querySelector && Array.from(el.querySelectorAll('button, [role="tab"]')).some(b => {
+      const t = (b.textContent || "").trim().toUpperCase();
+      return t === "GIF" || !!b.querySelector('[data-icon*="gif"]');
+    }));
+    return hasGifTab;
+  }
+
+  // Natychmiast zdejmij błędny data-wak-media-editor z v6.8 (np. gdy v6.8 złapał Naklejki przez "Wyślij naklejkę"!)
+  function purgeV68MediaEditorInterference() {
+    document.querySelectorAll('[data-wak-media-editor="1"]').forEach(el => {
+      el.removeAttribute("data-wak-media-editor");
+      if (isOrContainsExpressionsPanel(el)) {
+        // Przywróć panel emotek/naklejek na dolną połowę ekranu!
+        const h = getVh();
+        const emojiH = h < 520 ? Math.max(185, Math.min(255, h - 108)) : Math.max(300, Math.min(365, Math.round(h * 0.44)));
+        setImp(el, "position", "fixed");
+        setImp(el, "left", "0px");
+        setImp(el, "right", "0px");
+        setImp(el, "top", "auto");
+        setImp(el, "bottom", "0px");
+        setImp(el, "width", "100vw");
+        setImp(el, "max-width", "100vw");
+        setImp(el, "height", `${emojiH}px`);
+        setImp(el, "max-height", `${emojiH}px`);
+        setImp(el, "z-index", "8800");
+      } else if (el !== activeEditorEl) {
+        EDITOR_PROPS.forEach(p => el.style.removeProperty(p));
+      }
+    });
+    document.querySelectorAll('[data-wak-media-portal="1"]').forEach(el => {
+      el.removeAttribute("data-wak-media-portal");
+      if (!activeEditorEl || !el.contains(activeEditorEl)) {
+        ["transform", "left", "top", "right", "bottom"].forEach(p => el.style.removeProperty(p));
+      }
+    });
+    if (!activeEditorEl) {
+      document.documentElement.classList.remove("wak-media-editor-open");
+    }
+  }
+
+  // =========================================================================
+  // 1. EKRAN PODGLĄDU I WYSYŁANIA PLIKÓW / ZDJĘĆ / FILMÓW (BEZ KOLIZJI Z NAKLEJKAMI!)
+  // =========================================================================
+
+  function isPreviewSendBtn(btn) {
+    if (!btn || !btn.isConnected) return false;
+    if (
+      btn.closest("#main footer") ||
+      btn.closest("#side") ||
+      btn.closest("#wak-bottom-nav") ||
+      btn.closest("#wak-con-panel") ||
+      btn.closest("#wak-fabs-wrap") ||
+      btn.closest("#wak-calls-fab") ||
+      btn.closest('[data-wak-emoji-panel="1"], .wak-emoji-panel')
+    ) {
+      return false;
+    }
+    const lbl = ((btn.getAttribute("aria-label") || "") + " " + (btn.title || "")).trim().toLowerCase();
+    // NIGDY nie łap "Wyślij dokument" ani "Wyślij naklejkę"!
+    if (lbl.includes("dokument") || lbl.includes("document") || lbl.includes("naklejk") || lbl.includes("sticker") || lbl.includes("gif")) {
+      return false;
+    }
+    const hasExactIcon = !!btn.querySelector('[data-icon="send"], [data-icon="wds-ic-send-filled"]');
+    const hasExactLbl = lbl === "wyślij" || lbl === "send";
+    return hasExactIcon || hasExactLbl;
+  }
+
+  function hasPreviewSignals(el) {
+    if (!el || !el.isConnected) return false;
+    if (isOrContainsExpressionsPanel(el)) return false;
+    const txt = (el.textContent || "").toLowerCase();
+    if (
+      txt.includes("brak dostępnego podglądu") ||
+      txt.includes("no preview available") ||
+      txt.includes("dodaj podpis") ||
+      txt.includes("dodaj opis") ||
+      txt.includes("add a caption")
+    ) {
+      return true;
+    }
+    if (/\b\d+(\.\d+)?\s*(b|kb|mb|gb)\s*[-–—]/i.test(txt)) return true;
+    return !!el.querySelector(
+      'video, canvas, [data-icon*="crop"], [data-icon*="rotate"], [data-icon*="hd"], [data-icon="send"], [data-icon="wds-ic-send-filled"]'
+    );
+  }
+
+  function findPreviewAnchor() {
+    const candidates = document.querySelectorAll(
+      '[data-icon="send"], [data-icon="wds-ic-send-filled"], button[aria-label="Wyślij" i], [role="button"][aria-label="Wyślij" i], button[aria-label="Send" i], [role="button"][aria-label="Send" i]'
+    );
+    for (const node of candidates) {
+      const btn = node.closest('button, [role="button"]') || node;
+      if (!isPreviewSendBtn(btn) || !isVisible(btn)) continue;
+      const modal = btn.closest('[data-animate-modal-popup="true"]');
+      if (modal && !hasPreviewSignals(modal)) continue;
+      return { anchor: btn, hasSend: true };
+    }
+
+    const explicit = document.querySelector('[data-testid*="media-editor"], [data-testid*="media-preview"], [data-animate-media-editor]');
+    if (explicit && isVisible(explicit) && !explicit.querySelector("#side") && !isOrContainsExpressionsPanel(explicit)) {
+      return { anchor: explicit, hasSend: false };
+    }
+
+    const allSpans = document.querySelectorAll("span, div");
+    for (const el of allSpans) {
+      if (el.childElementCount > 2) continue;
+      if (el.closest("#side") || el.closest('#main [role="row"]') || el.closest("#wak-con-panel")) continue;
+      const t = (el.textContent || "").trim().toLowerCase();
+      if (t === "brak dostępnego podglądu" || t === "no preview available") {
+        if (isVisible(el)) return { anchor: el, hasSend: false };
+      }
+    }
+    return null;
+  }
+
+  function findMediaEditorContainer() {
+    const found = findPreviewAnchor();
+    if (!found) return null;
+
+    const vh = getVh();
+    let cur = found.anchor;
+    let best = null;
+
+    for (let depth = 0; depth < 16 && cur && cur !== document.body && cur.id !== "app"; depth++) {
+      if (cur.id === "side" || cur.id === "main") break;
+      if (cur.querySelector("#side") || cur.querySelector("#main") || cur.querySelector('#main [role="row"]')) break;
+      if (isOrContainsExpressionsPanel(cur)) break;
+
+      const r = cur.getBoundingClientRect();
+      const bigEnough = r.height >= Math.min(260, vh * 0.45) && r.width >= 100;
+
+      if (best) {
+        const br = best.getBoundingClientRect();
+        const jumpedLeft = br.left >= 40 && r.left < 20 && r.width > br.width + 60;
+        if (jumpedLeft) {
+          const leftSibs = Array.from(cur.children).filter(ch => {
+            if (ch === best || ch.contains(best)) return false;
+            const sr = ch.getBoundingClientRect();
+            return sr.width >= 35 && sr.height >= vh * 0.4 && sr.right <= br.left + 12;
+          });
+          if (leftSibs.length > 0) break;
+        }
+      }
+
+      if (bigEnough && (hasPreviewSignals(cur) || (found.hasSend && cur.querySelector('[data-icon="send"], [data-icon="wds-ic-send-filled"]')))) {
+        best = cur;
+      }
+      cur = cur.parentElement;
+    }
+    return best;
+  }
+
+  function findEditorButtons(editorEl) {
+    const closeSel = '[data-icon="x"], [data-icon="x-alt"], [data-icon="x-viewer"], button[aria-label*="Zamknij" i], [role="button"][aria-label*="Zamknij" i], button[aria-label*="Close" i], [role="button"][aria-label*="Close" i]';
+    let sendBtn = null;
+    let closeBtn = null;
+
+    if (editorEl) {
+      const sendList = Array.from(editorEl.querySelectorAll('button, [role="button"]')).filter(b => isPreviewSendBtn(b) && isVisible(b));
+      if (sendList.length > 0) sendBtn = sendList[sendList.length - 1];
+
+      closeBtn = Array.from(editorEl.querySelectorAll(closeSel))
+        .map(n => n.closest('button, [role="button"]') || n)
+        .find(b => {
+          if (!isVisible(b)) return false;
+          const r = b.getBoundingClientRect();
+          return r.top < 160 && r.left < 140;
+        }) || null;
+    }
+
+    let externalClose = null;
+    if (!closeBtn) {
+      const allCloses = document.querySelectorAll(closeSel);
+      for (const node of allCloses) {
+        const btn = node.closest('button, [role="button"]') || node;
+        if (
+          !isVisible(btn) ||
+          (editorEl && editorEl.contains(btn)) ||
+          btn.closest("#side") ||
+          btn.closest("#main header") ||
+          btn.closest("#main footer") ||
+          btn.closest("#wak-con-panel") ||
+          btn.closest("#wak-bottom-nav") ||
+          btn.closest('[data-wak-emoji-panel="1"], .wak-emoji-panel')
+        ) {
+          continue;
+        }
+        const r = btn.getBoundingClientRect();
+        if (r.top >= 0 && r.top <= 160 && r.left >= 0 && r.left <= 140) {
+          externalClose = btn;
+          break;
+        }
+      }
+    }
+
+    return { sendBtn, closeBtn: closeBtn || externalClose, externalClose };
+  }
+
+  function unblockButtonHitArea(btn) {
+    if (!btn || !isVisible(btn)) return;
+    const r = btn.getBoundingClientRect();
+    const cx = Math.round(r.left + r.width / 2);
+    const cy = Math.round(r.top + r.height / 2);
+    if (cx <= 0 || cy <= 0 || cx >= window.innerWidth || cy >= window.innerHeight) return;
+
+    const stack = document.elementsFromPoint(cx, cy);
+    const btnIdx = stack.findIndex(el => el === btn || btn.contains(el));
+
+    if (btnIdx > 0) {
+      for (let i = 0; i < btnIdx; i++) {
+        const blocker = stack[i];
+        if (!blocker || blocker === document.body || blocker === document.documentElement) continue;
+        if (blocker.contains(btn)) continue;
+        if (blocker.closest("#wak-con-btn, #wak-con-panel, #wa-tux-hub-btn")) continue;
+        if (blocker.getAttribute("data-wak-mef-passthrough") !== "1") {
+          blocker.setAttribute("data-wak-mef-passthrough", "1");
+        }
+      }
+    }
+  }
+
+  function neutralizeEditorAncestors(el) {
+    let p = el ? el.parentElement : null;
+    while (p && p !== document.body && p.id !== "app") {
+      if (p.id === "side" || p.querySelector("#side")) break;
+      const cs = getComputedStyle(p);
+      const hasTransform = cs.transform && cs.transform !== "none";
+      const hasFilter = cs.filter && cs.filter !== "none";
+      const hasOffset = (cs.position === "fixed" || cs.position === "absolute") && ((parseFloat(cs.left) || 0) !== 0 || (parseFloat(cs.top) || 0) !== 0);
+      if (hasTransform || hasFilter || hasOffset) {
+        if (p.getAttribute("data-wak-mef-portal") !== "1") p.setAttribute("data-wak-mef-portal", "1");
+        setImp(p, "transform", "none");
+        setImp(p, "left", "0px");
+        setImp(p, "top", "0px");
+        setImp(p, "right", "auto");
+        setImp(p, "bottom", "auto");
+      }
+      p = p.parentElement;
+    }
+  }
+
+  function clearMediaEditor() {
+    if (activeEditorEl) {
+      activeEditorEl.removeAttribute("data-wak-mef-editor");
+      EDITOR_PROPS.forEach(prop => activeEditorEl.style.removeProperty(prop));
+      activeEditorEl = null;
+    }
+    if (activeCloseEl) {
+      activeCloseEl.removeAttribute("data-wak-mef-close");
+      activeCloseEl = null;
+    }
+    document.querySelectorAll("[data-wak-mef-portal]").forEach(el => {
+      el.removeAttribute("data-wak-mef-portal");
+      ["transform", "left", "top", "right", "bottom"].forEach(prop => el.style.removeProperty(prop));
+    });
+    document.querySelectorAll("[data-wak-mef-spacer], [data-wak-mef-passthrough]").forEach(el => {
+      el.removeAttribute("data-wak-mef-spacer");
+      el.removeAttribute("data-wak-mef-passthrough");
+    });
+    document.documentElement.classList.remove("wak-mef-editor-open");
+  }
+
+  function syncMediaEditor() {
+    let editor = null;
+    if (activeEditorEl && activeEditorEl.isConnected && isVisible(activeEditorEl) && !isOrContainsExpressionsPanel(activeEditorEl)) {
+      const stillHasSend = Array.from(activeEditorEl.querySelectorAll('button, [role="button"]')).some(isPreviewSendBtn);
+      if (stillHasSend || hasPreviewSignals(activeEditorEl)) editor = activeEditorEl;
+    }
+    if (!editor) editor = findMediaEditorContainer();
+
+    if (!editor || isOrContainsExpressionsPanel(editor)) {
+      if (activeEditorEl || activeCloseEl || document.documentElement.classList.contains("wak-mef-editor-open")) {
+        clearMediaEditor();
+      }
+      return false;
+    }
+
+    if (activeEditorEl && activeEditorEl !== editor) clearMediaEditor();
+    activeEditorEl = editor;
+    editor.setAttribute("data-wak-mef-editor", "1");
+    document.documentElement.classList.add("wak-mef-editor-open");
+
+    neutralizeEditorAncestors(editor);
+
+    const vw = window.innerWidth || document.documentElement.clientWidth || 384;
+    const vh = getVh();
+
+    setImp(editor, "position", "fixed");
+    setImp(editor, "transform", "none");
+    setImp(editor, "margin", "0px");
+    setImp(editor, "left", "0px");
+    setImp(editor, "top", "0px");
+    setImp(editor, "right", "0px");
+    setImp(editor, "bottom", "0px");
+    setImp(editor, "width", `${vw}px`);
+    setImp(editor, "max-width", `${vw}px`);
+    setImp(editor, "min-width", "0px");
+    setImp(editor, "height", `${vh}px`);
+    setImp(editor, "max-height", `${vh}px`);
+    setImp(editor, "z-index", "9800");
+
+    const rect = editor.getBoundingClientRect();
+    if (Math.abs(rect.left) > 2) {
+      setImp(editor, "left", `${Math.round(-rect.left)}px`);
+      setImp(editor, "right", "auto");
+    }
+    if (Math.abs(rect.top) > 2) {
+      setImp(editor, "top", `${Math.round(-rect.top)}px`);
+      setImp(editor, "bottom", "auto");
+    }
+
+    // Ukryj wyłącznie puste lewe spacery (NIGDY elementu zawierającego X lub jakikolwiek przycisk!)
+    Array.from(editor.children).forEach(ch => {
+      const r = ch.getBoundingClientRect();
+      if (r.height >= vh * 0.45 && r.width >= 35 && r.width <= vw * 0.65 && r.left <= 20) {
+        const hasContent =
+          (ch.textContent || "").trim().length > 0 ||
+          !!ch.querySelector("img, video, canvas, svg, input, textarea, [contenteditable='true'], button, [role='button']");
+        if (!hasContent) ch.setAttribute("data-wak-mef-spacer", "1");
+      }
+    });
+
+    const { sendBtn, closeBtn, externalClose } = findEditorButtons(editor);
+    if (externalClose) {
+      if (activeCloseEl && activeCloseEl !== externalClose) activeCloseEl.removeAttribute("data-wak-mef-close");
+      activeCloseEl = externalClose;
+      externalClose.setAttribute("data-wak-mef-close", "1");
+    } else if (activeCloseEl && !activeCloseEl.isConnected) {
+      activeCloseEl = null;
+    }
+
+    editor.querySelectorAll("div").forEach(d => {
+      const dr = d.getBoundingClientRect();
+      if (dr.width > vw + 4) {
+        setImp(d, "width", "100%");
+        setImp(d, "max-width", "100%");
+        setImp(d, "min-width", "0px");
+      }
+    });
+
+    if (closeBtn) unblockButtonHitArea(closeBtn);
+    if (sendBtn) unblockButtonHitArea(sendBtn);
+    const captionBox = editor.querySelector('[contenteditable="true"], [role="textbox"]');
+    if (captionBox) unblockButtonHitArea(captionBox);
+
+    return true;
+  }
+
+  function pointInRectWithPad(x, y, rect, pad) {
+    return x >= rect.left - pad && x <= rect.right + pad && y >= rect.top - pad && y <= rect.bottom + pad;
+  }
+
+  function handleEditorTapFallback(clientX, clientY, target) {
+    if (!activeEditorEl || !isVisible(activeEditorEl)) return false;
+    const now = Date.now();
+    if (now - lastFallbackClickAt < 380) return false;
+
+    const { sendBtn, closeBtn } = findEditorButtons(activeEditorEl);
+
+    if (closeBtn && pointInRectWithPad(clientX, clientY, closeBtn.getBoundingClientRect(), 12)) {
+      unblockButtonHitArea(closeBtn);
+      if (target !== closeBtn && !closeBtn.contains(target)) {
+        lastFallbackClickAt = now;
+        invokeReactClick(closeBtn);
+        setTimeout(scheduleScan, 150);
+        return true;
+      }
+      return false;
+    }
+
+    if (sendBtn && pointInRectWithPad(clientX, clientY, sendBtn.getBoundingClientRect(), 10)) {
+      unblockButtonHitArea(sendBtn);
+      if (target !== sendBtn && !sendBtn.contains(target)) {
+        lastFallbackClickAt = now;
+        invokeReactClick(sendBtn);
+        setTimeout(scheduleScan, 180);
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  // =========================================================================
+  // 2. PANEL EMOTEK / NAKLEJEK — ZERO PUSTEGO "BUŹKI I OSOBY", 9 EMOTEK W EKRANIE
+  // =========================================================================
+
+  function getActiveEmojiPanel() {
+    const p = document.querySelector('[data-wak-emoji-panel="1"], .wak-emoji-panel');
+    if (p && isVisible(p) && p.getAttribute("data-wak-emoji-closing") !== "1") return p;
+    return null;
+  }
+
+  function detectActiveEmojiTab(panel) {
+    if (!panel) return "emoji";
+    const inputs = panel.querySelectorAll("input, textarea");
+    for (const inp of inputs) {
+      if (!isVisible(inp)) continue;
+      const ph = ((inp.getAttribute("placeholder") || "") + " " + (inp.getAttribute("aria-label") || "")).toLowerCase();
+      if (ph.includes("naklejk") || ph.includes("sticker") || ph.includes("giphy")) return "sticker";
+      if (ph.includes("gif")) return "gif";
+      if (ph.includes("emotik") || ph.includes("emoji")) return "emoji";
+    }
+    return "emoji";
+  }
+
+  function findSearchInputInPanel(panel) {
+    if (!panel) return null;
+    const list = panel.querySelectorAll('input, textarea, [contenteditable="true"], [role="textbox"]');
+    for (const inp of list) {
+      if (isVisible(inp)) return inp;
+    }
+    return null;
+  }
+
+  function findSearchInputFromTarget(t, panel) {
+    if (!t || !panel || !panel.contains(t)) return null;
+    const SEL = 'input, textarea, [contenteditable="true"], [role="textbox"]';
+    if (t.matches && t.matches(SEL)) return t;
+    let cur = t;
+    for (let i = 0; i < 6 && cur && cur !== panel; i++, cur = cur.parentElement) {
+      const r = cur.getBoundingClientRect();
+      if (r.height > 88) break;
+      const inp = cur.querySelector(SEL);
+      if (inp) return inp;
+    }
+    return null;
+  }
+
+  // Dopasuj WYŁĄCZNIE pełny wiersz emotek (7..10 bezpośrednich dzieci!) — NIGDY 1-elementowy wrapper ani nagłówek!
+  function isFullEmojiRow(row) {
+    if (!row || !row.isConnected) return false;
+    if (row.closest('[role="tablist"]') || row.closest('[data-wak-emoji-bottombar="1"]') || row.closest('[data-wak-emoji-bar="1"]')) {
+      return false;
+    }
+    if (row.querySelector("input, textarea, [role='tablist'], h1, h2, h3")) return false;
+    if (row.querySelector('img[src^="blob:"], img[src*="sticker"], canvas')) return false;
+
+    const kids = Array.from(row.children).filter(ch => ch.nodeType === 1 && getComputedStyle(ch).display !== "none");
+    // KRYTYCZNE: tylko rzędy mające co najmniej 7 bezpośrednich kafelków (Ostatnie z 1–6 emotkami i wrappery nie są ruszane!)
+    if (kids.length < 7 || kids.length > 10) return false;
+
+    const rawTxt = (row.textContent || "").replace(/[\s\u200B-\u200D\uFEFF]/g, "");
+    if (/[a-ząćęłńóśźż0-9]{2,}/i.test(rawTxt)) return false;
+
+    let emojiTiles = 0;
+    for (const k of kids) {
+      const hasEmoji = !!(
+        k.matches('span[data-emoji], button[data-emoji], span.emojik, img.emoji, [role="gridcell"], [role="option"]') ||
+        k.querySelector('span[data-emoji], button[data-emoji], span.emojik, img.emoji')
+      );
+      const r = k.getBoundingClientRect();
+      if (hasEmoji || (r.width >= 20 && r.width <= 62 && r.height >= 20 && r.height <= 62)) {
+        emojiTiles++;
+      }
+    }
+    return emojiTiles >= kids.length - 1;
+  }
+
+  function stabilizeEmojiPanel(panel, forceNow) {
+    if (!panel || !panel.isConnected) return;
+    const now = Date.now();
+    if (!forceNow && now - lastEmojiRowScanAt < 60) return;
+    lastEmojiRowScanAt = now;
+
+    const vw = window.innerWidth || 360;
+    const bodyEl = panel.querySelector('[data-wak-emoji-body="1"]');
+
+    // 1. Brak podwójnego scrolla
+    if (bodyEl) {
+      const innerScroller = Array.from(bodyEl.querySelectorAll("div")).find(d => {
+        if (d === bodyEl) return false;
+        const oy = getComputedStyle(d).overflowY;
+        return (oy === "auto" || oy === "scroll") && d.scrollHeight > d.clientHeight + 20;
+      });
+      if (innerScroller) {
+        if (bodyEl.getAttribute("data-wak-mef-noscroll") !== "1") bodyEl.setAttribute("data-wak-mef-noscroll", "1");
+      } else if (bodyEl.hasAttribute("data-wak-mef-noscroll")) {
+        bodyEl.removeAttribute("data-wak-mef-noscroll");
+      }
+    }
+
+    // 2. Zdejmij stare oznaczenia z recyklowanych wierszy (np. gdy wiersz stał się nagłówkiem lub naklejką)
+    panel.querySelectorAll('[data-wak-mef-erow="1"]').forEach(row => {
+      if (!isFullEmojiRow(row)) row.removeAttribute("data-wak-mef-erow");
+    });
+
+    const tab = detectActiveEmojiTab(panel);
+    if (tab !== "emoji") return;
+
+    const scope = bodyEl || panel;
+
+    // 3. Zbij szerokości > vw na wrapperach wewnątrz listy emotek
+    scope.querySelectorAll("div").forEach(d => {
+      if (d.getAttribute("data-wak-mef-erow") === "1") return;
+      const r = d.getBoundingClientRect();
+      if (r.width > vw - 1 || r.right > vw + 1) {
+        if (d.getAttribute("data-wak-mef-ewide") !== "1") d.setAttribute("data-wak-mef-ewide", "1");
+      }
+    });
+
+    // 4. Oznacz WYŁĄCZNIE pełne wiersze emotek (7..10 bezpośrednich dzieci)
+    const rowsFound = new Set();
+    scope.querySelectorAll('[role="row"]').forEach(r => {
+      if (isFullEmojiRow(r)) rowsFound.add(r);
+    });
+
+    const seeds = scope.querySelectorAll('span[data-emoji], button[data-emoji], span.emojik, img.emoji');
+    seeds.forEach(node => {
+      let cur = node.parentElement;
+      for (let i = 0; i < 3 && cur && scope.contains(cur); i++, cur = cur.parentElement) {
+        if (isFullEmojiRow(cur)) {
+          rowsFound.add(cur);
+          break;
+        }
+      }
+    });
+
+    rowsFound.forEach(row => {
+      if (row.getAttribute("data-wak-mef-erow") !== "1") {
+        row.setAttribute("data-wak-mef-erow", "1");
+      }
+    });
+  }
+
+  // =========================================================================
+  // 3. KLAWIATURA <-> EMOTKI + WYSZUKIWARKA EMOTEK / NAKLEJEK
+  // =========================================================================
+
+  function isFooterEmojiTrigger(btn) {
+    if (!btn || !btn.closest || !btn.closest("#main footer")) return false;
+    const svgTitle = btn.querySelector("svg title") ? btn.querySelector("svg title").textContent || "" : "";
+    const lbl = ((btn.getAttribute("aria-label") || "") + " " + (btn.title || "") + " " + svgTitle).toLowerCase();
+    const iconEl = btn.querySelector("[data-icon]");
+    const icon = (iconEl ? iconEl.getAttribute("data-icon") || "" : "").toLowerCase();
+    if (
+      lbl.includes("załącz") || lbl.includes("attach") || lbl.includes("wyślij") || lbl.includes("send") ||
+      lbl.includes("głosow") || lbl.includes("voice") || icon.includes("plus") || icon.includes("clip") ||
+      icon.includes("send") || icon.includes("ptt") || icon.includes("mic")
+    ) {
+      return false;
+    }
+    return (
+      lbl.includes("emoji") || lbl.includes("emotikon") || lbl.includes("wyrażen") || lbl.includes("expression") ||
+      lbl.includes("naklejk") || lbl.includes("sticker") || icon.includes("smiley") || icon.includes("emoji") || icon.includes("expression")
+    );
+  }
+
+  function findFooterEmojiButton() {
+    const footer = document.querySelector("#main footer");
+    if (!footer) return null;
+    return Array.from(footer.querySelectorAll('button, [role="button"]')).find(isFooterEmojiTrigger) || null;
+  }
+
+  function clickTabInsidePanel(panel, tabType) {
+    if (!panel || tabType === "emoji") return;
+    const btns = Array.from(panel.querySelectorAll('button, [role="button"], [role="tab"]'));
+    const target = btns.find(b => {
+      const lbl = ((b.getAttribute("aria-label") || "") + " " + (b.title || "") + " " + (b.textContent || "")).toLowerCase();
+      const icon = b.querySelector("[data-icon]") ? (b.querySelector("[data-icon]").getAttribute("data-icon") || "").toLowerCase() : "";
+      if (tabType === "sticker") return lbl.includes("naklejk") || lbl.includes("sticker") || icon.includes("sticker");
+      if (tabType === "gif") return lbl.trim() === "gif" || lbl.includes("gif") || icon.includes("gif");
+      return false;
+    });
+    if (target) target.click();
+  }
+
+  function cancelSearchHandoff() {
+    searchHandoffInFlight = false;
+    if (searchHandoffPoll) { clearInterval(searchHandoffPoll); searchHandoffPoll = 0; }
+    if (searchHandoffTimer) { clearTimeout(searchHandoffTimer); searchHandoffTimer = 0; }
+  }
+
+  function focusRealSearchInput() {
+    const panel = getActiveEmojiPanel();
+    if (!panel) return false;
+    const inp = findSearchInputInPanel(panel);
+    if (!inp) return false;
+    blockSearchAutoFocusUntil = 0;
+    allowedFocusEl = inp;
+    searchInputEl = inp;
+    searchActiveUntil = Date.now() + 25000;
+    inp.removeAttribute("inputmode");
+    if (inp.tagName === "INPUT" || inp.tagName === "TEXTAREA") inp.readOnly = false;
+    try { origFocus.call(inp); } catch (_) {}
+    document.documentElement.classList.toggle("wak-mef-searching", isKbdOpen());
+    stabilizeEmojiPanel(panel, true);
+    return true;
+  }
+
+  function startKeyboardHandoffForSearch(wantedTab) {
+    cancelSearchHandoff();
+    ensureBridgeMounted();
+
+    blockSearchAutoFocusUntil = 0;
+    allowedFocusEl = kbdBridge;
+    searchHandoffInFlight = true;
+    searchActiveUntil = Date.now() + 25000;
+    document.documentElement.classList.add("wak-mef-searching");
+
+    kbdBridge.value = "";
+    try { origFocus.call(kbdBridge, { preventScroll: true }); } catch (_) { try { origFocus.call(kbdBridge); } catch (__) {} }
+
+    const startTime = Date.now();
+    let lastSeenH = getVh();
+    let stableCount = 0;
+    let finished = false;
+
+    const finishHandoff = () => {
+      if (finished) return;
+      finished = true;
+      cancelSearchHandoff();
+      syncVhVar();
+
+      if (getActiveEmojiPanel()) {
+        focusRealSearchInput();
+        return;
+      }
+
+      const triggerBtn = findFooterEmojiButton();
+      if (!triggerBtn) return;
+
+      invokeReactClick(triggerBtn);
+
+      setTimeout(() => {
+        const panel = getActiveEmojiPanel();
+        if (!panel) return;
+        if (wantedTab !== "emoji") {
+          clickTabInsidePanel(panel, wantedTab);
+          setTimeout(() => focusRealSearchInput(), 130);
+        } else {
+          focusRealSearchInput();
+        }
+      }, 140);
+    };
+
+    searchHandoffPoll = setInterval(() => {
+      const curH = getVh();
+      const elapsed = Date.now() - startTime;
+      const opened = isKbdOpen();
+
+      if (curH === lastSeenH) stableCount++;
+      else {
+        lastSeenH = curH;
+        stableCount = 0;
+      }
+
+      if ((opened && stableCount >= 3 && elapsed >= 140) || elapsed >= 480) {
+        if (searchHandoffPoll) { clearInterval(searchHandoffPoll); searchHandoffPoll = 0; }
+        searchHandoffTimer = setTimeout(finishHandoff, 60);
+      }
+    }, 30);
+  }
+
+  function isSearchingNow() {
+    if (searchHandoffInFlight) return true;
+    const panel = getActiveEmojiPanel();
+    if (!panel) return false;
+    const act = document.activeElement;
+    const focusedIn = !!(act && panel.contains(act) && (act.tagName === "INPUT" || act.tagName === "TEXTAREA" || act.isContentEditable));
+    return focusedIn || Date.now() < searchActiveUntil;
+  }
+
+  function runScan() {
+    neutralizeConflictingV68Css();
+    ensureBridgeMounted();
+    syncVhVar();
+
+    // 1. Zdejmij ewentualny błędny data-wak-media-editor z panelu naklejek/emotek!
+    purgeV68MediaEditorInterference();
+
+    // 2. Obsłuż prawdziwy podgląd pliku/zdjęcia/filmu (tylko jeśli to nie panel emotek/naklejek!)
+    const editorOpen = syncMediaEditor();
+    if (editorOpen) {
+      document.documentElement.classList.remove("wak-mef-searching");
+      return;
+    }
+
+    // 3. Stabilizacja emotek i wyszukiwarki
+    const panel = getActiveEmojiPanel();
+    const kbd = isKbdOpen();
+    const searching = isSearchingNow();
+    document.documentElement.classList.toggle("wak-mef-searching", !!(searching && (kbd || searchHandoffInFlight)));
+
+    if (panel) {
+      stabilizeEmojiPanel(panel, false);
+      if (searching) {
+        const inp = searchInputEl && panel.contains(searchInputEl) ? searchInputEl : findSearchInputInPanel(panel);
+        if (inp) {
+          if (inp.getAttribute("inputmode") === "none") inp.removeAttribute("inputmode");
+          if ((inp.tagName === "INPUT" || inp.tagName === "TEXTAREA") && inp.readOnly) inp.readOnly = false;
+        }
+      }
+    } else if (!searchHandoffInFlight && !kbd) {
+      searchActiveUntil = 0;
+      searchInputEl = null;
+    }
+  }
+
+  function scheduleScan() {
+    if (scanRaf) return;
+    scanRaf = requestAnimationFrame(() => {
+      scanRaf = 0;
+      try {
+        runScan();
+      } catch (e) {
+        console.error("[WAk MEF v3]", e);
+      }
+    });
+  }
+
+  function hookBackButton() {
+    if (window.__wakHandleBack && window.__wakHandleBack.__mefV3Wrapped) return;
+    const prevBack = window.__wakHandleBack;
+    const wrapped = function () {
+      if (activeEditorEl && isVisible(activeEditorEl)) {
+        // Jeśli już otwarty jest modal "Odrzucić wybrane multimedia?", pozwól v6.8 zamknąć modal
+        const openModal = document.querySelector('[data-animate-modal-popup="true"]');
+        if (openModal && isVisible(openModal)) {
+          return typeof prevBack === "function" ? prevBack() : false;
+        }
+        // NIE zdejmuj clearMediaEditor() przedwcześnie — niech podgląd pliku zostanie w tle za oknem "Odrzucić wybrane multimedia?"!
+        const { closeBtn } = findEditorButtons(activeEditorEl);
+        if (closeBtn) invokeReactClick(closeBtn);
+        else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+        setTimeout(scheduleScan, 140);
+        return true;
+      }
+      if (searchHandoffInFlight || document.activeElement === kbdBridge) {
+        cancelSearchHandoff();
+        try { kbdBridge.blur(); } catch (_) {}
+      }
+      return typeof prevBack === "function" ? prevBack() : false;
+    };
+    wrapped.__mefV3Wrapped = true;
+    window.__wakHandleBack = wrapped;
+  }
+
+  // === ZDARZENIA ===
+
+  window.addEventListener("click", e => {
+    const t = e.target;
+    if (!t || !t.closest) return;
+
+    // 1. Kliknięcie ikonki buźki w stopce -> zablokuj auto-fokus na <input> wyszukiwarki emotek/naklejek na 1.4s!
+    const footerBtn = t.closest('#main footer button, #main footer [role="button"]');
+    if (footerBtn && isFooterEmojiTrigger(footerBtn)) {
+      if (!getActiveEmojiPanel()) {
+        blockSearchAutoFocusUntil = Date.now() + 1400;
+        allowedFocusEl = null;
+      }
+      return;
+    }
+
+    // 2. Obsługa awaryjna X / Wyślij na podglądzie pliku/mediów
+    if (activeEditorEl && isVisible(activeEditorEl)) {
+      if (handleEditorTapFallback(e.clientX, e.clientY, t)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
+    }
+
+    // 3. Kliknięcie wewnątrz panelu emotek / GIF / naklejek
+    const panel = getActiveEmojiPanel();
+    if (!panel || !panel.contains(t)) return;
+
+    const inp = findSearchInputFromTarget(t, panel);
+    if (inp) {
+      const wantedTab = detectActiveEmojiTab(panel);
+      blockSearchAutoFocusUntil = 0;
+      if (!isKbdOpen()) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        startKeyboardHandoffForSearch(wantedTab);
+      } else {
+        allowedFocusEl = inp;
+        searchInputEl = inp;
+        searchActiveUntil = Date.now() + 25000;
+        inp.removeAttribute("inputmode");
+        if (inp.tagName === "INPUT" || inp.tagName === "TEXTAREA") inp.readOnly = false;
+        if (document.activeElement !== inp) {
+          try { origFocus.call(inp); } catch (_) {}
+        }
+      }
+      return;
+    }
+
+    // Przełączenie zakładki (Emotki / GIF / Naklejki) -> krótkie zablokowanie auto-fokusa na nowej zakładce!
+    if (t.closest('[data-wak-emoji-bottombar="1"], [role="tab"]')) {
+      blockSearchAutoFocusUntil = Date.now() + 700;
+      allowedFocusEl = null;
+    }
+
+    [30, 120, 260].forEach(ms => setTimeout(() => {
+      purgeV68MediaEditorInterference();
+      const p = getActiveEmojiPanel();
+      if (p) stabilizeEmojiPanel(p, true);
+    }, ms));
+  }, true);
+
+  let edTouchX = 0;
+  let edTouchY = 0;
+  document.addEventListener("touchstart", e => {
+    if (e.touches && e.touches.length === 1) {
+      edTouchX = e.touches[0].clientX;
+      edTouchY = e.touches[0].clientY;
+    }
+
+    const t = e.target;
+    if (!t || !t.closest) return;
+
+    const footerBtn = t.closest('#main footer button, #main footer [role="button"]');
+    if (footerBtn && isFooterEmojiTrigger(footerBtn) && !getActiveEmojiPanel()) {
+      blockSearchAutoFocusUntil = Date.now() + 1500;
+      allowedFocusEl = null;
+      return;
+    }
+
+    if (t.closest('#main footer [contenteditable="true"], #main footer [role="textbox"]')) {
+      blockSearchAutoFocusUntil = 0;
+      allowedFocusEl = null;
+      cancelSearchHandoff();
+      searchActiveUntil = 0;
+      searchInputEl = null;
+      document.documentElement.classList.remove("wak-mef-searching");
+      return;
+    }
+
+    const panel = getActiveEmojiPanel();
+    if (panel && panel.contains(t)) {
+      const inp = findSearchInputFromTarget(t, panel);
+      if (inp) {
+        blockSearchAutoFocusUntil = 0;
+        allowedFocusEl = inp;
+      } else {
+        cancelSearchHandoff();
+        searchActiveUntil = 0;
+        searchInputEl = null;
+        document.documentElement.classList.remove("wak-mef-searching");
+      }
+    }
+  }, { passive: true, capture: true });
+
+  document.addEventListener("touchend", e => {
+    if (!activeEditorEl || !isVisible(activeEditorEl)) return;
+    if (!e.changedTouches || e.changedTouches.length !== 1) return;
+    const ct = e.changedTouches[0];
+    if (Math.hypot(ct.clientX - edTouchX, ct.clientY - edTouchY) > 14) return;
+    handleEditorTapFallback(ct.clientX, ct.clientY, e.target);
+  }, { passive: true, capture: true });
+
+  document.addEventListener("input", e => {
+    const panel = getActiveEmojiPanel();
+    if (panel && e.target && panel.contains(e.target)) {
+      searchInputEl = e.target;
+      searchActiveUntil = Date.now() + 25000;
+    }
+  }, true);
+
+  let emojiScrollRaf = 0;
+  document.addEventListener("scroll", e => {
+    const panel = getActiveEmojiPanel();
+    if (!panel || !e.target) return;
+    if (e.target === panel || panel.contains(e.target)) {
+      if (!emojiScrollRaf) {
+        emojiScrollRaf = requestAnimationFrame(() => {
+          emojiScrollRaf = 0;
+          const p = getActiveEmojiPanel();
+          if (p) stabilizeEmojiPanel(p, true);
+        });
+      }
+    }
+  }, true);
+
+  window.addEventListener("resize", () => {
+    syncVhVar();
+    scheduleScan();
+    setTimeout(scheduleScan, 120);
+  }, true);
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", () => {
+      syncVhVar();
+      scheduleScan();
+      setTimeout(scheduleScan, 120);
+    }, { passive: true });
+  }
+
+  const observer = new MutationObserver(() => {
+    // Natychmiast zdejmij ewentualny błędny data-wak-media-editor z naklejek przed wyrenderowaniem klatki!
+    purgeV68MediaEditorInterference();
+    scheduleScan();
+  });
+
+  window.__wakFixDiag = () => {
+    const panel = getActiveEmojiPanel();
+    const rStr = el => {
+      if (!el) return "null";
+      const r = el.getBoundingClientRect();
+      return `${el.tagName}#${el.id || ""} (${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)})`;
+    };
+    const info = {
+      ver: "MEF-v3",
+      vw: window.innerWidth,
+      vh: getVh(),
+      maxVh,
+      kbd: isKbdOpen(),
+      tilePx: getComputedStyle(document.documentElement).getPropertyValue("--wak-mef-tile").trim(),
+      editor: rStr(activeEditorEl),
+      extClose: rStr(activeCloseEl),
+      emojiPanel: rStr(panel),
+      emojiTab: detectActiveEmojiTab(panel),
+      fullEmojiRows: panel ? panel.querySelectorAll('[data-wak-mef-erow="1"]').length : 0,
+      searching: isSearchingNow()
+    };
+    console.log("[WAk MEF v3 Diag]", info);
+    return info;
+  };
+
+  function start() {
+    if (!document.body) {
+      setTimeout(start, 80);
+      return;
+    }
+    neutralizeConflictingV68Css();
+    ensureBridgeMounted();
+    syncVhVar();
+    hookBackButton();
+    observer.observe(document.body, { childList: true, subtree: true });
+    setInterval(runScan, 450);
+    runScan();
+    console.log("[WAk Media & Emoji Fix v3] Aktywny!");
+  }
+
+  start();
+})();
