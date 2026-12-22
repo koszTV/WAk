@@ -1,16 +1,39 @@
-# WAk (baza v1.0)
+# WAk — WhatsApp Web Wrapper for Android with Script Manager
+WAk is a lightweight Android wrapper for WhatsApp Web built with Kotlin and WebView. It includes a native Script Manager that lets you run your own JavaScript/CSS snippets, toggle built-in plugins, and share entire script packs with other users via JSON.
 
-Lekkie okno **WhatsApp Web** na Androida (Kotlin + WebView) z wbudowanym **Menedżerem skryptów** do odpalania własnych skryptów JS/CSS oraz udostępniania całych paczek skryptów innym osobom.
 
-## Co ma baza v1.0
-- Udaje desktopowego Chrome'a (`web.whatsapp.com`), każdy użytkownik paruje własne konto (8-znakowym kodem lub QR).
-- Wbudowany `WA Mobile View` (`app/src/main/assets/wa_mobile_view.js`) przerabiający układ na pionowy ekran telefonu + obsługa gestu/przycisku Wstecz.
-- Pływający przycisk pingwina (można go przesuwać palcem) otwierający natywny **Menedżer skryptów**.
-- **Kopiuj / Importuj paczkę (JSON):** jednym kliknięciem kopiujesz wszystkie swoje skrypty i wysyłasz znajomym, a oni wgrywają cały zestaw jednym tapnięciem.
-- Obsługa wybierania plików z telefonu (tapety, audio `.mp3`, wysyłanie zdjęć) oraz mikrofonu do głosówek.
-- Mostek `window.WAk` (`openManager()`, `reload()`, `toast(msg)`, `notify(title, body)`).
+**Disclaimer**
 
-## Budowanie APK na GitHubie
-1. Wrzuć zawartość tego folderu do repozytorium na GitHubie (pamiętaj o ukrytym folderze `.github/workflows/build.yml`).
-2. Wejdź w zakładkę **Actions → Build WAk APK → Run workflow**.
-3. Po ~2 minutach wejdź w zakończony build i pobierz paczkę **WAk-apk** (w środku jest `WAk-v1.0.apk`).
+*WAk is an unofficial project and is not affiliated with WhatsApp or Meta.
+Using custom scripts or modified clients may violate WhatsApp’s Terms of Service. Use at your own risk.*
+
+# Features
+
+- Desktop Chrome user-agent – loads web.whatsapp.com as a desktop browser so you can pair your account with a QR code or an 8-digit code.
+
+- WA Mobile View – a built-in script that adapts WhatsApp Web to a portrait phone screen, including back-gesture support.
+
+- Floating penguin button – a draggable FAB that opens the native Script Manager.
+
+- Script Manager – create, edit, enable/disable, and delete your own JS/CSS scripts.
+
+- Import / Export script packs – export all scripts as JSON and share them; others can import the whole pack with one tap.
+
+- File & media support – pick files from the phone (wallpapers, .mp3, images) and use the microphone for voice notes.
+
+- Download support – download images, videos, and PDFs through WhatsApp Web.
+
+- Share intent support – receive shared text or files from other apps.
+
+- Biometric lock – optional fingerprint, face, or PIN lock with a re-lock timeout.
+
+- Keep-alive foreground service – helps maintain the connection for notifications.
+
+- Plugin system – auto-loads plugins listed in plugins/List.json.
+
+- JavaScript bridge – exposes window.WAk for scripts to interact with the native app.
+
+# How to install
+
+**Latest build are avaliable under Actions tab, just click the newest commit and .apk file is avaliable under Artifacts section**
+
