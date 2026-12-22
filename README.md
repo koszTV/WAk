@@ -35,5 +35,5 @@ Using custom scripts or modified clients may violate WhatsApp’s Terms of Servi
 
 # How to install
 
-**Latest build are avaliable under Actions tab, just click the newest commit and .apk file is avaliable under Artifacts section**
-
+- Latest build are avaliable under Actions tab, just click the newest commit and .apk file is avaliable under Artifacts section
+- Stable builds are avaliable in Releases tab
