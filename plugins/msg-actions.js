@@ -1,5 +1,6 @@
 (() => {
-  if (window.__wakMsgActionsV16) return;
+  if (window.__wakMsgActionsV17) return;
+  window.__wakMsgActionsV17 = true;
   window.__wakMsgActionsV16 = true;
   window.__wakMsgActionsV15 = true;
   window.__wakMsgActionsV14 = true;
@@ -17,7 +18,7 @@
   window.__wakMsgActionsV2 = true;
   window.__wakMsgActionsV1 = true;
 
-  const STYLE_ID = "wak-msg-actions-v16-style";
+  const STYLE_ID = "wak-msg-actions-v17-style";
   const SHEET_ID = "wak-msg-sheet";
   const TOAST_ID = "wak-msg-toast";
   const LONG_PRESS_MS = 300;
@@ -39,11 +40,29 @@
   const MENU_ITEM_RE = /^(informacje o wiadomości|odpowiedz|odpowiedz prywatnie|kopiuj|zareaguj|przekaż|przypnij|odepnij|zapytaj meta ai|oznacz gwiazdką|usuń gwiazdkę|usuń|edytuj|wybierz|pobierz|zgłoś|zapisz jako naklejkę|message info|reply|reply privately|copy|react|forward|pin|unpin|star|unstar|delete|edit|select|download|report)$/i;
   const MENU_WORDS_RE = /(odpowiedz|kopiuj|przekaż|przypnij|usuń|edytuj|oznacz gwiazdką|reply|copy|forward|delete)/i;
 
+  const V68_EMOJI_ATTRS = [
+    "data-wak-emoji-panel", "data-wak-emoji-wrap", "data-wak-emoji-shell",
+    "data-wak-emoji-stage", "data-wak-emoji-bottombar", "data-wak-emoji-body",
+    "data-wak-emoji-bar", "data-wak-emoji-row", "data-wak-emoji-flex",
+    "data-wak-emoji-gridrow", "data-wak-emoji-widefix", "data-wak-mef-prepin",
+    "data-wak-mef-erow", "data-wak-mef-ewide"
+  ];
+
+  // Oznacza element naszego panelu jako calkowicie odporny na przejecie przez mobile-view-v68.js i media-emoji-fix.js!
+  // data-wak-emoji-closing="1" sprawia, ze isRealEmojiPanel() w v6.8 ZAWSZE zwraca false,
+  // a data-wak-mef-notemoji="1" wylacza reguly ukrywania z v6.8 i media-emoji-fix!
+  function protectFromV68(node) {
+    if (!node || node.nodeType !== 1) return node;
+    node.setAttribute("data-wak-mef-notemoji", "1");
+    node.setAttribute("data-wak-emoji-closing", "1");
+    return node;
+  }
+
   function el(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
     if (text !== undefined) node.textContent = text;
-    return node;
+    return protectFromV68(node);
   }
 
   function injectStyles() {
@@ -87,6 +106,13 @@
         animation: none !important;
       }
 
+      /* Gdy nasz panel jest otwarty, NIGDY nie pozwalaj sciskac #main przez mylne wykrycie panelu emotek */
+      html.wak-v62.wak-mef-on.wak-mode-chat.wak-ms-sheet-open .wak-workspace,
+      html.wak-v62.wak-mef-on.wak-mode-chat.wak-ms-sheet-open #main {
+        height: 100% !important;
+        max-height: 100% !important;
+      }
+
       [data-wak-react-bar="1"] {
         z-index: 9950 !important;
         visibility: visible !important;
@@ -125,87 +151,138 @@
         transform: scale(1.12);
       }
 
-      /* Nasz wlasny, stabilny panel akcji wiadomosci + pasek emotek */
+      /* Nasz wlasny, stabilny panel akcji wiadomosci + pasek emotek (twardo zablokowany przed v6.8!) */
+      html.wak-v62 #${SHEET_ID},
       #${SHEET_ID} {
-        position: fixed;
-        inset: 0;
-        z-index: 99990;
-        background: rgba(0, 0, 0, 0.56);
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: flex-end;
-        padding: 12px 12px 18px 12px;
-        box-sizing: border-box;
-        font-family: system-ui, -apple-system, sans-serif;
-        opacity: 0;
-        transition: opacity 0.14s ease;
-        -webkit-tap-highlight-color: transparent;
+        position: fixed !important;
+        inset: 0 !important;
+        left: 0 !important;
+        top: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        width: 100vw !important;
+        height: 100dvh !important;
+        z-index: 99990 !important;
+        background: rgba(0, 0, 0, 0.56) !important;
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: center !important;
+        justify-content: flex-end !important;
+        padding: 12px 12px 18px 12px !important;
+        box-sizing: border-box !important;
+        font-family: system-ui, -apple-system, sans-serif !important;
+        opacity: 0 !important;
+        visibility: visible !important;
+        pointer-events: auto !important;
+        transition: opacity 0.14s ease !important;
+        -webkit-tap-highlight-color: transparent !important;
       }
+      html.wak-v62 #${SHEET_ID}.wak-ms-open,
       #${SHEET_ID}.wak-ms-open {
-        opacity: 1;
+        opacity: 1 !important;
       }
 
+      html.wak-v62 #${SHEET_ID} .wak-ms-wrap,
       #${SHEET_ID} .wak-ms-wrap {
-        width: 100%;
-        max-width: 370px;
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-        transform: translateY(16px);
-        transition: transform 0.16s cubic-bezier(0.2, 0.85, 0.25, 1);
+        position: relative !important;
+        inset: auto !important;
+        width: 100% !important;
+        max-width: 370px !important;
+        height: auto !important;
+        max-height: none !important;
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 10px !important;
+        opacity: 1 !important;
+        visibility: visible !important;
+        pointer-events: auto !important;
+        transform: translateY(16px) !important;
+        transition: transform 0.16s cubic-bezier(0.2, 0.85, 0.25, 1) !important;
       }
+      html.wak-v62 #${SHEET_ID}.wak-ms-open .wak-ms-wrap,
       #${SHEET_ID}.wak-ms-open .wak-ms-wrap {
-        transform: translateY(0);
+        transform: translateY(0) !important;
       }
 
+      html.wak-v62.wak-mef-on.wak-mode-chat #${SHEET_ID} .wak-ms-reacts,
+      html.wak-v62 #${SHEET_ID} .wak-ms-reacts,
       #${SHEET_ID} .wak-ms-reacts {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        background: #233138;
-        border: 1px solid #2f3f48;
-        border-radius: 999px;
-        padding: 6px 8px;
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+        position: relative !important;
+        inset: auto !important;
+        left: auto !important;
+        right: auto !important;
+        top: auto !important;
+        bottom: auto !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        height: auto !important;
+        max-height: none !important;
+        display: flex !important;
+        flex-direction: row !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        background: #233138 !important;
+        border: 1px solid #2f3f48 !important;
+        border-radius: 999px !important;
+        padding: 6px 8px !important;
+        box-sizing: border-box !important;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55) !important;
+        opacity: 1 !important;
+        visibility: visible !important;
+        pointer-events: auto !important;
+        transform: none !important;
+        z-index: auto !important;
       }
 
+      html.wak-v62 #${SHEET_ID} .wak-ms-rbtn,
       #${SHEET_ID} .wak-ms-rbtn {
-        width: 42px;
-        height: 42px;
-        border-radius: 50%;
-        border: none;
-        background: transparent;
-        color: #e9edef;
-        font-size: 23px;
-        line-height: 1;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 0;
-        cursor: pointer;
-        flex: 0 0 auto;
-        transition: background 0.12s ease, transform 0.1s ease;
+        width: 42px !important;
+        height: 42px !important;
+        min-width: 42px !important;
+        max-width: 42px !important;
+        border-radius: 50% !important;
+        border: none !important;
+        background: transparent !important;
+        color: #e9edef !important;
+        font-size: 23px !important;
+        line-height: 1 !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        cursor: pointer !important;
+        flex: 0 0 auto !important;
+        opacity: 1 !important;
+        visibility: visible !important;
+        pointer-events: auto !important;
+        transition: background 0.12s ease, transform 0.1s ease !important;
       }
       #${SHEET_ID} .wak-ms-rbtn:active {
-        background: rgba(255, 255, 255, 0.14);
-        transform: scale(1.16);
+        background: rgba(255, 255, 255, 0.14) !important;
+        transform: scale(1.16) !important;
       }
+      html.wak-v62 #${SHEET_ID} .wak-ms-rbtn.wak-ms-plus,
       #${SHEET_ID} .wak-ms-rbtn.wak-ms-plus {
-        background: #2f3f48;
-        font-size: 22px;
-        font-weight: 600;
-        width: 36px;
-        height: 36px;
-        color: #d1d7db;
+        background: #2f3f48 !important;
+        font-size: 22px !important;
+        font-weight: 600 !important;
+        width: 36px !important;
+        height: 36px !important;
+        min-width: 36px !important;
+        max-width: 36px !important;
+        color: #d1d7db !important;
       }
 
       #${SHEET_ID} .wak-ms-card {
-        background: #1f2c34;
-        border: 1px solid #2f3f48;
-        border-radius: 16px;
-        overflow: hidden;
-        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);
+        background: #1f2c34 !important;
+        border: 1px solid #2f3f48 !important;
+        border-radius: 16px !important;
+        overflow: hidden !important;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6) !important;
+        opacity: 1 !important;
+        visibility: visible !important;
+        pointer-events: auto !important;
       }
 
       #${SHEET_ID} .wak-ms-preview {
@@ -306,9 +383,8 @@
   function getBadge() {
     let b = document.getElementById("wak-swipe-reply-badge");
     if (!b) {
-      b = document.createElement("div");
+      b = el("div", "", "↩");
       b.id = "wak-swipe-reply-badge";
-      b.textContent = "↩";
       document.body.appendChild(b);
     }
     return b;
@@ -368,7 +444,7 @@
         if (fnKey && typeof mod[fnKey] === "function") {
           waInternal.sendReactionFn = mod[fnKey].bind(mod);
           waInternal.sendReactionSource = `${name}.${fnKey}`;
-          console.log("[WAk Msg v16] Podpieto szybkie reakcje:", waInternal.sendReactionSource);
+          console.log("[WAk Msg v17] Podpieto szybkie reakcje:", waInternal.sendReactionSource);
           break;
         }
       }
@@ -406,7 +482,6 @@
   function getMsgModelFromDom(msgEl) {
     if (!msgEl) return null;
 
-    // 1. Przez MsgCollection (po atrybucie data-id)
     const idHolder = msgEl.hasAttribute("data-id")
       ? msgEl
       : (msgEl.closest("[data-id]") || msgEl.querySelector("[data-id]"));
@@ -428,7 +503,6 @@
       } catch (_) {}
     }
 
-    // 2. Zapasowo: bezposrednio z React Fiber na dymku wiadomosci!
     const targets = [msgEl, idHolder, getBubbleElement(msgEl)].filter(Boolean);
     for (const node of targets) {
       let fKey;
@@ -454,18 +528,30 @@
 
   async function trySendReactionInternal(msgEl, emoji) {
     resolveWaInternalApis();
-    if (!waInternal.sendReactionFn) return false;
+    if (!waInternal.sendReactionFn) {
+      console.log("[WAk Msg v17] Brak sendReactionFn -> fallback DOM");
+      return false;
+    }
 
     const msgModel = getMsgModelFromDom(msgEl);
-    if (!msgModel) return false;
+    if (!msgModel) {
+      console.log("[WAk Msg v17] Brak msgModel -> fallback DOM");
+      return false;
+    }
 
     try {
       await waInternal.sendReactionFn(msgModel, emoji);
-      console.log("[WAk Msg v16] Reakcja OK (internal):", emoji, waInternal.sendReactionSource);
+      console.log("[WAk Msg v17] Reakcja OK (internal):", emoji);
       return true;
-    } catch (err) {
-      console.warn("[WAk Msg v16] Internal reaction err:", err);
-      return false;
+    } catch (err1) {
+      try {
+        await waInternal.sendReactionFn(emoji, msgModel);
+        console.log("[WAk Msg v17] Reakcja OK (internal alt):", emoji);
+        return true;
+      } catch (err2) {
+        console.warn("[WAk Msg v17] Internal reaction err -> fallback DOM:", err1);
+        return false;
+      }
     }
   }
 
@@ -553,7 +639,6 @@
     return unique.size >= 2;
   }
 
-  // Uniwersalny detektor paska reakcji (dziala ZAROWNO w portalu, jak i w #main, niezaleznie od alt/aria-label!)
   function isHorizontalReactionTray(container) {
     if (!container || !container.isConnected) return false;
     if (
@@ -574,7 +659,6 @@
     });
     if (btns.length < 5 || btns.length > 10) return false;
 
-    // Wszystkie przyciski paska reakcji leza w JEDNYM poziomym rzedzie
     const baseTop = btns[0].getBoundingClientRect().top;
     const sameRow = btns.every(b => Math.abs(b.getBoundingClientRect().top - baseTop) <= 14);
     if (!sameRow) return false;
@@ -582,7 +666,6 @@
     const visibleTxt = getCleanLabel(container);
     if (MENU_WORDS_RE.test(visibleTxt)) return false;
 
-    // Co najmniej 4 przyciski zawieraja emotke (img / span.emojik / znak emoji)
     let emojiBtnCount = 0;
     for (const b of btns) {
       if (
@@ -596,7 +679,6 @@
   }
 
   function findReactionBarElement() {
-    // 1. Szybkie sprawdzenie po typowych atrybutach
     const direct = document.querySelectorAll(
       '[data-testid*="reaction" i], [data-animate-reaction-picker="true"], [role="dialog"], [role="toolbar"], [role="menu"], ul'
     );
@@ -608,7 +690,6 @@
       }
     }
 
-    // 2. Po emotkach (img / span.emojik / data-emoji) — nawet bez #main exclusion, tylko wykluczajac same dymki
     const seeds = document.querySelectorAll(
       'img[alt="👍"], img[alt="❤️"], img[alt="❤"], img[alt="😂"], ' +
       'span.emojik, span[data-emoji], ' +
@@ -701,7 +782,6 @@
     return best;
   }
 
-  // Zawsze pomija tekst cytowanej wiadomosci (nawet gdy siedzi w [data-pre-plain-text]!)
   function extractMessageText(msgEl) {
     if (!msgEl) return "";
     const pre = msgEl.querySelector("[data-pre-plain-text]");
@@ -1065,7 +1145,6 @@
                 if (items && items.length >= 2) {
                   onOpened(items);
                 } else if (attemptNum === 1) {
-                  // Fallback 2: prawy klik (contextmenu) zanim powtorzymy hover
                   dispatchSyntheticContextMenu(msgEl, origTarget);
                   waitForCondition(
                     () => {
@@ -1134,6 +1213,7 @@
 
     openWaMenuStealth(msgEl, origTarget, true, items => {
       if (!items || items.length < 2) {
+        clearHoverOnMessage(msgEl);
         unlockWaOp();
         showToast("Nie udało się otworzyć opcji — spróbuj ponownie");
         return;
@@ -1145,11 +1225,12 @@
 
       if (!hit) {
         fireEscape();
+        clearHoverOnMessage(msgEl);
         setTimeout(() => {
           unlockWaOp();
         }, 70);
         if (notFoundToast) showToast(notFoundToast);
-        console.log("[WAk Msg v16] Brak akcji w menu:", matchList, "dostepne:", items.map(i => i.txt));
+        console.log("[WAk Msg v17] Brak akcji w menu:", matchList, "dostepne:", items.map(i => i.txt));
         return;
       }
 
@@ -1159,6 +1240,7 @@
           fireClickOnly(hit.row);
         }
         setTimeout(() => {
+          clearHoverOnMessage(msgEl);
           unlockWaOp();
           if (focusCompose) {
             const input = document.querySelector('#main footer div[contenteditable="true"]');
@@ -1210,22 +1292,22 @@
     if (!msgEl || !msgEl.isConnected || waOpInFlight) return;
     lockWaOp();
 
-    // 1) Dla szybkich 6 emotek najpierw bezposrednie wewnetrzne API WhatsAppa (ZERO popupow, 1ms!)
     if (!isPlus && emojiSpec && emojiSpec.emoji) {
       const sentDirect = await trySendReactionInternal(msgEl, emojiSpec.emoji);
       if (sentDirect) {
+        clearHoverOnMessage(msgEl);
         unlockWaOp();
         return;
       }
     }
 
-    // 2) Fallback DOM (dla "+" albo gdyby wewnetrzny modul mial inna nazwe)
     beginStealth(1500);
 
     const clickTargetInBar = bar => {
       const targetBtn = findEmojiButtonInBar(bar, emojiSpec, emojiIndex, isPlus);
       if (!targetBtn) {
         fireEscape();
+        clearHoverOnMessage(msgEl);
         setTimeout(unlockWaOp, 70);
         showToast("Nie udało się dodać reakcji");
         return;
@@ -1239,11 +1321,12 @@
       }
 
       fireClickOnly(targetBtn);
-      console.log("[WAk Msg v16] Reakcja OK (DOM):", emojiSpec ? emojiSpec.emoji : emojiIndex);
+      console.log("[WAk Msg v17] Reakcja OK (DOM):", emojiSpec ? emojiSpec.emoji : emojiIndex);
       setTimeout(() => {
         if (findReactionBarElement()) {
           fireEscape();
         }
+        clearHoverOnMessage(msgEl);
         unlockWaOp();
       }, 110);
     };
@@ -1253,6 +1336,7 @@
         const reactItem = items.find(i => i.txt === "zareaguj" || i.txt === "react");
         if (!reactItem) {
           fireEscape();
+          clearHoverOnMessage(msgEl);
           setTimeout(unlockWaOp, 70);
           showToast("Nie można zareagować na tę wiadomość");
           return;
@@ -1262,6 +1346,7 @@
           if (bar) {
             clickTargetInBar(bar);
           } else {
+            clearHoverOnMessage(msgEl);
             unlockWaOp();
             showToast("Nie udało się otworzyć reakcji");
           }
@@ -1294,11 +1379,41 @@
   let sheetOrigTarget = null;
   let sheetBubble = null;
   let sheetGuardTimer = 0;
+  let sheetDomGuard = null;
+
+  function sanitizeSheetFromV68(sheetRoot) {
+    if (!sheetRoot || !sheetRoot.isConnected) return;
+    const all = [sheetRoot, ...Array.from(sheetRoot.querySelectorAll("*"))];
+    for (const node of all) {
+      if (node.getAttribute("data-wak-mef-notemoji") !== "1") {
+        node.setAttribute("data-wak-mef-notemoji", "1");
+      }
+      if (node.getAttribute("data-wak-emoji-closing") !== "1") {
+        node.setAttribute("data-wak-emoji-closing", "1");
+      }
+      if (node.classList.contains("wak-emoji-panel")) {
+        node.classList.remove("wak-emoji-panel");
+      }
+      for (const attr of V68_EMOJI_ATTRS) {
+        if (node.hasAttribute(attr)) {
+          node.removeAttribute(attr);
+          node.removeAttribute("style");
+        }
+      }
+    }
+    if (document.documentElement.classList.contains("wak-emoji-open")) {
+      document.documentElement.classList.remove("wak-emoji-open", "wak-emoji-inside");
+    }
+  }
 
   function closeSheet() {
     if (sheetGuardTimer) {
       clearInterval(sheetGuardTimer);
       sheetGuardTimer = 0;
+    }
+    if (sheetDomGuard) {
+      sheetDomGuard.disconnect();
+      sheetDomGuard = null;
     }
     document.documentElement.classList.remove("wak-ms-sheet-open");
     const existing = document.getElementById(SHEET_ID);
@@ -1317,7 +1432,6 @@
     if (!msgEl || !msgEl.isConnected) return;
     closeSheet();
 
-    // Natychmiast anuluj natywny hold WhatsAppa i ukryj ewentualny spozniony natywny dropdown
     cancelNativeTouchHold(origTarget);
     if (isContextMenuOpen() || findReactionBarElement()) {
       fireEscape();
@@ -1332,19 +1446,20 @@
     sheetBubble.classList.add("wak-lp-armed-bubble");
     document.documentElement.classList.add("wak-ms-sheet-open");
 
-    // Przez 650ms od otwarcia panelu zamykaj spoznione natywne menu/emotki, zeby nie wisialy pod naszym panelem
     let guardTicks = 0;
     sheetGuardTimer = setInterval(() => {
       guardTicks++;
-      if (!sheetOpen || guardTicks > 10) {
+      if (!sheetOpen) {
         clearInterval(sheetGuardTimer);
         sheetGuardTimer = 0;
         return;
       }
-      if (isContextMenuOpen() || findReactionBarElement()) {
+      const s = document.getElementById(SHEET_ID);
+      if (s) sanitizeSheetFromV68(s);
+      if (guardTicks <= 10 && (isContextMenuOpen() || findReactionBarElement())) {
         fireEscape();
       }
-    }, 65);
+    }, 80);
 
     const outgoing = isOutgoingMessage(msgEl);
     const msgText = extractMessageText(msgEl);
@@ -1352,7 +1467,6 @@
 
     const backdrop = el("div");
     backdrop.id = SHEET_ID;
-    backdrop.setAttribute("data-wak-mef-notemoji", "1");
 
     const wrap = el("div", "wak-ms-wrap");
 
@@ -1489,6 +1603,24 @@
     });
 
     document.body.appendChild(backdrop);
+
+    // Natychmiastowa straz na panelu: gdyby v6.8 sprobowal dotknac .wak-ms-reacts, cofamy w 0ms!
+    let guardBusy = false;
+    sheetDomGuard = new MutationObserver(() => {
+      if (guardBusy || !sheetOpen) return;
+      guardBusy = true;
+      try {
+        sanitizeSheetFromV68(backdrop);
+      } finally {
+        guardBusy = false;
+      }
+    });
+    sheetDomGuard.observe(backdrop, {
+      attributes: true,
+      subtree: true,
+      attributeFilter: ["class", "style", "data-wak-emoji-panel", "data-wak-emoji-body", "data-wak-emoji-shell", "data-wak-mef-prepin"]
+    });
+
     requestAnimationFrame(() => {
       backdrop.classList.add("wak-ms-open");
     });
@@ -1585,7 +1717,6 @@
         const msg = findMessageContainer(e.target);
         if (!msg) return;
 
-        // Tapniecie w buzke ☺ przy dymku od razu otwiera nasz panel z emotkami!
         const clickedBtn = e.target.closest && e.target.closest('button, [role="button"]');
         if (clickedBtn) {
           const scope = getSingleMessageScope(msg);
@@ -1716,7 +1847,6 @@
               navigator.vibrate(14);
             } catch (_) {}
           }
-          // 165ms po puszczeniu swipe'a — WebView zdazy zamknac gest dotyku i nie ubije otwieranego menu!
           setTimeout(() => {
             executeWaMenuAction(msg, origTarget, ["odpowiedz", "reply"], {
               focusCompose: true,
@@ -1750,7 +1880,7 @@
   }
 
   function hookBackButton() {
-    if (window.__wakHandleBack && window.__wakHandleBack.__msgV16Wrapped) return;
+    if (window.__wakHandleBack && window.__wakHandleBack.__msgV17Wrapped) return;
     const prev = window.__wakHandleBack;
     const wrapped = function () {
       if (sheetOpen) {
@@ -1759,7 +1889,7 @@
       }
       return typeof prev === "function" ? prev() : false;
     };
-    wrapped.__msgV16Wrapped = true;
+    wrapped.__msgV17Wrapped = true;
     window.__wakHandleBack = wrapped;
   }
 
@@ -1773,7 +1903,7 @@
     hookBackButton();
     setTimeout(resolveWaInternalApis, 2000);
     setTimeout(resolveWaInternalApis, 6000);
-    console.log("[WAk Msg Actions v16] Aktywny! (Natychmiastowe reakcje API + czysty stealth + stabilny swipe)");
+    console.log("[WAk Msg Actions v17] Aktywny! (Odporny pasek emotek — zero skakania z v6.8 + szybkie reakcje)");
   }
 
   start();
