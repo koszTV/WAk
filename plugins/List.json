@@ -10,5 +10,6 @@
   { "name": "Enter Newline Fix", "file": "enter-newline-fix.js", "enabled": true },
   { "name": "Left Rail Fix", "file": "left-rail-fix.js", "enabled": true },
   { "name": "Auto Chat Fix", "file": "auto-chat-fix.js", "enabled": true },
-  { "name": "Calls Tab Fix", "file": "calls-tab-fix.js", "enabled": true }
+  { "name": "Calls Tab Fix", "file": "calls-tab-fix.js", "enabled": true },
+  { "name": "Call Check", "file": "call-check.js", "enabled": true }
 ]
