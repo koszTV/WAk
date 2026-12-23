@@ -13,6 +13,8 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -46,6 +48,14 @@ import java.net.URL
 
 class MainActivity : AppCompatActivity() {
 
+    private data class RemotePluginEntry(
+        val file: String,
+        val name: String,
+        val description: String,
+        val enabled: Boolean,
+        val optional: Boolean
+    )
+
     private lateinit var webView: WebView
     private lateinit var scriptStore: ScriptStore
     private lateinit var wakFeatures: WakFeatures
@@ -56,6 +66,19 @@ class MainActivity : AppCompatActivity() {
     private var pendingWebPermissionRequest: PermissionRequest? = null
     private var lastBackPressTime = 0L
     private var notifCounter = 100
+
+    private val bgHandler = Handler(Looper.getMainLooper())
+    private var isAppInBackground = false
+    private val bgHeartbeatRunnable = object : Runnable {
+        override fun run() {
+            if (!isAppInBackground || isFinishing || isDestroyed) return
+            try {
+                webView.evaluateJavascript("void 0", null)
+            } catch (_: Exception) {
+            }
+            bgHandler.postDelayed(this, BG_HEARTBEAT_MS)
+        }
+    }
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -166,7 +189,6 @@ class MainActivity : AppCompatActivity() {
         val majorStr = desktopChromeMajor.toString()
         val fullVer = "$majorStr.0.0.0"
 
-        // 1. Natywne Client Hints (Sec-CH-UA, Sec-CH-UA-Platform, Sec-CH-UA-Mobile) + Web Workers
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
                 val brands = listOf(
@@ -202,7 +224,6 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {
         }
 
-        // 2. Skrypt startowy przed kodem WhatsApp Web (ukrywa Android / Linux aarch64 w navigator)
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 val spoofJs = """
@@ -259,19 +280,6 @@ class MainActivity : AppCompatActivity() {
                           window.chrome = {};
                         }
                       } catch (_) {}
-                      try {
-                        if (typeof window.SharedArrayBuffer === 'undefined' && typeof WebAssembly !== 'undefined') {
-                          const mem = new WebAssembly.Memory({ initial: 1, maximum: 2, shared: true });
-                          const RealSAB = mem && mem.buffer ? mem.buffer.constructor : null;
-                          if (RealSAB && RealSAB.name === 'SharedArrayBuffer') {
-                            Object.defineProperty(window, 'SharedArrayBuffer', {
-                              value: RealSAB,
-                              writable: true,
-                              configurable: true
-                            });
-                          }
-                        }
-                      } catch (_) {}
                     })();
                 """.trimIndent()
                 WebViewCompat.addDocumentStartJavaScript(wv, spoofJs, setOf("https://web.whatsapp.com"))
@@ -283,6 +291,11 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureWebView(wv: WebView) {
         WebView.setWebContentsDebuggingEnabled(true)
+
+        // Nie pozwalaj Androidowi zamrażać procesu renderera WebView po zminimalizowaniu apki
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+        }
 
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
@@ -486,9 +499,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openScriptsManager() {
-        ScriptsManagerDialog(this, scriptStore) {
-            webView.reload()
-        }.show()
+        ScriptsManagerDialog(
+            context = this,
+            store = scriptStore,
+            onReloadRequested = { webView.reload() },
+            onSyncRemotePlugins = { done -> syncRemotePluginsCatalog(done) }
+        ).show()
     }
 
     private fun setupBackNavigation() {
@@ -602,12 +618,17 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        isAppInBackground = false
+        bgHandler.removeCallbacks(bgHeartbeatRunnable)
         startKeepAliveService()
         wakFeatures.onActivityResume()
     }
 
     override fun onStop() {
         super.onStop()
+        isAppInBackground = true
+        bgHandler.removeCallbacks(bgHeartbeatRunnable)
+        bgHandler.postDelayed(bgHeartbeatRunnable, BG_HEARTBEAT_MS)
         wakFeatures.onActivityStop()
     }
 
@@ -620,6 +641,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        isAppInBackground = false
+        bgHandler.removeCallbacks(bgHeartbeatRunnable)
         if (isFinishing) {
             stopService(Intent(this, KeepAliveService::class.java))
         }
@@ -631,25 +654,78 @@ class MainActivity : AppCompatActivity() {
         return (value * resources.displayMetrics.density).toInt()
     }
 
+    private fun fetchRemotePluginEntries(): List<RemotePluginEntry> {
+        val bust = "?t=${System.currentTimeMillis()}"
+        val listText = fetchText(GITHUB_PLUGINS_BASE + "List.json" + bust)
+        val list = JSONArray(listText)
+        val entries = mutableListOf<RemotePluginEntry>()
+        val optionalCatalog = mutableListOf<RemotePlugin>()
+
+        for (i in 0 until list.length()) {
+            val item = list.optJSONObject(i) ?: continue
+            val file = item.optString("file", "").trim()
+            if (file.isEmpty()) continue
+            val name = item.optString("name", file).trim().ifBlank { file }
+            val desc = item.optString("description", "").trim()
+            val enabled = item.optBoolean("enabled", false)
+            val optional = item.optBoolean("optional", false)
+
+            entries.add(RemotePluginEntry(file, name, desc, enabled, optional))
+            if (optional) {
+                optionalCatalog.add(
+                    RemotePlugin(
+                        file = file,
+                        name = name,
+                        description = desc,
+                        defaultEnabled = enabled
+                    )
+                )
+            }
+        }
+
+        scriptStore.saveRemotePluginsCatalog(optionalCatalog)
+        return entries
+    }
+
+    private fun syncRemotePluginsCatalog(onDone: (Boolean) -> Unit) {
+        Thread {
+            val ok = try {
+                fetchRemotePluginEntries()
+                true
+            } catch (e: Exception) {
+                e.printStackTrace()
+                false
+            }
+            runOnUiThread { onDone(ok) }
+        }.start()
+    }
+
     private fun injectGithubPlugins() {
         Thread {
             try {
-                val base = "https://raw.githubusercontent.com/koszTV/WAk/main/plugins/"
+                val entries = fetchRemotePluginEntries()
                 val bust = "?t=${System.currentTimeMillis()}"
 
-                val listText = fetchText(base + "List.json" + bust)
-                val list = JSONArray(listText)
+                for (entry in entries) {
+                    val shouldLoad = if (entry.optional) {
+                        scriptStore.isRemotePluginEnabled(
+                            RemotePlugin(
+                                file = entry.file,
+                                name = entry.name,
+                                description = entry.description,
+                                defaultEnabled = entry.enabled
+                            )
+                        )
+                    } else {
+                        entry.enabled
+                    }
 
-                for (i in 0 until list.length()) {
-                    val item = list.getJSONObject(i)
-                    if (!item.optBoolean("enabled", false)) continue
-                    val file = item.optString("file", "")
-                    if (file.isEmpty()) continue
+                    if (!shouldLoad) continue
 
                     try {
-                        val code = fetchText(base + file + bust)
+                        val code = fetchText(GITHUB_PLUGINS_BASE + entry.file + bust)
                         webView.post {
-                            webView.evaluateJavascript(code, null)
+                            evalSafe(entry.name, code)
                         }
                     } catch (e: Exception) {
                         e.printStackTrace()
@@ -679,6 +755,8 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val WA_URL = "https://web.whatsapp.com"
         private const val NOTIF_CHANNEL_ID = "wak_messages"
+        private const val GITHUB_PLUGINS_BASE = "https://raw.githubusercontent.com/koszTV/WAk/main/plugins/"
+        private const val BG_HEARTBEAT_MS = 45_000L
         private const val DEFAULT_CHROME_MAJOR = 145
 
         private fun buildDesktopUa(major: Int): String =

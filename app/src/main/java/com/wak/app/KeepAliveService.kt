@@ -43,7 +43,7 @@ class KeepAliveService : Service() {
             startForeground(NOTIF_ID, notification)
         }
 
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {

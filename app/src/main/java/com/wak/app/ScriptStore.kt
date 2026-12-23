@@ -13,6 +13,13 @@ data class UserScript(
     val builtIn: Boolean = false
 )
 
+data class RemotePlugin(
+    val file: String,
+    val name: String,
+    val description: String = "",
+    val defaultEnabled: Boolean = false
+)
+
 class ScriptStore(private val context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -149,6 +156,69 @@ class ScriptStore(private val context: Context) {
         return importedCount
     }
 
+    // ==================== OPCJONALNE DODATKI Z GITHUBA ====================
+
+    fun saveRemotePluginsCatalog(plugins: List<RemotePlugin>) {
+        val arr = JSONArray()
+        for (p in plugins) {
+            val obj = JSONObject()
+            obj.put("file", p.file)
+            obj.put("name", p.name)
+            obj.put("description", p.description)
+            obj.put("defaultEnabled", p.defaultEnabled)
+            arr.put(obj)
+        }
+        prefs.edit().putString(KEY_REMOTE_CATALOG, arr.toString()).apply()
+    }
+
+    fun loadRemotePluginsCatalog(): List<RemotePlugin> {
+        val raw = prefs.getString(KEY_REMOTE_CATALOG, null) ?: return emptyList()
+        val result = mutableListOf<RemotePlugin>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val file = obj.optString("file", "").trim()
+                if (file.isEmpty()) continue
+                result.add(
+                    RemotePlugin(
+                        file = file,
+                        name = obj.optString("name", file),
+                        description = obj.optString("description", ""),
+                        defaultEnabled = obj.optBoolean("defaultEnabled", false)
+                    )
+                )
+            }
+        } catch (_: Exception) {
+            return emptyList()
+        }
+        return result
+    }
+
+    fun isRemotePluginEnabled(plugin: RemotePlugin): Boolean {
+        val overrides = loadRemoteOverrides()
+        return if (overrides.has(plugin.file)) {
+            overrides.optBoolean(plugin.file, plugin.defaultEnabled)
+        } else {
+            plugin.defaultEnabled
+        }
+    }
+
+    fun setRemotePluginEnabled(file: String, enabled: Boolean) {
+        val overrides = loadRemoteOverrides()
+        overrides.put(file, enabled)
+        prefs.edit().putString(KEY_REMOTE_PREFS, overrides.toString()).apply()
+    }
+
+    private fun loadRemoteOverrides(): JSONObject {
+        val raw = prefs.getString(KEY_REMOTE_PREFS, null) ?: return JSONObject()
+        return try {
+            JSONObject(raw)
+        } catch (_: Exception) {
+            JSONObject()
+        }
+    }
+
     fun isMobileViewEnabled(): Boolean {
         return prefs.getBoolean(KEY_MOBILE_VIEW, true)
     }
@@ -169,5 +239,7 @@ class ScriptStore(private val context: Context) {
         private const val PREFS_NAME = "wak_scripts_prefs"
         private const val KEY_SCRIPTS = "scripts_json_v1"
         private const val KEY_MOBILE_VIEW = "mobile_view_enabled"
+        private const val KEY_REMOTE_CATALOG = "remote_plugins_catalog_v1"
+        private const val KEY_REMOTE_PREFS = "remote_plugins_prefs_v1"
     }
 }
