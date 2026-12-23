@@ -1,5 +1,6 @@
 (() => {
-  if (window.__wakMsgActionsV17) return;
+  if (window.__wakMsgActionsV18) return;
+  window.__wakMsgActionsV18 = true;
   window.__wakMsgActionsV17 = true;
   window.__wakMsgActionsV16 = true;
   window.__wakMsgActionsV15 = true;
@@ -18,8 +19,8 @@
   window.__wakMsgActionsV2 = true;
   window.__wakMsgActionsV1 = true;
 
-  const STYLE_ID = "wak-msg-actions-v17-style";
-  const SHEET_ID = "wak-msg-sheet";
+  const STYLE_ID = "wak-msg-actions-v18-style";
+  const HOST_ID = "wak-msg-sheet-host";
   const TOAST_ID = "wak-msg-toast";
   const LONG_PRESS_MS = 300;
   const MOVE_CANCEL_PX = 14;
@@ -28,44 +29,25 @@
   const SWIPE_MAX_PX = 64;
   const GHOST_BLOCK_MS = 280;
 
-  const QUICK_EMOJIS = [
-    { emoji: "👍", alts: ["👍", "kciuk w górę", "thumbs up"] },
-    { emoji: "❤️", alts: ["❤️", "❤", "czerwone serce", "red heart", "serce"] },
-    { emoji: "😂", alts: ["😂", "twarz ze łzami radości", "tears of joy"] },
-    { emoji: "😮", alts: ["😮", "twarz z otwartymi ustami", "open mouth"] },
-    { emoji: "😢", alts: ["😢", "płacząca twarz", "crying face"] },
-    { emoji: "🙏", alts: ["🙏", "złożone ręce", "folded hands"] }
+  const QUICK_EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+  const EXTRA_EMOJIS = [
+    "🔥", "💀", "🤣", "😍", "😭", "👏",
+    "💯", "👀", "🤔", "😎", "🥳", "🤯",
+    "🤝", "🫡", "😤", "💩", "🤡", "🗿",
+    "✅", "❌", "👌", "👎", "💔", "🎉"
   ];
 
   const MENU_ITEM_RE = /^(informacje o wiadomości|odpowiedz|odpowiedz prywatnie|kopiuj|zareaguj|przekaż|przypnij|odepnij|zapytaj meta ai|oznacz gwiazdką|usuń gwiazdkę|usuń|edytuj|wybierz|pobierz|zgłoś|zapisz jako naklejkę|message info|reply|reply privately|copy|react|forward|pin|unpin|star|unstar|delete|edit|select|download|report)$/i;
   const MENU_WORDS_RE = /(odpowiedz|kopiuj|przekaż|przypnij|usuń|edytuj|oznacz gwiazdką|reply|copy|forward|delete)/i;
 
-  const V68_EMOJI_ATTRS = [
-    "data-wak-emoji-panel", "data-wak-emoji-wrap", "data-wak-emoji-shell",
-    "data-wak-emoji-stage", "data-wak-emoji-bottombar", "data-wak-emoji-body",
-    "data-wak-emoji-bar", "data-wak-emoji-row", "data-wak-emoji-flex",
-    "data-wak-emoji-gridrow", "data-wak-emoji-widefix", "data-wak-mef-prepin",
-    "data-wak-mef-erow", "data-wak-mef-ewide"
-  ];
-
-  // Oznacza element naszego panelu jako calkowicie odporny na przejecie przez mobile-view-v68.js i media-emoji-fix.js!
-  // data-wak-emoji-closing="1" sprawia, ze isRealEmojiPanel() w v6.8 ZAWSZE zwraca false,
-  // a data-wak-mef-notemoji="1" wylacza reguly ukrywania z v6.8 i media-emoji-fix!
-  function protectFromV68(node) {
-    if (!node || node.nodeType !== 1) return node;
-    node.setAttribute("data-wak-mef-notemoji", "1");
-    node.setAttribute("data-wak-emoji-closing", "1");
-    return node;
-  }
-
-  function el(tag, className, text) {
+  function makeEl(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
     if (text !== undefined) node.textContent = text;
-    return protectFromV68(node);
+    return node;
   }
 
-  function injectStyles() {
+  function injectGlobalStyles() {
     const old = document.getElementById(STYLE_ID);
     if (old) old.remove();
     const style = document.createElement("style");
@@ -91,7 +73,7 @@
         border-radius: 10px !important;
       }
 
-      /* Cichy tryb (wyzsza specyficznosc niz menu-fix.js!) — zero blyskow natywnego menu i paska emotek */
+      /* Cichy tryb na czas automatycznego klikania opcji w tle */
       html.wak-v62.wak-mf-on.wak-ms-stealth [data-wak-mf-card="1"],
       html.wak-v62.wak-mf-on.wak-ms-stealth [data-wak-mf-backdrop="1"],
       html.wak-v62.wak-mf-on.wak-ms-stealth [data-wak-react-bar="1"],
@@ -106,20 +88,22 @@
         animation: none !important;
       }
 
-      /* Gdy nasz panel jest otwarty, NIGDY nie pozwalaj sciskac #main przez mylne wykrycie panelu emotek */
-      html.wak-v62.wak-mef-on.wak-mode-chat.wak-ms-sheet-open .wak-workspace,
-      html.wak-v62.wak-mef-on.wak-mode-chat.wak-ms-sheet-open #main {
-        height: 100% !important;
-        max-height: 100% !important;
-      }
-
-      [data-wak-react-bar="1"] {
-        z-index: 9950 !important;
+      /* Host naszego Shadow DOM — calkowicie niewidoczny dla selektorow innych wtyczek */
+      #${HOST_ID} {
+        position: fixed !important;
+        inset: 0 !important;
+        width: 100vw !important;
+        height: 100dvh !important;
+        z-index: 99990 !important;
+        pointer-events: auto !important;
+        background: transparent !important;
+        display: block !important;
+        opacity: 1 !important;
         visibility: visible !important;
-        pointer-events: auto !important;
-      }
-      [data-wak-react-bar="1"] * {
-        pointer-events: auto !important;
+        transform: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
       }
 
       /* Znaczek swipe do odpowiedzi */
@@ -149,188 +133,6 @@
       #wak-swipe-reply-badge.wak-srb-ready {
         background: #00e676;
         transform: scale(1.12);
-      }
-
-      /* Nasz wlasny, stabilny panel akcji wiadomosci + pasek emotek (twardo zablokowany przed v6.8!) */
-      html.wak-v62 #${SHEET_ID},
-      #${SHEET_ID} {
-        position: fixed !important;
-        inset: 0 !important;
-        left: 0 !important;
-        top: 0 !important;
-        right: 0 !important;
-        bottom: 0 !important;
-        width: 100vw !important;
-        height: 100dvh !important;
-        z-index: 99990 !important;
-        background: rgba(0, 0, 0, 0.56) !important;
-        display: flex !important;
-        flex-direction: column !important;
-        align-items: center !important;
-        justify-content: flex-end !important;
-        padding: 12px 12px 18px 12px !important;
-        box-sizing: border-box !important;
-        font-family: system-ui, -apple-system, sans-serif !important;
-        opacity: 0 !important;
-        visibility: visible !important;
-        pointer-events: auto !important;
-        transition: opacity 0.14s ease !important;
-        -webkit-tap-highlight-color: transparent !important;
-      }
-      html.wak-v62 #${SHEET_ID}.wak-ms-open,
-      #${SHEET_ID}.wak-ms-open {
-        opacity: 1 !important;
-      }
-
-      html.wak-v62 #${SHEET_ID} .wak-ms-wrap,
-      #${SHEET_ID} .wak-ms-wrap {
-        position: relative !important;
-        inset: auto !important;
-        width: 100% !important;
-        max-width: 370px !important;
-        height: auto !important;
-        max-height: none !important;
-        display: flex !important;
-        flex-direction: column !important;
-        gap: 10px !important;
-        opacity: 1 !important;
-        visibility: visible !important;
-        pointer-events: auto !important;
-        transform: translateY(16px) !important;
-        transition: transform 0.16s cubic-bezier(0.2, 0.85, 0.25, 1) !important;
-      }
-      html.wak-v62 #${SHEET_ID}.wak-ms-open .wak-ms-wrap,
-      #${SHEET_ID}.wak-ms-open .wak-ms-wrap {
-        transform: translateY(0) !important;
-      }
-
-      html.wak-v62.wak-mef-on.wak-mode-chat #${SHEET_ID} .wak-ms-reacts,
-      html.wak-v62 #${SHEET_ID} .wak-ms-reacts,
-      #${SHEET_ID} .wak-ms-reacts {
-        position: relative !important;
-        inset: auto !important;
-        left: auto !important;
-        right: auto !important;
-        top: auto !important;
-        bottom: auto !important;
-        width: 100% !important;
-        max-width: 100% !important;
-        height: auto !important;
-        max-height: none !important;
-        display: flex !important;
-        flex-direction: row !important;
-        align-items: center !important;
-        justify-content: space-between !important;
-        background: #233138 !important;
-        border: 1px solid #2f3f48 !important;
-        border-radius: 999px !important;
-        padding: 6px 8px !important;
-        box-sizing: border-box !important;
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55) !important;
-        opacity: 1 !important;
-        visibility: visible !important;
-        pointer-events: auto !important;
-        transform: none !important;
-        z-index: auto !important;
-      }
-
-      html.wak-v62 #${SHEET_ID} .wak-ms-rbtn,
-      #${SHEET_ID} .wak-ms-rbtn {
-        width: 42px !important;
-        height: 42px !important;
-        min-width: 42px !important;
-        max-width: 42px !important;
-        border-radius: 50% !important;
-        border: none !important;
-        background: transparent !important;
-        color: #e9edef !important;
-        font-size: 23px !important;
-        line-height: 1 !important;
-        display: flex !important;
-        align-items: center !important;
-        justify-content: center !important;
-        padding: 0 !important;
-        margin: 0 !important;
-        cursor: pointer !important;
-        flex: 0 0 auto !important;
-        opacity: 1 !important;
-        visibility: visible !important;
-        pointer-events: auto !important;
-        transition: background 0.12s ease, transform 0.1s ease !important;
-      }
-      #${SHEET_ID} .wak-ms-rbtn:active {
-        background: rgba(255, 255, 255, 0.14) !important;
-        transform: scale(1.16) !important;
-      }
-      html.wak-v62 #${SHEET_ID} .wak-ms-rbtn.wak-ms-plus,
-      #${SHEET_ID} .wak-ms-rbtn.wak-ms-plus {
-        background: #2f3f48 !important;
-        font-size: 22px !important;
-        font-weight: 600 !important;
-        width: 36px !important;
-        height: 36px !important;
-        min-width: 36px !important;
-        max-width: 36px !important;
-        color: #d1d7db !important;
-      }
-
-      #${SHEET_ID} .wak-ms-card {
-        background: #1f2c34 !important;
-        border: 1px solid #2f3f48 !important;
-        border-radius: 16px !important;
-        overflow: hidden !important;
-        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6) !important;
-        opacity: 1 !important;
-        visibility: visible !important;
-        pointer-events: auto !important;
-      }
-
-      #${SHEET_ID} .wak-ms-preview {
-        padding: 10px 14px;
-        font-size: 12px;
-        color: #8696a0;
-        background: #182229;
-        border-bottom: 1px solid #2a3942;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-
-      #${SHEET_ID} .wak-ms-grid {
-        display: flex;
-        flex-direction: column;
-      }
-
-      #${SHEET_ID} .wak-ms-btn {
-        width: 100%;
-        display: flex;
-        align-items: center;
-        gap: 13px;
-        padding: 12px 16px;
-        background: transparent;
-        border: none;
-        border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-        color: #e9edef;
-        font-size: 15px;
-        font-weight: 500;
-        text-align: left;
-        cursor: pointer;
-        box-sizing: border-box;
-      }
-      #${SHEET_ID} .wak-ms-btn:last-child {
-        border-bottom: none;
-      }
-      #${SHEET_ID} .wak-ms-btn:active {
-        background: rgba(255, 255, 255, 0.09);
-      }
-      #${SHEET_ID} .wak-ms-btn.danger {
-        color: #f15c6d;
-      }
-      #${SHEET_ID} .wak-ms-ico {
-        width: 22px;
-        text-align: center;
-        font-size: 17px;
-        flex: 0 0 22px;
       }
 
       #${TOAST_ID} {
@@ -364,12 +166,166 @@
     document.head.appendChild(style);
   }
 
+  // Izolowany CSS w zamknietym Shadow DOM — ZADNA inna wtyczka (v6.8, media-emoji-fix, menu-fix) nie ma tu dostepu!
+  const SHADOW_CSS = `
+    :host {
+      all: initial;
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      background: rgba(0, 0, 0, 0.58);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      padding: 12px 12px 18px 12px;
+      font-family: system-ui, -apple-system, Roboto, sans-serif;
+      opacity: 0;
+      transition: opacity 0.14s ease;
+    }
+    .backdrop.open {
+      opacity: 1;
+    }
+    .wrap {
+      width: 100%;
+      max-width: 376px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transform: translateY(16px);
+      transition: transform 0.16s cubic-bezier(0.2, 0.85, 0.25, 1);
+    }
+    .backdrop.open .wrap {
+      transform: translateY(0);
+    }
+    .reacts-box {
+      background: #233138;
+      border: 1px solid #2f3f48;
+      border-radius: 26px;
+      padding: 6px 8px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .reacts-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+    }
+    .extra-grid {
+      display: none;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 4px;
+      padding-top: 6px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .extra-grid.show {
+      display: grid;
+    }
+    .rbtn {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      border: none;
+      background: transparent;
+      color: #e9edef;
+      font-size: 24px;
+      line-height: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      margin: 0 auto;
+      cursor: pointer;
+      transition: background 0.12s ease, transform 0.1s ease;
+    }
+    .rbtn:active {
+      background: rgba(255, 255, 255, 0.16);
+      transform: scale(1.18);
+    }
+    .rbtn.plus {
+      background: #2f3f48;
+      width: 36px;
+      height: 36px;
+      font-size: 21px;
+      font-weight: 600;
+      color: #d1d7db;
+    }
+    .card {
+      background: #1f2c34;
+      border: 1px solid #2f3f48;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);
+    }
+    .preview {
+      padding: 10px 14px;
+      font-size: 12.5px;
+      color: #8696a0;
+      background: #182229;
+      border-bottom: 1px solid #2a3942;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .grid {
+      display: flex;
+      flex-direction: column;
+    }
+    .btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      padding: 12px 16px;
+      background: transparent;
+      border: none;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      color: #e9edef;
+      font-size: 15px;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+    }
+    .btn:last-child {
+      border-bottom: none;
+    }
+    .btn:active {
+      background: rgba(255, 255, 255, 0.1);
+    }
+    .btn.danger {
+      color: #f15c6d;
+    }
+    .ico {
+      width: 22px;
+      text-align: center;
+      font-size: 17px;
+      flex: 0 0 22px;
+    }
+  `;
+
   let toastTimer = 0;
   function showToast(text) {
     let node = document.getElementById(TOAST_ID);
     if (!node) {
-      node = el("div");
+      node = makeEl("div");
       node.id = TOAST_ID;
+      node.setAttribute("data-wak-mef-notemoji", "1");
+      node.setAttribute("data-wak-emoji-closing", "1");
       document.body.appendChild(node);
     }
     node.textContent = text;
@@ -377,14 +333,16 @@
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       node.classList.remove("wak-mt-show");
-    }, 1700);
+    }, 1800);
   }
 
   function getBadge() {
     let b = document.getElementById("wak-swipe-reply-badge");
     if (!b) {
-      b = el("div", "", "↩");
+      b = makeEl("div", "", "↩");
       b.id = "wak-swipe-reply-badge";
+      b.setAttribute("data-wak-mef-notemoji", "1");
+      b.setAttribute("data-wak-emoji-closing", "1");
       document.body.appendChild(b);
     }
     return b;
@@ -392,7 +350,7 @@
 
   // --- STEALTH ---
   let stealthTimer = 0;
-  function beginStealth(maxMs = 1000) {
+  function beginStealth(maxMs = 1300) {
     document.documentElement.classList.add("wak-ms-stealth");
     if (stealthTimer) clearTimeout(stealthTimer);
     stealthTimer = setTimeout(endStealth, maxMs);
@@ -405,71 +363,140 @@
     document.documentElement.classList.remove("wak-ms-stealth");
   }
 
-  // --- WEWNETRZNE API WHATSAPPA (BLYSKAWICZNE REAKCJE BEZ POPUPOW!) ---
-  const waInternal = {
-    searched: false,
+  // --- WEWNETRZNE API WHATSAPPA (REAKCJE, ODPOWIEDZ, GWIAZDKA) ---
+  const waApi = {
     sendReactionFn: null,
     sendReactionSource: "",
-    msgCollection: null
+    msgCollection: null,
+    chatCollection: null,
+    starFn: null,
+    unstarFn: null,
+    starSource: "",
+    replyFn: null,
+    replySource: "",
+    loggedOnce: false
   };
 
+  function safeExport(map, name) {
+    let mod = map[name] && map[name].exports;
+    if (!mod) {
+      try { mod = window.require(name); } catch (_) { mod = null; }
+    }
+    return mod;
+  }
+
   function resolveWaInternalApis() {
-    if (waInternal.sendReactionFn && waInternal.msgCollection) return waInternal;
-    if (typeof window.require !== "function") return waInternal;
+    if (typeof window.require !== "function") return waApi;
 
     let dbg;
     try {
       dbg = window.require("__debug");
     } catch (_) {
-      return waInternal;
+      return waApi;
     }
     const map = dbg && (dbg.modulesMap || dbg.modules);
-    if (!map || typeof map !== "object") return waInternal;
+    if (!map || typeof map !== "object") return waApi;
 
     const names = Object.keys(map);
 
-    if (!waInternal.sendReactionFn) {
-      const reactCandidates = names.filter(n =>
+    // 1. Reakcje (WAWebSendReactionMsgAction.sendReactionToMsg)
+    if (!waApi.sendReactionFn) {
+      const cands = names.filter(n =>
         /sendreaction|reactionmsgaction|reactionaction/i.test(n) &&
         !/view|component|modal|icon|svg|style|css|test|mock|newsletter|channel/i.test(n)
       );
-      for (const name of reactCandidates) {
-        let mod = map[name] && map[name].exports;
-        if (!mod) {
-          try { mod = window.require(name); } catch (_) { mod = null; }
-        }
+      for (const name of cands) {
+        const mod = safeExport(map, name);
         if (!mod || (typeof mod !== "object" && typeof mod !== "function")) continue;
-        const keys = Object.keys(mod);
-        const fnKey = keys.find(k => /^(sendReactionToMsg|sendReactionToParentMsg)$/i.test(k));
+        const fnKey = Object.keys(mod).find(k => /^(sendReactionToMsg|sendReactionToParentMsg)$/i.test(k));
         if (fnKey && typeof mod[fnKey] === "function") {
-          waInternal.sendReactionFn = mod[fnKey].bind(mod);
-          waInternal.sendReactionSource = `${name}.${fnKey}`;
-          console.log("[WAk Msg v17] Podpieto szybkie reakcje:", waInternal.sendReactionSource);
+          waApi.sendReactionFn = mod[fnKey].bind(mod);
+          waApi.sendReactionSource = `${name}.${fnKey}`;
           break;
         }
       }
     }
 
-    if (!waInternal.msgCollection) {
-      const colCandidates = names.filter(n =>
-        /^WAWebMsgCollection$/i.test(n) || /msgcollection/i.test(n)
-      );
-      for (const name of colCandidates) {
-        let mod = map[name] && map[name].exports;
-        if (!mod) {
-          try { mod = window.require(name); } catch (_) { mod = null; }
-        }
+    // 2. MsgCollection
+    if (!waApi.msgCollection) {
+      const cands = names.filter(n => /^WAWebMsgCollection$/i.test(n) || /msgcollection/i.test(n));
+      for (const name of cands) {
+        const mod = safeExport(map, name);
         if (!mod) continue;
         const col = mod.MsgCollection || mod.default || mod;
         if (col && typeof col.get === "function") {
-          waInternal.msgCollection = col;
+          waApi.msgCollection = col;
           break;
         }
       }
     }
 
-    waInternal.searched = true;
-    return waInternal;
+    // 3. ChatCollection
+    if (!waApi.chatCollection) {
+      const cands = names.filter(n => /^WAWebChatCollection$/i.test(n) || /chatcollection/i.test(n));
+      for (const name of cands) {
+        const mod = safeExport(map, name);
+        if (!mod) continue;
+        const col = mod.ChatCollection || mod.default || mod;
+        if (col && (typeof col.getActive === "function" || typeof col.get === "function")) {
+          waApi.chatCollection = col;
+          break;
+        }
+      }
+    }
+
+    // 4. Gwiazdka (Star / Unstar)
+    if (!waApi.starFn) {
+      const cands = names.filter(n =>
+        /starmsg|sendstar|msgstar/i.test(n) &&
+        !/view|component|modal|icon|svg|style|css|test|mock|list|drawer/i.test(n)
+      );
+      for (const name of cands) {
+        const mod = safeExport(map, name);
+        if (!mod || typeof mod !== "object") continue;
+        const keys = Object.keys(mod);
+        const sKey = keys.find(k => /^(sendStarMsgs|starMsgs|starMessages)$/i.test(k));
+        const uKey = keys.find(k => /^(sendUnstarMsgs|unstarMsgs|unstarMessages)$/i.test(k));
+        if (sKey && typeof mod[sKey] === "function") {
+          waApi.starFn = mod[sKey].bind(mod);
+          waApi.unstarFn = uKey && typeof mod[uKey] === "function" ? mod[uKey].bind(mod) : null;
+          waApi.starSource = `${name}.${sKey}`;
+          break;
+        }
+      }
+    }
+
+    // 5. Odpowiedz (Quoted Msg / Reply)
+    if (!waApi.replyFn) {
+      const cands = names.filter(n =>
+        /replymsg|quotedmsgaction|composequoted/i.test(n) &&
+        !/view|component|modal|icon|svg|style|css|test|mock|preview|bubble/i.test(n)
+      );
+      for (const name of cands) {
+        const mod = safeExport(map, name);
+        if (!mod || typeof mod !== "object") continue;
+        const keys = Object.keys(mod);
+        const rKey = keys.find(k => /^(setQuotedMsg|replyToMsg|replyToMessage)$/i.test(k));
+        if (rKey && typeof mod[rKey] === "function") {
+          waApi.replyFn = mod[rKey].bind(mod);
+          waApi.replySource = `${name}.${rKey}`;
+          break;
+        }
+      }
+    }
+
+    if (!waApi.loggedOnce && (waApi.sendReactionFn || waApi.msgCollection)) {
+      waApi.loggedOnce = true;
+      console.log("[WAk Msg v18] API:", {
+        react: waApi.sendReactionSource || "brak",
+        msgCol: !!waApi.msgCollection,
+        chatCol: !!waApi.chatCollection,
+        star: waApi.starSource || "brak",
+        reply: waApi.replySource || "chat.quotedMsg"
+      });
+    }
+
+    return waApi;
   }
 
   function isLikelyMsgModel(obj) {
@@ -489,21 +516,22 @@
 
     resolveWaInternalApis();
 
-    if (dataId && waInternal.msgCollection) {
+    if (dataId && waApi.msgCollection) {
       try {
-        const direct = waInternal.msgCollection.get(dataId);
+        const direct = waApi.msgCollection.get(dataId);
         if (isLikelyMsgModel(direct)) return direct;
       } catch (_) {}
       try {
-        if (typeof waInternal.msgCollection.getModelsArray === "function") {
-          const arr = waInternal.msgCollection.getModelsArray();
+        if (typeof waApi.msgCollection.getModelsArray === "function") {
+          const arr = waApi.msgCollection.getModelsArray();
           const hit = arr.find(m => m && m.id && (m.id._serialized === dataId || String(m.id) === dataId));
           if (isLikelyMsgModel(hit)) return hit;
         }
       } catch (_) {}
     }
 
-    const targets = [msgEl, idHolder, getBubbleElement(msgEl)].filter(Boolean);
+    // Zapasowo: spacer po React Fiber (w gore i lekko w dol)
+    const targets = [idHolder, msgEl, getBubbleElement(msgEl)].filter(Boolean);
     for (const node of targets) {
       let fKey;
       try {
@@ -513,7 +541,7 @@
       }
       if (!fKey) continue;
       let fiber = node[fKey];
-      for (let depth = 0; depth < 24 && fiber; depth++, fiber = fiber.return) {
+      for (let depth = 0; depth < 28 && fiber; depth++, fiber = fiber.return) {
         const props = fiber.memoizedProps;
         if (!props || typeof props !== "object") continue;
         for (const key of ["msg", "message", "data", "item", "model"]) {
@@ -526,32 +554,143 @@
     return null;
   }
 
+  function getChatForMsg(msgModel) {
+    if (!msgModel) return null;
+    if (msgModel.chat) return msgModel.chat;
+    if (typeof msgModel.getChat === "function") {
+      try {
+        const c = msgModel.getChat();
+        if (c) return c;
+      } catch (_) {}
+    }
+    if (waApi.chatCollection) {
+      try {
+        if (msgModel.id && msgModel.id.remote && typeof waApi.chatCollection.get === "function") {
+          const c = waApi.chatCollection.get(msgModel.id.remote);
+          if (c) return c;
+        }
+        if (typeof waApi.chatCollection.getActive === "function") {
+          return waApi.chatCollection.getActive();
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
   async function trySendReactionInternal(msgEl, emoji) {
     resolveWaInternalApis();
-    if (!waInternal.sendReactionFn) {
-      console.log("[WAk Msg v17] Brak sendReactionFn -> fallback DOM");
+    if (!waApi.sendReactionFn) {
+      console.log("[WAk Msg v18] Reakcja: brak sendReactionFn");
       return false;
     }
 
     const msgModel = getMsgModelFromDom(msgEl);
     if (!msgModel) {
-      console.log("[WAk Msg v17] Brak msgModel -> fallback DOM");
+      console.log("[WAk Msg v18] Reakcja: brak msgModel dla elementu");
       return false;
     }
 
     try {
-      await waInternal.sendReactionFn(msgModel, emoji);
-      console.log("[WAk Msg v17] Reakcja OK (internal):", emoji);
+      await waApi.sendReactionFn(msgModel, emoji);
+      console.log("[WAk Msg v18] Reakcja OK:", emoji);
       return true;
     } catch (err1) {
       try {
-        await waInternal.sendReactionFn(emoji, msgModel);
-        console.log("[WAk Msg v17] Reakcja OK (internal alt):", emoji);
+        await waApi.sendReactionFn(emoji, msgModel);
+        console.log("[WAk Msg v18] Reakcja OK (alt):", emoji);
         return true;
       } catch (err2) {
-        console.warn("[WAk Msg v17] Internal reaction err -> fallback DOM:", err1);
+        console.warn("[WAk Msg v18] Reakcja API blad:", err1);
         return false;
       }
+    }
+  }
+
+  function hasFooterReplyBanner() {
+    const footer = document.querySelector("#main footer");
+    if (!footer) return false;
+    const closeBtn = footer.querySelector(
+      '[aria-label*="Anuluj" i], [aria-label*="Zamknij" i], [aria-label*="Close" i], [aria-label*="Cancel" i], [data-icon="x"], [data-icon="ic-close"]'
+    );
+    if (closeBtn) {
+      const r = closeBtn.getBoundingClientRect();
+      if (r.width > 8 && r.height > 8) return true;
+    }
+    return footer.getBoundingClientRect().height > 92;
+  }
+
+  function focusComposeInput() {
+    const input = document.querySelector('#main footer div[contenteditable="true"], #main footer [role="textbox"]');
+    if (input && document.activeElement !== input) {
+      setTimeout(() => {
+        if (document.activeElement !== input) {
+          try { input.focus(); } catch (_) {}
+        }
+      }, 65);
+    }
+  }
+
+  function tryReplyInternal(msgEl, onResult) {
+    resolveWaInternalApis();
+    const msgModel = getMsgModelFromDom(msgEl);
+    const chat = getChatForMsg(msgModel);
+    if (!msgModel || !chat) {
+      onResult(false);
+      return;
+    }
+
+    let attempted = false;
+    try {
+      if (waApi.replyFn) {
+        waApi.replyFn(chat, msgModel);
+        attempted = true;
+      } else if ("quotedMsg" in chat || "__x_quotedMsg" in chat) {
+        if (typeof chat.set === "function") {
+          chat.set({ quotedMsg: msgModel, quotedMsgAdminGroupJid: null });
+        } else {
+          chat.quotedMsg = msgModel;
+        }
+        attempted = true;
+      }
+    } catch (err) {
+      console.warn("[WAk Msg v18] Reply API blad:", err);
+      attempted = false;
+    }
+
+    if (!attempted) {
+      onResult(false);
+      return;
+    }
+
+    setTimeout(() => {
+      if (hasFooterReplyBanner() || chat.quotedMsg === msgModel) {
+        console.log("[WAk Msg v18] Odpowiedz OK (internal)");
+        focusComposeInput();
+        onResult(true);
+      } else {
+        onResult(false);
+      }
+    }, 85);
+  }
+
+  async function tryStarInternal(msgEl) {
+    resolveWaInternalApis();
+    const msgModel = getMsgModelFromDom(msgEl);
+    const chat = getChatForMsg(msgModel);
+    if (!msgModel || !chat || !waApi.starFn) return false;
+
+    const isStarred = !!msgModel.star;
+    const fn = isStarred ? waApi.unstarFn : waApi.starFn;
+    if (!fn) return false;
+
+    try {
+      await fn(chat, [msgModel]);
+      showToast(isStarred ? "Usunięto gwiazdkę" : "Oznaczono gwiazdką ⭐");
+      console.log("[WAk Msg v18] Gwiazdka OK (internal):", !isStarred);
+      return true;
+    } catch (err) {
+      console.warn("[WAk Msg v18] Gwiazdka API blad:", err);
+      return false;
     }
   }
 
@@ -615,7 +754,7 @@
     for (const item of nodes) {
       if (
         item.closest(
-          `#${SHEET_ID}, #pane-side, #side, #main header, #main footer, .message-in, .message-out, #wak-con-panel`
+          `#${HOST_ID}, #pane-side, #side, #main header, #main footer, .message-in, .message-out, #wak-con-panel`
         )
       ) {
         continue;
@@ -643,7 +782,7 @@
     if (!container || !container.isConnected) return false;
     if (
       container.closest(
-        `#${SHEET_ID}, #side, #pane-side, #main header, #main footer, [data-wak-emoji-panel="1"], [data-wak-mf-card="1"], #wak-con-panel, .copyable-text`
+        `#${HOST_ID}, #side, #pane-side, #main header, #main footer, [data-wak-emoji-panel="1"], [data-wak-mf-card="1"], #wak-con-panel, .copyable-text`
       )
     ) {
       return false;
@@ -689,34 +828,6 @@
         return node;
       }
     }
-
-    const seeds = document.querySelectorAll(
-      'img[alt="👍"], img[alt="❤️"], img[alt="❤"], img[alt="😂"], ' +
-      'span.emojik, span[data-emoji], ' +
-      'button[aria-label*="👍"], [role="button"][aria-label*="👍"]'
-    );
-    const checked = new Set();
-    for (const seed of seeds) {
-      if (
-        seed.closest(
-          `#${SHEET_ID}, #side, #pane-side, #main header, #main footer, .copyable-text, [data-pre-plain-text], [data-wak-emoji-panel="1"], [data-wak-mf-card="1"], #wak-con-panel`
-        )
-      ) {
-        continue;
-      }
-      let cur = seed.parentElement;
-      for (let i = 0; i < 6 && cur && cur !== document.body && cur.id !== "app"; i++, cur = cur.parentElement) {
-        if (checked.has(cur)) continue;
-        checked.add(cur);
-        if (cur.id === "main" || cur.id === "side" || cur.classList.contains("wak-workspace")) break;
-        if (isHorizontalReactionTray(cur)) {
-          cur.setAttribute("data-wak-react-bar", "1");
-          cur.setAttribute("data-wak-mef-notemoji", "1");
-          return cur;
-        }
-      }
-    }
-
     return null;
   }
 
@@ -725,7 +836,7 @@
     if (!target.closest("#main")) return null;
     if (
       target.closest(
-        `#${SHEET_ID}, footer, header, [data-wak-mf-card="1"], [data-wak-react-bar="1"], [role="menu"], [role="menuitem"], [role="dialog"], [role="listbox"], [data-animate-dropdown-item="true"]`
+        `#${HOST_ID}, footer, header, [data-wak-mf-card="1"], [data-wak-react-bar="1"], [role="menu"], [role="menuitem"], [role="dialog"], [role="listbox"], [data-animate-dropdown-item="true"]`
       )
     ) {
       return null;
@@ -922,8 +1033,8 @@
       if (origTarget && origTarget !== msgEl && origTarget !== bubble && msgEl.contains(origTarget)) {
         dispatchHoverOn(origTarget);
       }
-      setTimeout(cb, 45);
-    }, 25);
+      setTimeout(cb, 75);
+    }, 35);
   }
 
   function getMetaText(node) {
@@ -1011,16 +1122,6 @@
     return freshTopRight[0] || null;
   }
 
-  function findReactionTriggerOnMessage(msgEl) {
-    const scope = getSingleMessageScope(msgEl);
-    if (!scope) return null;
-    const bubble = getBubbleElement(msgEl) || msgEl;
-    const bubbleRect = bubble.getBoundingClientRect();
-    const isOut = isOutgoingMessage(msgEl);
-    const btns = getRealButtonsInScope(scope);
-    return btns.find(b => isReactionButton(b, bubbleRect, isOut)) || null;
-  }
-
   function fireClickOnly(node) {
     if (!node) return false;
     try {
@@ -1031,30 +1132,28 @@
     }
   }
 
-  function dispatchSyntheticContextMenu(msgEl, origTarget) {
-    const target =
-      (origTarget && msgEl.contains(origTarget) ? origTarget : null) ||
-      msgEl.querySelector("[data-pre-plain-text]") ||
-      getBubbleElement(msgEl) ||
-      msgEl;
-    if (!target) return false;
+  function fireReactClick(node) {
+    if (!node) return false;
     try {
-      const r = target.getBoundingClientRect();
-      target.dispatchEvent(
-        new MouseEvent("contextmenu", {
-          bubbles: true,
-          cancelable: true,
-          button: 2,
-          buttons: 2,
+      const key = Object.keys(node).find(k => k.startsWith("__reactProps$"));
+      const props = key ? node[key] : null;
+      if (props && typeof props.onClick === "function") {
+        const r = node.getBoundingClientRect();
+        props.onClick({
+          type: "click",
+          target: node,
+          currentTarget: node,
           clientX: Math.round(r.left + r.width / 2),
           clientY: Math.round(r.top + r.height / 2),
-          view: window
-        })
-      );
-      return true;
-    } catch (_) {
-      return false;
-    }
+          bubbles: true,
+          preventDefault() {},
+          stopPropagation() {},
+          nativeEvent: new MouseEvent("click", { bubbles: true, cancelable: true })
+        });
+        return true;
+      }
+    } catch (_) {}
+    return false;
   }
 
   function fireEscape() {
@@ -1082,7 +1181,7 @@
     setTimeout(tick, 20);
   }
 
-  // --- WYKONYWANIE PRAWDZIWYCH AKCJI WHATSAPPA W CICHYM TRYBIE ---
+  // --- WYKONYWANIE AKCJI MENU WHATSAPPA W CICHYM TRYBIE (ZERO WYCIEKU PASKA EMOTEK!) ---
   let waOpInFlight = false;
   let waOpSafetyTimer = 0;
 
@@ -1104,13 +1203,13 @@
     endStealth();
   }
 
-  function openWaMenuStealth(msgEl, origTarget, stealth, onOpened) {
+  function openWaMenuStealth(msgEl, origTarget, onOpened) {
     if (!msgEl || !msgEl.isConnected) {
       onOpened([]);
       return;
     }
 
-    if (stealth) beginStealth(1400);
+    beginStealth(1600);
 
     const runAttempt = attemptNum => {
       const already = findVisibleMenuItems();
@@ -1134,35 +1233,43 @@
 
           const btn = findContextMenuButton(msgEl, preHoverSet, tries >= 3);
           if (btn) {
+            const meta = getMetaText(btn);
             fireClickOnly(btn);
             waitForCondition(
               () => {
                 const it = findVisibleMenuItems();
                 return it.length >= 2 ? it : null;
               },
-              360,
+              340,
               items => {
                 if (items && items.length >= 2) {
                   onOpened(items);
-                } else if (attemptNum === 1) {
-                  dispatchSyntheticContextMenu(msgEl, origTarget);
-                  waitForCondition(
-                    () => {
-                      const it = findVisibleMenuItems();
-                      return it.length >= 2 ? it : null;
-                    },
-                    280,
-                    itemsCtx => {
-                      if (itemsCtx && itemsCtx.length >= 2) {
-                        onOpened(itemsCtx);
-                      } else {
-                        runAttempt(2);
-                      }
-                    }
-                  );
-                } else {
-                  onOpened([]);
+                  return;
                 }
+                // Zapasowo: bezposredni React onClick (BEZ contextmenu, ktory wyrzucal pasek reakcji u gory!)
+                fireReactClick(btn);
+                waitForCondition(
+                  () => {
+                    const it = findVisibleMenuItems();
+                    return it.length >= 2 ? it : null;
+                  },
+                  280,
+                  items2 => {
+                    if (items2 && items2.length >= 2) {
+                      onOpened(items2);
+                    } else if (attemptNum === 1) {
+                      fireEscape();
+                      setTimeout(() => runAttempt(2), 90);
+                    } else {
+                      console.log("[WAk Msg v18] Menu fail po kliku:", {
+                        btn: meta,
+                        mfCard: !!document.querySelector('[data-wak-mf-card="1"]'),
+                        reactBar: !!findReactionBarElement()
+                      });
+                      onOpened([]);
+                    }
+                  }
+                );
               }
             );
             return;
@@ -1172,24 +1279,13 @@
             const b = getBubbleElement(msgEl) || msgEl;
             dispatchHoverOn(msgEl);
             if (b !== msgEl) dispatchHoverOn(b);
-            setTimeout(pollBtn, 45);
+            setTimeout(pollBtn, 50);
           } else if (attemptNum === 1) {
-            dispatchSyntheticContextMenu(msgEl, origTarget);
-            waitForCondition(
-              () => {
-                const it = findVisibleMenuItems();
-                return it.length >= 2 ? it : null;
-              },
-              280,
-              itemsCtx => {
-                if (itemsCtx && itemsCtx.length >= 2) {
-                  onOpened(itemsCtx);
-                } else {
-                  runAttempt(2);
-                }
-              }
-            );
+            fireEscape();
+            setTimeout(() => runAttempt(2), 90);
           } else {
+            const foundBtns = getRealButtonsInScope(scope).map(b => getMetaText(b));
+            console.log("[WAk Msg v18] Nie znaleziono v:", { btns: foundBtns });
             onOpened([]);
           }
         };
@@ -1211,11 +1307,15 @@
 
     const { focusCompose = false, notFoundToast = "Niedostępne dla tej wiadomości" } = opts;
 
-    openWaMenuStealth(msgEl, origTarget, true, items => {
+    openWaMenuStealth(msgEl, origTarget, items => {
       if (!items || items.length < 2) {
+        // Zawsze sprzataj ewentualne otwarte popupy PRZED zdjeciem stealth!
+        fireEscape();
         clearHoverOnMessage(msgEl);
-        unlockWaOp();
-        showToast("Nie udało się otworzyć opcji — spróbuj ponownie");
+        setTimeout(() => {
+          unlockWaOp();
+          showToast("Nie udało się otworzyć opcji — spróbuj ponownie");
+        }, 70);
         return;
       }
 
@@ -1230,7 +1330,7 @@
           unlockWaOp();
         }, 70);
         if (notFoundToast) showToast(notFoundToast);
-        console.log("[WAk Msg v17] Brak akcji w menu:", matchList, "dostepne:", items.map(i => i.txt));
+        console.log("[WAk Msg v18] Brak akcji w menu:", matchList, "dostepne:", items.map(i => i.txt));
         return;
       }
 
@@ -1242,182 +1342,66 @@
         setTimeout(() => {
           clearHoverOnMessage(msgEl);
           unlockWaOp();
-          if (focusCompose) {
-            const input = document.querySelector('#main footer div[contenteditable="true"]');
-            if (input && document.activeElement !== input) {
-              setTimeout(() => {
-                if (document.activeElement !== input) input.focus();
-              }, 60);
-            }
-          }
+          if (focusCompose) focusComposeInput();
         }, 80);
       }, 75);
     });
   }
 
-  // --- REAKCJE: WARSTWA 1 (WEWNETRZNE API 0ms) + WARSTWA 2 (PEWNY DOM FALLBACK) ---
-  function findEmojiButtonInBar(bar, emojiSpec, emojiIndex, isPlus) {
-    if (!bar) return null;
-    const btns = Array.from(bar.querySelectorAll('button, [role="button"], [role="menuitem"]')).filter(b => {
-      const r = b.getBoundingClientRect();
-      return r.width >= 18 && r.height >= 18;
+  function runReplyAction(msgEl, origTarget) {
+    if (!msgEl || !msgEl.isConnected || waOpInFlight) return;
+    tryReplyInternal(msgEl, ok => {
+      if (!ok) {
+        executeWaMenuAction(msgEl, origTarget, ["odpowiedz", "reply"], {
+          focusCompose: true,
+          notFoundToast: "Nie można odpowiedzieć na tę wiadomość"
+        });
+      }
     });
-    if (btns.length === 0) return null;
-
-    if (isPlus) {
-      const byMeta = btns.find(b => {
-        const m = getMetaText(b);
-        return /więcej|more|inne|other|dodaj|add|plus/.test(m);
-      });
-      return byMeta || btns[btns.length - 1];
-    }
-
-    if (emojiSpec && emojiSpec.alts) {
-      const byExact = btns.find(b => {
-        const imgs = Array.from(b.querySelectorAll("img[alt]")).map(im => im.getAttribute("alt") || "");
-        const txt = (b.textContent || "") + " " + (b.getAttribute("aria-label") || "") + " " + imgs.join(" ");
-        const low = txt.toLowerCase();
-        return emojiSpec.alts.some(a => low.includes(a.toLowerCase()));
-      });
-      if (byExact) return byExact;
-    }
-
-    if (typeof emojiIndex === "number" && emojiIndex >= 0 && emojiIndex < btns.length) {
-      return btns[emojiIndex];
-    }
-    return null;
   }
 
-  async function executeWaReaction(msgEl, origTarget, emojiSpec, emojiIndex, isPlus) {
+  async function runStarAction(msgEl, origTarget) {
+    if (!msgEl || !msgEl.isConnected || waOpInFlight) return;
+    const ok = await tryStarInternal(msgEl);
+    if (!ok) {
+      executeWaMenuAction(msgEl, origTarget, ["oznacz gwiazdką", "usuń gwiazdkę", "star", "unstar"]);
+    }
+  }
+
+  async function runReactionAction(msgEl, emoji) {
     if (!msgEl || !msgEl.isConnected || waOpInFlight) return;
     lockWaOp();
-
-    if (!isPlus && emojiSpec && emojiSpec.emoji) {
-      const sentDirect = await trySendReactionInternal(msgEl, emojiSpec.emoji);
-      if (sentDirect) {
-        clearHoverOnMessage(msgEl);
-        unlockWaOp();
-        return;
-      }
+    const ok = await trySendReactionInternal(msgEl, emoji);
+    clearHoverOnMessage(msgEl);
+    unlockWaOp();
+    if (!ok) {
+      showToast("Nie udało się wysłać reakcji");
     }
-
-    beginStealth(1500);
-
-    const clickTargetInBar = bar => {
-      const targetBtn = findEmojiButtonInBar(bar, emojiSpec, emojiIndex, isPlus);
-      if (!targetBtn) {
-        fireEscape();
-        clearHoverOnMessage(msgEl);
-        setTimeout(unlockWaOp, 70);
-        showToast("Nie udało się dodać reakcji");
-        return;
-      }
-
-      if (isPlus) {
-        endStealth();
-        fireClickOnly(targetBtn);
-        unlockWaOp();
-        return;
-      }
-
-      fireClickOnly(targetBtn);
-      console.log("[WAk Msg v17] Reakcja OK (DOM):", emojiSpec ? emojiSpec.emoji : emojiIndex);
-      setTimeout(() => {
-        if (findReactionBarElement()) {
-          fireEscape();
-        }
-        clearHoverOnMessage(msgEl);
-        unlockWaOp();
-      }, 110);
-    };
-
-    const viaMenuFallback = () => {
-      openWaMenuStealth(msgEl, origTarget, true, items => {
-        const reactItem = items.find(i => i.txt === "zareaguj" || i.txt === "react");
-        if (!reactItem) {
-          fireEscape();
-          clearHoverOnMessage(msgEl);
-          setTimeout(unlockWaOp, 70);
-          showToast("Nie można zareagować na tę wiadomość");
-          return;
-        }
-        fireClickOnly(reactItem.el);
-        waitForCondition(findReactionBarElement, 450, bar => {
-          if (bar) {
-            clickTargetInBar(bar);
-          } else {
-            clearHoverOnMessage(msgEl);
-            unlockWaOp();
-            showToast("Nie udało się otworzyć reakcji");
-          }
-        });
-      });
-    };
-
-    hoverMessageAsync(msgEl, origTarget, () => {
-      const reactTrigger = findReactionTriggerOnMessage(msgEl);
-      if (reactTrigger) {
-        fireClickOnly(reactTrigger);
-        waitForCondition(findReactionBarElement, 380, bar => {
-          if (bar) {
-            clickTargetInBar(bar);
-          } else {
-            viaMenuFallback();
-          }
-        });
-      } else {
-        viaMenuFallback();
-      }
-    });
   }
 
-  // --- NASZ WLASNY, STABILNY PANEL AKCJI (BOTTOM SHEET + REAKCJE) ---
+  // --- PANEL AKCJI W ZAMKNIETYM SHADOW DOM (ZERO KONFLIKTOW Z v6.8 / MEF / MENU-FIX!) ---
   let sheetOpen = false;
   let sheetOpenedAt = 0;
   let sheetAllowBackdropClose = false;
+  let sheetHost = null;
   let sheetMsg = null;
   let sheetOrigTarget = null;
   let sheetBubble = null;
   let sheetGuardTimer = 0;
-  let sheetDomGuard = null;
-
-  function sanitizeSheetFromV68(sheetRoot) {
-    if (!sheetRoot || !sheetRoot.isConnected) return;
-    const all = [sheetRoot, ...Array.from(sheetRoot.querySelectorAll("*"))];
-    for (const node of all) {
-      if (node.getAttribute("data-wak-mef-notemoji") !== "1") {
-        node.setAttribute("data-wak-mef-notemoji", "1");
-      }
-      if (node.getAttribute("data-wak-emoji-closing") !== "1") {
-        node.setAttribute("data-wak-emoji-closing", "1");
-      }
-      if (node.classList.contains("wak-emoji-panel")) {
-        node.classList.remove("wak-emoji-panel");
-      }
-      for (const attr of V68_EMOJI_ATTRS) {
-        if (node.hasAttribute(attr)) {
-          node.removeAttribute(attr);
-          node.removeAttribute("style");
-        }
-      }
-    }
-    if (document.documentElement.classList.contains("wak-emoji-open")) {
-      document.documentElement.classList.remove("wak-emoji-open", "wak-emoji-inside");
-    }
-  }
 
   function closeSheet() {
     if (sheetGuardTimer) {
       clearInterval(sheetGuardTimer);
       sheetGuardTimer = 0;
     }
-    if (sheetDomGuard) {
-      sheetDomGuard.disconnect();
-      sheetDomGuard = null;
-    }
     document.documentElement.classList.remove("wak-ms-sheet-open");
-    const existing = document.getElementById(SHEET_ID);
-    if (existing) existing.remove();
+    if (sheetHost && sheetHost.isConnected) {
+      sheetHost.remove();
+    }
+    const stray = document.getElementById(HOST_ID);
+    if (stray) stray.remove();
+    sheetHost = null;
+
     if (sheetBubble) {
       sheetBubble.classList.remove("wak-lp-armed-bubble");
       sheetBubble = null;
@@ -1432,6 +1416,12 @@
     if (!msgEl || !msgEl.isConnected) return;
     closeSheet();
 
+    // Schowaj klawiature, jesli byla otwarta, i ubij natywny hold WhatsAppa
+    try {
+      if (document.activeElement && document.activeElement !== document.body) {
+        document.activeElement.blur();
+      }
+    } catch (_) {}
     cancelNativeTouchHold(origTarget);
     if (isContextMenuOpen() || findReactionBarElement()) {
       fireEscape();
@@ -1449,66 +1439,91 @@
     let guardTicks = 0;
     sheetGuardTimer = setInterval(() => {
       guardTicks++;
-      if (!sheetOpen) {
+      if (!sheetOpen || guardTicks > 10) {
         clearInterval(sheetGuardTimer);
         sheetGuardTimer = 0;
         return;
       }
-      const s = document.getElementById(SHEET_ID);
-      if (s) sanitizeSheetFromV68(s);
-      if (guardTicks <= 10 && (isContextMenuOpen() || findReactionBarElement())) {
+      if (isContextMenuOpen() || findReactionBarElement()) {
         fireEscape();
       }
-    }, 80);
+    }, 65);
 
     const outgoing = isOutgoingMessage(msgEl);
     const msgText = extractMessageText(msgEl);
     const hasMedia = !!msgEl.querySelector('img:not(.emoji), video, audio');
 
-    const backdrop = el("div");
-    backdrop.id = SHEET_ID;
+    const host = makeEl("div");
+    host.id = HOST_ID;
+    host.setAttribute("data-wak-mef-notemoji", "1");
+    host.setAttribute("data-wak-emoji-closing", "1");
+    sheetHost = host;
 
-    const wrap = el("div", "wak-ms-wrap");
+    const shadow = host.attachShadow({ mode: "closed" });
 
-    // 1. Pasek szybkich reakcji (👍 ❤️ 😂 😮 😢 🙏 +)
-    const reactRow = el("div", "wak-ms-reacts");
-    QUICK_EMOJIS.forEach((spec, idx) => {
-      const rBtn = el("button", "wak-ms-rbtn", spec.emoji);
+    const styleEl = makeEl("style");
+    styleEl.textContent = SHADOW_CSS;
+    shadow.appendChild(styleEl);
+
+    const backdrop = makeEl("div", "backdrop");
+    const wrap = makeEl("div", "wrap");
+
+    // Zatrzymaj propagacje zdarzen dotyku z panelu do WhatsApp Web
+    ["touchstart", "touchend", "pointerdown", "pointerup", "mousedown", "mouseup", "click"].forEach(evName => {
+      backdrop.addEventListener(evName, ev => ev.stopPropagation());
+    });
+
+    // 1. Pasek szybkich reakcji (👍 ❤️ 😂 😮 😢 🙏 + rozwijane 24 dodatkowe emotki)
+    const reactsBox = makeEl("div", "reacts-box");
+    const reactsRow = makeEl("div", "reacts-row");
+    const extraGrid = makeEl("div", "extra-grid");
+
+    const addEmojiButton = (parent, emoji) => {
+      const rBtn = makeEl("button", "rbtn", emoji);
       rBtn.type = "button";
       rBtn.addEventListener("click", ev => {
         ev.stopPropagation();
         const m = sheetMsg;
-        const ot = sheetOrigTarget;
         closeSheet();
-        executeWaReaction(m, ot, spec, idx, false);
+        runReactionAction(m, emoji);
       });
-      reactRow.appendChild(rBtn);
-    });
+      parent.appendChild(rBtn);
+    };
 
-    const plusBtn = el("button", "wak-ms-rbtn wak-ms-plus", "+");
+    QUICK_EMOJIS.forEach(emoji => addEmojiButton(reactsRow, emoji));
+
+    const plusBtn = makeEl("button", "rbtn plus", "+");
     plusBtn.type = "button";
     plusBtn.setAttribute("aria-label", "Więcej reakcji");
     plusBtn.addEventListener("click", ev => {
       ev.stopPropagation();
-      const m = sheetMsg;
-      const ot = sheetOrigTarget;
-      closeSheet();
-      executeWaReaction(m, ot, null, -1, true);
+      const showing = extraGrid.classList.toggle("show");
+      plusBtn.textContent = showing ? "−" : "+";
     });
-    reactRow.appendChild(plusBtn);
-    wrap.appendChild(reactRow);
+    reactsRow.appendChild(plusBtn);
 
-    // 2. Karta z akcjami
-    const card = el("div", "wak-ms-card");
-    card.appendChild(el("div", "wak-ms-preview", getMessagePreviewLabel(msgEl)));
+    EXTRA_EMOJIS.forEach(emoji => addEmojiButton(extraGrid, emoji));
 
-    const grid = el("div", "wak-ms-grid");
+    reactsBox.appendChild(reactsRow);
+    reactsBox.appendChild(extraGrid);
+    wrap.appendChild(reactsBox);
+
+    // 2. Karta akcji
+    const card = makeEl("div", "card");
+    card.appendChild(makeEl("div", "preview", getMessagePreviewLabel(msgEl)));
+
+    const grid = makeEl("div", "grid");
+
+    const scheduleDomAction = (m, ot, fn) => {
+      // 140ms oddechu po zamknieciu panelu, zeby WebView zakonczyl gest dotyku
+      setTimeout(() => fn(m, ot), 140);
+    };
 
     const actions = [
       {
         ico: "↩",
         label: "Odpowiedz",
-        run: (m, ot) => executeWaMenuAction(m, ot, ["odpowiedz", "reply"], { focusCompose: true })
+        run: (m, ot) => scheduleDomAction(m, ot, runReplyAction)
       }
     ];
 
@@ -1527,7 +1542,10 @@
       actions.push({
         ico: "⬇",
         label: "Pobierz",
-        run: (m, ot) => executeWaMenuAction(m, ot, ["pobierz", "download"], { notFoundToast: "Brak opcji pobierania" })
+        run: (m, ot) =>
+          scheduleDomAction(m, ot, (msg, target) =>
+            executeWaMenuAction(msg, target, ["pobierz", "download"], { notFoundToast: "Brak opcji pobierania" })
+          )
       });
     }
 
@@ -1535,17 +1553,21 @@
       {
         ico: "↪",
         label: "Przekaż",
-        run: (m, ot) => executeWaMenuAction(m, ot, ["przekaż", "forward"])
+        run: (m, ot) =>
+          scheduleDomAction(m, ot, (msg, target) => executeWaMenuAction(msg, target, ["przekaż", "forward"]))
       },
       {
         ico: "⭐",
         label: "Oznacz gwiazdką",
-        run: (m, ot) => executeWaMenuAction(m, ot, ["oznacz gwiazdką", "usuń gwiazdkę", "star", "unstar"])
+        run: (m, ot) => scheduleDomAction(m, ot, runStarAction)
       },
       {
         ico: "📌",
         label: "Przypnij / Odepnij",
-        run: (m, ot) => executeWaMenuAction(m, ot, ["przypnij", "odepnij", "pin", "unpin"])
+        run: (m, ot) =>
+          scheduleDomAction(m, ot, (msg, target) =>
+            executeWaMenuAction(msg, target, ["przypnij", "odepnij", "pin", "unpin"])
+          )
       }
     );
 
@@ -1553,7 +1575,12 @@
       actions.push({
         ico: "✏️",
         label: "Edytuj",
-        run: (m, ot) => executeWaMenuAction(m, ot, ["edytuj", "edit"], { notFoundToast: "Nie można już edytować tej wiadomości" })
+        run: (m, ot) =>
+          scheduleDomAction(m, ot, (msg, target) =>
+            executeWaMenuAction(msg, target, ["edytuj", "edit"], {
+              notFoundToast: "Nie można już edytować tej wiadomości"
+            })
+          )
       });
     }
 
@@ -1561,7 +1588,10 @@
       actions.push({
         ico: "ℹ️",
         label: "Informacje o wiadomości",
-        run: (m, ot) => executeWaMenuAction(m, ot, ["informacje o wiadomości", "message info"])
+        run: (m, ot) =>
+          scheduleDomAction(m, ot, (msg, target) =>
+            executeWaMenuAction(msg, target, ["informacje o wiadomości", "message info"])
+          )
       });
     }
 
@@ -1569,14 +1599,15 @@
       ico: "🗑",
       label: "Usuń",
       danger: true,
-      run: (m, ot) => executeWaMenuAction(m, ot, ["usuń", "delete"])
+      run: (m, ot) =>
+        scheduleDomAction(m, ot, (msg, target) => executeWaMenuAction(msg, target, ["usuń", "delete"]))
     });
 
     for (const act of actions) {
-      const btn = el("button", act.danger ? "wak-ms-btn danger" : "wak-ms-btn");
+      const btn = makeEl("button", act.danger ? "btn danger" : "btn");
       btn.type = "button";
-      btn.appendChild(el("span", "wak-ms-ico", act.ico));
-      btn.appendChild(el("span", "", act.label));
+      btn.appendChild(makeEl("span", "ico", act.ico));
+      btn.appendChild(makeEl("span", "", act.label));
       btn.addEventListener("click", ev => {
         ev.stopPropagation();
         const m = sheetMsg;
@@ -1602,34 +1633,17 @@
       }
     });
 
-    document.body.appendChild(backdrop);
-
-    // Natychmiastowa straz na panelu: gdyby v6.8 sprobowal dotknac .wak-ms-reacts, cofamy w 0ms!
-    let guardBusy = false;
-    sheetDomGuard = new MutationObserver(() => {
-      if (guardBusy || !sheetOpen) return;
-      guardBusy = true;
-      try {
-        sanitizeSheetFromV68(backdrop);
-      } finally {
-        guardBusy = false;
-      }
-    });
-    sheetDomGuard.observe(backdrop, {
-      attributes: true,
-      subtree: true,
-      attributeFilter: ["class", "style", "data-wak-emoji-panel", "data-wak-emoji-body", "data-wak-emoji-shell", "data-wak-mef-prepin"]
-    });
+    shadow.appendChild(backdrop);
+    document.body.appendChild(host);
 
     requestAnimationFrame(() => {
-      backdrop.classList.add("wak-ms-open");
+      backdrop.classList.add("open");
     });
   }
 
   // --- OBSLUGA DOTYKU (SWIPE W PRAWO + PRZYTRZYMANIE) ---
   function setupTouchHandlers() {
     let activeMsg = null;
-    let activeBubble = null;
     let activeOrigTarget = null;
     let startX = 0;
     let startY = 0;
@@ -1663,10 +1677,11 @@
       badge.classList.remove("wak-srb-show", "wak-srb-ready");
     }
 
+    // Nowy swiadomy dotyk po oderwaniu palca (np. klikniecie przycisku w naszym panelu!) odblokowuje klikanie
     window.addEventListener(
       "pointerdown",
       e => {
-        if (e.isTrusted && !longPressFired && Date.now() > lastLiftTime + 40) {
+        if (e.isTrusted && !longPressFired && Date.now() > lastLiftTime + 45) {
           blockGhostUntil = 0;
         }
       },
@@ -1675,9 +1690,6 @@
 
     const swallowGhost = e => {
       if (!e.isTrusted) return;
-      if (e.target && e.target.closest && e.target.closest(`#${SHEET_ID}`)) {
-        if (!longPressFired) return;
-      }
       if (e.type === "contextmenu" && findMessageContainer(e.target)) {
         e.preventDefault();
         e.stopPropagation();
@@ -1702,7 +1714,7 @@
       "touchstart",
       e => {
         if (!e.isTrusted) return;
-        if (Date.now() > lastLiftTime + 40) {
+        if (Date.now() > lastLiftTime + 45) {
           blockGhostUntil = 0;
         }
         if (sheetOpen) return;
@@ -1717,6 +1729,7 @@
         const msg = findMessageContainer(e.target);
         if (!msg) return;
 
+        // Tapniecie w buzke ☺ przy wiadomosci otwiera nasz panel z emotkami
         const clickedBtn = e.target.closest && e.target.closest('button, [role="button"]');
         if (clickedBtn) {
           const scope = getSingleMessageScope(msg);
@@ -1726,14 +1739,14 @@
             if (e.cancelable) e.preventDefault();
             e.stopPropagation();
             e.stopImmediatePropagation();
-            blockGhostUntil = Date.now() + 300;
+            lastLiftTime = Date.now();
+            blockGhostUntil = lastLiftTime + GHOST_BLOCK_MS;
             openActionSheet(msg, e.target);
             return;
           }
         }
 
         activeMsg = msg;
-        activeBubble = getBubbleElement(msg) || msg;
         activeOrigTarget = e.target;
         startX = e.touches[0].clientX;
         startY = e.touches[0].clientY;
@@ -1778,7 +1791,6 @@
             activeMsg.classList.remove("wak-swipe-anim");
           } else if (Math.abs(dy) > MOVE_CANCEL_PX) {
             activeMsg = null;
-            activeBubble = null;
             activeOrigTarget = null;
             return;
           }
@@ -1815,7 +1827,6 @@
           blockGhostUntil = lastLiftTime + GHOST_BLOCK_MS;
           longPressFired = false;
           activeMsg = null;
-          activeBubble = null;
           activeOrigTarget = null;
           swiping = false;
           swipeDist = 0;
@@ -1830,7 +1841,6 @@
 
         resetSwipeVisual(didTriggerReply);
         activeMsg = null;
-        activeBubble = null;
         activeOrigTarget = null;
         swiping = false;
         swipeDist = 0;
@@ -1847,12 +1857,7 @@
               navigator.vibrate(14);
             } catch (_) {}
           }
-          setTimeout(() => {
-            executeWaMenuAction(msg, origTarget, ["odpowiedz", "reply"], {
-              focusCompose: true,
-              notFoundToast: "Nie można odpowiedzieć na tę wiadomość"
-            });
-          }, 165);
+          setTimeout(() => runReplyAction(msg, origTarget), 150);
         }
       },
       { passive: false, capture: true }
@@ -1870,7 +1875,6 @@
         }
         longPressFired = false;
         activeMsg = null;
-        activeBubble = null;
         activeOrigTarget = null;
         swiping = false;
         swipeDist = 0;
@@ -1880,7 +1884,7 @@
   }
 
   function hookBackButton() {
-    if (window.__wakHandleBack && window.__wakHandleBack.__msgV17Wrapped) return;
+    if (window.__wakHandleBack && window.__wakHandleBack.__msgV18Wrapped) return;
     const prev = window.__wakHandleBack;
     const wrapped = function () {
       if (sheetOpen) {
@@ -1889,7 +1893,7 @@
       }
       return typeof prev === "function" ? prev() : false;
     };
-    wrapped.__msgV17Wrapped = true;
+    wrapped.__msgV18Wrapped = true;
     window.__wakHandleBack = wrapped;
   }
 
@@ -1898,12 +1902,12 @@
       setTimeout(start, 100);
       return;
     }
-    injectStyles();
+    injectGlobalStyles();
     setupTouchHandlers();
     hookBackButton();
     setTimeout(resolveWaInternalApis, 2000);
     setTimeout(resolveWaInternalApis, 6000);
-    console.log("[WAk Msg Actions v17] Aktywny! (Odporny pasek emotek — zero skakania z v6.8 + szybkie reakcje)");
+    console.log("[WAk Msg Actions v18] Aktywny! (Zamkniety Shadow DOM + API reakcji/odpowiedzi/gwiazdki)");
   }
 
   start();
