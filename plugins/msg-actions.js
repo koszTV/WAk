@@ -1,5 +1,6 @@
 (() => {
-  if (window.__wakMsgActionsV8) return;
+  if (window.__wakMsgActionsV9) return;
+  window.__wakMsgActionsV9 = true;
   window.__wakMsgActionsV8 = true;
   window.__wakMsgActionsV7 = true;
   window.__wakMsgActionsV6 = true;
@@ -9,13 +10,13 @@
   window.__wakMsgActionsV2 = true;
   window.__wakMsgActionsV1 = true;
 
-  const STYLE_ID = "wak-msg-actions-v8-style";
+  const STYLE_ID = "wak-msg-actions-v9-style";
   const LONG_PRESS_ARM_MS = 320;
   const MOVE_CANCEL_PX = 14;
   const SWIPE_START_PX = 16;
   const SWIPE_TRIGGER_PX = 42;
   const SWIPE_MAX_PX = 68;
-  const GHOST_BLOCK_MS = 480;
+  const GHOST_BLOCK_MS = 260;
 
   const MENU_ITEM_RE = /^(informacje o wiadomości|odpowiedz|odpowiedz prywatnie|kopiuj|zareaguj|przekaż|przypnij|odepnij|zapytaj meta ai|oznacz gwiazdką|usuń gwiazdkę|usuń|edytuj|wybierz|pobierz|zgłoś|zapisz jako naklejkę|message info|reply|reply privately|copy|react|forward|pin|unpin|star|unstar|delete|edit|select|download|report)$/i;
 
@@ -36,7 +37,6 @@
       .wak-swipe-anim {
         transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
       }
-      /* BEZ transform: scale(...) — transform psuje pozycjonowanie paska reakcji i menu! */
       .wak-lp-armed-bubble {
         box-shadow: inset 0 0 0 2px #00e676, 0 0 0 2px rgba(0, 230, 118, 0.75) !important;
         transition: box-shadow 0.1s ease !important;
@@ -83,79 +83,137 @@
     return b;
   }
 
-  function getCleanVisibleText(el) {
+  // Czyta tekst z elementu Z POMINIĘCIEM <svg><title> i znaków \u200B z menu-fix.js
+  function getCleanLabel(el) {
     if (!el) return "";
     let txt = "";
     try {
-      txt = (el.innerText || "").trim();
-    } catch (_) {}
-    if (!txt) {
-      txt = (el.getAttribute && (el.getAttribute("aria-label") || el.getAttribute("title")) || "").trim();
-    }
-    return txt.replace(/\s+/g, " ");
-  }
-
-  function getMatchedMenuLabel(el) {
-    if (!el) return "";
-    const txt = getCleanVisibleText(el);
-    if (txt && txt.length <= 42 && MENU_ITEM_RE.test(txt)) return txt.toLowerCase();
-    const aria = (el.getAttribute && el.getAttribute("aria-label") || "").trim();
-    if (aria && aria.length <= 42 && MENU_ITEM_RE.test(aria)) return aria.toLowerCase();
-    return "";
-  }
-
-  // Uniwersalne szukanie pozycji menu (dziala na <li>, <div role="button">, <button>, portalach bez role="application")
-  function findVisibleMenuItems() {
-    const rawMatches = [];
-    const nodes = document.querySelectorAll(
-      'button, [role="button"], [role="menuitem"], [data-animate-dropdown-item="true"], li, div[tabindex="0"]'
-    );
-
-    for (const el of nodes) {
-      if (el.closest("#pane-side, #main header, #main footer, .message-in, .message-out")) continue;
-      const label = getMatchedMenuLabel(el);
-      if (!label) continue;
-      const r = el.getBoundingClientRect();
-      if (r.width > 40 && r.height > 18 && r.width < 380 && r.height < 90) {
-        rawMatches.push({ el, txt: label });
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          if (node.parentElement && node.parentElement.closest("svg")) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
+      let n;
+      while ((n = walker.nextNode())) {
+        txt += " " + (n.nodeValue || "");
       }
+    } catch (_) {
+      txt = el.textContent || "";
     }
+    txt = txt.replace(/[\u200B-\u200D\uFEFF]/g, "").replace(/\s+/g, " ").trim();
+    if (!txt && el.getAttribute) {
+      txt = (el.getAttribute("aria-label") || el.getAttribute("title") || "")
+        .replace(/[\u200B-\u200D\uFEFF]/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+    return txt;
+  }
 
-    // Wybierz NAJGLEBSZY klikalny element (np. wewnetrzny div[role="button"] zamiast zewnetrznego <li>!)
+  function getClickableInsideItem(el) {
+    if (!el) return el;
+    const inner = el.querySelector && el.querySelector('button, [role="button"], [role="menuitem"], div[tabindex="0"]');
+    return inner || el;
+  }
+
+  function findVisibleMenuItems() {
     const out = [];
     const seen = new Set();
-    for (const item of rawMatches) {
-      const hasInnerMatch = rawMatches.some(
-        other => other.el !== item.el && other.txt === item.txt && item.el.contains(other.el)
-      );
-      if (hasInnerMatch) continue;
-      if (seen.has(item.el)) continue;
-      seen.add(item.el);
-      out.push(item);
+
+    // 1. Najpierw pozycje juz oznaczone przez menu-fix.js (najszybsze i najpewniejsze!)
+    const mfItems = document.querySelectorAll('[data-wak-mf-card="1"] [data-wak-mf-item="1"]');
+    for (const el of mfItems) {
+      const label = getCleanLabel(el);
+      if (!label || label.length > 48) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 30 || r.height < 14) continue;
+      const clickEl = getClickableInsideItem(el);
+      if (seen.has(clickEl)) continue;
+      seen.add(clickEl);
+      out.push({ el: clickEl, row: el, txt: label.toLowerCase() });
+    }
+    if (out.length >= 2) return out;
+
+    // 2. Fallback: jesli menu-fix.js jeszcze nie oznaczyl karty
+    const nodes = document.querySelectorAll(
+      'ul li, [role="menuitem"], [data-animate-dropdown-item="true"], [role="menu"] [role="button"], [role="application"] li'
+    );
+    for (const el of nodes) {
+      if (el.closest("#pane-side, #main header, #main footer, .message-in, .message-out, #wak-con-panel")) continue;
+      const label = getCleanLabel(el);
+      if (!label || label.length > 48) continue;
+      if (!MENU_ITEM_RE.test(label)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 35 || r.height < 16 || r.width > 380 || r.height > 92) continue;
+      const clickEl = getClickableInsideItem(el);
+      if (seen.has(clickEl)) continue;
+      seen.add(clickEl);
+      out.push({ el: clickEl, row: el, txt: label.toLowerCase() });
     }
     return out;
   }
 
   function isContextMenuOpen() {
+    const mfCard = document.querySelector('[data-wak-mf-card="1"]');
+    if (mfCard) {
+      const r = mfCard.getBoundingClientRect();
+      if (r.width > 60 && r.height > 40 && mfCard.querySelectorAll('[data-wak-mf-item="1"]').length >= 2) {
+        return true;
+      }
+    }
     const items = findVisibleMenuItems();
     const unique = new Set(items.map(i => i.txt));
     return unique.size >= 2;
   }
 
+  // Wykrywa pasek reakcji po <img alt="👍"> / aria-label (WhatsApp nie renderuje emotek jako zwykly tekst!)
   function findReactionBarElement() {
-    const candidates = document.querySelectorAll('[role="dialog"], [role="toolbar"], [role="menu"], div');
-    for (const el of candidates) {
-      if (el.closest("#pane-side, #main header, #main footer, .message-in, .message-out")) continue;
-      if (el.children.length > 12) continue;
+    const seeds = document.querySelectorAll(
+      'img[alt="👍"], img[alt="❤️"], img[alt="😂"], ' +
+      'button[aria-label*="👍"], [role="button"][aria-label*="👍"], ' +
+      'button[aria-label*="❤️"], [role="button"][aria-label*="❤️"], ' +
+      'button[aria-label*="Reaguj" i], [role="button"][aria-label*="Reaguj" i], ' +
+      'button[aria-label*="React " i], [role="button"][aria-label*="React " i]'
+    );
+
+    for (const seed of seeds) {
+      if (
+        seed.closest(
+          '#pane-side, #main header, #main footer, .message-in, .message-out, [data-wak-emoji-panel="1"], #wak-con-panel'
+        )
+      ) {
+        continue;
+      }
+      let cur = seed.parentElement;
+      for (let i = 0; i < 6 && cur && cur !== document.body && cur.id !== "app"; i++, cur = cur.parentElement) {
+        const r = cur.getBoundingClientRect();
+        if (r.width >= 140 && r.width <= 440 && r.height >= 28 && r.height <= 96) {
+          const btns = cur.querySelectorAll('button, [role="button"]');
+          if (btns.length >= 4 && btns.length <= 12) {
+            return cur;
+          }
+        }
+      }
+    }
+
+    // Zapasowe sprawdzenie tekstowe
+    const divs = document.querySelectorAll('[role="dialog"], [role="toolbar"], [role="menu"]');
+    for (const el of divs) {
+      if (el.closest('#pane-side, #main header, #main footer, .message-in, .message-out, [data-wak-emoji-panel="1"]')) {
+        continue;
+      }
       const txt = el.textContent || "";
-      if (txt.length > 40) continue;
-      if (txt.includes("👍") && txt.includes("❤️") && txt.includes("😂")) {
+      if (txt.length <= 40 && txt.includes("👍") && txt.includes("❤️")) {
         const r = el.getBoundingClientRect();
-        if (r.width > 120 && r.width < 430 && r.height > 20 && r.height < 95) {
+        if (r.width >= 140 && r.width <= 440 && r.height >= 28 && r.height <= 96) {
           return el;
         }
       }
     }
+
     return null;
   }
 
@@ -163,17 +221,17 @@
     if (!target || !target.closest) return false;
     if (
       target.closest(
-        '[role="menu"], [role="menuitem"], [role="listbox"], [data-animate-dropdown-item="true"]'
+        '[data-wak-mf-card="1"], [role="menu"], [role="menuitem"], [role="listbox"], [role="dialog"], [role="toolbar"], [data-animate-dropdown-item="true"]'
       )
     ) {
       return true;
     }
-    const items = findVisibleMenuItems();
-    for (const it of items) {
-      if (it.el === target || it.el.contains(target)) return true;
-    }
     const rBar = findReactionBarElement();
     if (rBar && (rBar === target || rBar.contains(target))) return true;
+    const items = findVisibleMenuItems();
+    for (const it of items) {
+      if (it.row === target || it.row.contains(target)) return true;
+    }
     return false;
   }
 
@@ -182,7 +240,7 @@
     if (!target.closest("#main")) return null;
     if (
       target.closest(
-        'footer, header, [role="menu"], [role="menuitem"], [role="dialog"], [role="listbox"], [data-animate-dropdown-item="true"]'
+        'footer, header, [data-wak-mf-card="1"], [role="menu"], [role="menuitem"], [role="dialog"], [role="listbox"], [data-animate-dropdown-item="true"]'
       )
     ) {
       return null;
@@ -359,7 +417,7 @@
     return null;
   }
 
-  function pureClick(el) {
+  function fireClickOnly(el) {
     if (!el) return false;
     try {
       el.click();
@@ -369,7 +427,8 @@
     }
   }
 
-  function mouseClick(el) {
+  // Tylko mousedown + mouseup BEZ click() — zeby nie otwierac i natychmiast zamykac tego samego menu!
+  function fireMouseDownOnly(el) {
     if (!el) return false;
     try {
       const r = el.getBoundingClientRect();
@@ -377,39 +436,25 @@
         bubbles: true,
         cancelable: true,
         button: 0,
+        buttons: 1,
         clientX: Math.round(r.left + r.width / 2),
         clientY: Math.round(r.top + r.height / 2),
         view: window
       };
       el.dispatchEvent(new MouseEvent("mousedown", opts));
-      el.dispatchEvent(new MouseEvent("mouseup", opts));
-      el.click();
+      el.dispatchEvent(new MouseEvent("mouseup", { ...opts, buttons: 0 }));
       return true;
     } catch (_) {
       return false;
     }
   }
 
-  function dispatchSyntheticContextMenu(msgEl, origTarget) {
-    const target =
-      (origTarget && msgEl.contains(origTarget) ? origTarget : null) ||
-      msgEl.querySelector(".copyable-text") ||
-      getBubbleElement(msgEl) ||
-      msgEl;
-    if (!target) return false;
+  function fireEnterKey(el) {
+    if (!el) return false;
     try {
-      const r = target.getBoundingClientRect();
-      target.dispatchEvent(
-        new MouseEvent("contextmenu", {
-          bubbles: true,
-          cancelable: true,
-          button: 2,
-          buttons: 2,
-          clientX: Math.round(r.left + r.width / 2),
-          clientY: Math.round(r.top + r.height / 2),
-          view: window
-        })
-      );
+      const opts = { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true };
+      el.dispatchEvent(new KeyboardEvent("keydown", opts));
+      el.dispatchEvent(new KeyboardEvent("keyup", opts));
       return true;
     } catch (_) {
       return false;
@@ -420,7 +465,6 @@
     if (!msgEl) return;
 
     if (isContextMenuOpen()) {
-      console.log("[WAk Msg v8] Menu juz otwarte:", findVisibleMenuItems().length);
       if (typeof onMenuOpened === "function") onMenuOpened();
       return;
     }
@@ -430,53 +474,73 @@
       if (sel && sel.rangeCount > 0) sel.removeAllRanges();
     } catch (_) {}
 
-    // 1) Najpierw prawy klik (contextmenu) — otwiera menu + pasek reakcji razem
-    dispatchSyntheticContextMenu(msgEl, origTarget);
+    const scope = getSingleMessageScope(msgEl);
+    const preHoverSet = new Set(getClickableCandidates(scope));
+    hoverMessage(msgEl, origTarget);
 
-    setTimeout(() => {
-      const itemsAfterCtx = findVisibleMenuItems();
-      if (itemsAfterCtx.length >= 2) {
-        console.log("[WAk Msg v8] Otwarte przez contextmenu! Pozycji:", itemsAfterCtx.length);
+    let tries = 0;
+    const poll = () => {
+      tries++;
+      if (isContextMenuOpen()) {
         if (typeof onMenuOpened === "function") onMenuOpened();
         return;
       }
 
-      // 2) Fallback: hover + klik w strzalke v
-      const scope = getSingleMessageScope(msgEl);
-      const preHoverSet = new Set(getClickableCandidates(scope));
-      hoverMessage(msgEl, origTarget);
+      const btn = findContextMenuButton(msgEl, preHoverSet);
+      if (btn) {
+        // Krok 1: WYŁĄCZNIE click() (zero mousedown — zapobiega podwójnemu przełączeniu!)
+        fireClickOnly(btn);
 
-      let tries = 0;
-      const poll = () => {
-        tries++;
-        if (isContextMenuOpen()) {
-          if (typeof onMenuOpened === "function") onMenuOpened();
-          return;
-        }
-        const btn = findContextMenuButton(msgEl, preHoverSet);
-        if (btn) {
-          mouseClick(btn);
-          setTimeout(() => {
-            const items = findVisibleMenuItems();
-            const rBar = findReactionBarElement();
-            console.log("[WAk Msg v8] Po kliknieciu v:", {
+        setTimeout(() => {
+          let items = findVisibleMenuItems();
+          if (items.length >= 2) {
+            console.log("[WAk Msg v9] Otwarte (click):", {
               items: items.length,
-              reactionBar: rBar ? Math.round(rBar.getBoundingClientRect().top) : null,
-              tries
+              sample: items.slice(0, 3).map(i => i.txt)
             });
             if (typeof onMenuOpened === "function") onMenuOpened();
-          }, 120);
-          return;
-        }
-        if (tries < 6) {
-          hoverMessage(msgEl, origTarget);
-          setTimeout(poll, 45);
-        } else {
-          console.log("[WAk Msg v8] Nie znaleziono strzalki v");
-        }
-      };
-      setTimeout(poll, 50);
-    }, 130);
+            return;
+          }
+
+          // Krok 2: Jeśli click nie otworzył, wyślij WYŁĄCZNIE mousedown+mouseup (bez click!)
+          fireMouseDownOnly(btn);
+
+          setTimeout(() => {
+            items = findVisibleMenuItems();
+            if (items.length >= 2) {
+              console.log("[WAk Msg v9] Otwarte (mousedown):", {
+                items: items.length,
+                sample: items.slice(0, 3).map(i => i.txt)
+              });
+              if (typeof onMenuOpened === "function") onMenuOpened();
+              return;
+            }
+
+            // Krok 3: Ostatecznie Enter na przycisku (ma onKeyDown)
+            fireEnterKey(btn);
+            setTimeout(() => {
+              items = findVisibleMenuItems();
+              console.log("[WAk Msg v9] Po Enter:", {
+                items: items.length,
+                sample: items.slice(0, 3).map(i => i.txt),
+                mfCard: !!document.querySelector('[data-wak-mf-card="1"]')
+              });
+              if (typeof onMenuOpened === "function") onMenuOpened();
+            }, 140);
+          }, 140);
+        }, 140);
+        return;
+      }
+
+      if (tries < 6) {
+        hoverMessage(msgEl, origTarget);
+        setTimeout(poll, 45);
+      } else {
+        console.log("[WAk Msg v9] Nie znaleziono strzałki v");
+      }
+    };
+
+    setTimeout(poll, 50);
   }
 
   function triggerReplyOnMessage(msgEl, origTarget) {
@@ -486,23 +550,31 @@
       const pickReply = () => {
         tries++;
         const items = findVisibleMenuItems();
-        const replyHit = items.find(i => i.txt === "odpowiedz" || i.txt === "reply");
+        const replyHit = items.find(
+          i => i.txt === "odpowiedz" || i.txt === "reply" || i.txt.startsWith("odpowiedz ")
+        );
         if (replyHit) {
-          // Najpierw czysty click() na najglebszym przycisku (bez mousedown na <li>!)
-          pureClick(replyHit.el);
+          fireClickOnly(replyHit.el);
           setTimeout(() => {
             if (isContextMenuOpen()) {
-              mouseClick(replyHit.el);
+              fireClickOnly(replyHit.row);
             }
-            const input = document.querySelector('#main footer div[contenteditable="true"]');
-            if (input) setTimeout(() => input.focus(), 60);
+            setTimeout(() => {
+              if (isContextMenuOpen()) {
+                fireMouseDownOnly(replyHit.el);
+              }
+              const input = document.querySelector('#main footer div[contenteditable="true"]');
+              if (input) setTimeout(() => input.focus(), 60);
+            }, 80);
           }, 80);
           return;
         }
         if (tries < 6) {
-          setTimeout(pickReply, 55);
+          setTimeout(pickReply, 60);
         } else {
-          console.log("[WAk Msg v8] Swipe: brak pozycji Odpowiedz (items:", items.length, ")");
+          console.log("[WAk Msg v9] Swipe: brak Odpowiedz", {
+            items: items.map(i => i.txt)
+          });
         }
       };
       pickReply();
@@ -546,11 +618,10 @@
       badge.classList.remove("wak-srb-show", "wak-srb-ready");
     }
 
-    // Swiadomy NOWY dotyk konczy blokade po poprzednim oderwaniu palca
     window.addEventListener(
       "pointerdown",
       e => {
-        if (e.isTrusted && !longPressArmed && Date.now() > lastLiftTime + 45) {
+        if (e.isTrusted && !longPressArmed && Date.now() > lastLiftTime + 35) {
           blockGhostUntil = 0;
         }
       },
@@ -559,7 +630,6 @@
 
     const swallowLiftEvents = e => {
       if (!e.isTrusted) return;
-      // NIGDY nie blokuj klikniecia w otwarte menu ani w pasek emotek!
       if (!longPressArmed && isInsideMenuOrReaction(e.target)) {
         blockGhostUntil = 0;
         return;
@@ -581,7 +651,7 @@
     window.addEventListener(
       "touchstart",
       e => {
-        if (e.isTrusted && Date.now() > lastLiftTime + 45) {
+        if (e.isTrusted && Date.now() > lastLiftTime + 35) {
           blockGhostUntil = 0;
         }
         if (e.touches.length !== 1) {
@@ -589,7 +659,6 @@
           clearArmedVisual();
           return;
         }
-        // Jesli menu lub pasek emotek jest otwarty (albo klikasz buzke reakcji), nie przejmuj dotyku!
         if (isContextMenuOpen() || findReactionBarElement() || isInsideMenuOrReaction(e.target)) {
           return;
         }
@@ -597,11 +666,11 @@
         const msg = findMessageContainer(e.target);
         if (!msg) return;
 
-        // Nie przejmuj bezposredniego tapniecia w buzke reakcji lub strzalke v
+        // Zostaw w spokoju bezposrednie tapniecia w ikony ☺ lub ⌄ przy wiadomosci
         const clickedBtn = e.target.closest && e.target.closest('button, [role="button"]');
-        if (clickedBtn && msg.contains(clickedBtn)) {
+        if (clickedBtn) {
           const r = clickedBtn.getBoundingClientRect();
-          if (r.width <= 48 && r.height <= 48 && clickedBtn.querySelector("svg")) {
+          if (r.width <= 52 && r.height <= 52 && clickedBtn.querySelector("svg")) {
             return;
           }
         }
@@ -700,12 +769,7 @@
           swiping = false;
           swipeDist = 0;
 
-          if (menuAlreadyOpen || reactionAlreadyOpen) {
-            console.log("[WAk Msg v8] Popup juz otwarty przy puszczeniu palca — zostawiam go!", {
-              menu: menuAlreadyOpen,
-              reaction: reactionAlreadyOpen
-            });
-          } else if (msg) {
+          if (!menuAlreadyOpen && !reactionAlreadyOpen && msg) {
             setTimeout(() => {
               if (!isContextMenuOpen() && !findReactionBarElement()) {
                 openMessageMenu(msg, origTarget);
@@ -732,7 +796,7 @@
           if (e.cancelable) e.preventDefault();
           e.stopPropagation();
           lastLiftTime = Date.now();
-          blockGhostUntil = lastLiftTime + 450;
+          blockGhostUntil = lastLiftTime + 260;
           if (navigator.vibrate) {
             try {
               navigator.vibrate(14);
@@ -772,7 +836,7 @@
     }
     injectStyles();
     setupTouchHandlers();
-    console.log("[WAk Msg Actions v8] Aktywny! (Uniwersalne wykrywanie menu + bez zabijania paska emotek)");
+    console.log("[WAk Msg Actions v9] Aktywny! (Pojedynczy klik v + integracja z menu-fix + poprawne wykrywanie emotek)");
   }
 
   start();
