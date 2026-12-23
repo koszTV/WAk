@@ -1,5 +1,14 @@
 (() => {
-  if (window.__wakModalFixV6) return;
+  if (window.__wakModalFixV7) return;
+
+  if (typeof window.__wakModalFixCleanup === "function") {
+    try { window.__wakModalFixCleanup(); } catch (_) {}
+  } else if (window.__wakModalFixV1) {
+    console.log("[WAk Modal Fix v7] Wykryto stara wersje w pamieci — zrestartuj WAk, zeby odpalic czyste v7.");
+    return;
+  }
+
+  window.__wakModalFixV7 = true;
   window.__wakModalFixV6 = true;
   window.__wakModalFixV5 = true;
   window.__wakModalFixV4 = true;
@@ -7,7 +16,11 @@
   window.__wakModalFixV2 = true;
   window.__wakModalFixV1 = true;
 
-  const STYLE_ID = "wak-modal-fix-v6-style";
+  const abortCtrl = typeof AbortController === "function" ? new AbortController() : null;
+  const sig = abortCtrl ? abortCtrl.signal : undefined;
+  let instanceDestroyed = false;
+
+  const STYLE_ID = "wak-modal-fix-v7-style";
   const RESCUE_BAR_ID = "wak-mod-rescue-send";
 
   [
@@ -16,6 +29,7 @@
     "wak-modal-fix-v3-style",
     "wak-modal-fix-v4-style",
     "wak-modal-fix-v5-style",
+    "wak-modal-fix-v6-style",
     STYLE_ID
   ].forEach(id => {
     const old = document.getElementById(id);
@@ -79,7 +93,7 @@
     );
     if (css.length !== beforeLen) {
       v68Style.textContent = css;
-      console.log("[WAk Modal Fix v6] Zneutralizowano konfliktowe reguly modali z v6.8 (-" + (beforeLen - css.length) + " B)");
+      console.log("[WAk Modal Fix v7] Zneutralizowano konfliktowe reguly modali z v6.8 (-" + (beforeLen - css.length) + " B)");
     }
     v68Style.dataset.wakModV6Patched = "1";
   }
@@ -88,7 +102,10 @@
   // 1. CHIRURGICZNA BLOKADA AUTO-FOKUSA KLAWIATURY PRZY OTWARCIU MODALU
   //    (tapniecie w "Wyszukaj..." natychmiast ja odblokowuje)
   // =========================================================================
-  const prevFocus = HTMLElement.prototype.focus;
+  if (!window.__wakModalOrigFocus) {
+    window.__wakModalOrigFocus = HTMLElement.prototype.focus;
+  }
+  const prevFocus = window.__wakModalOrigFocus;
   let blockModalAutoFocusUntil = 0;
   let allowedModalFocusEl = null;
 
@@ -96,6 +113,7 @@
     try {
       const now = Date.now();
       if (
+        !instanceDestroyed &&
         now < blockModalAutoFocusUntil &&
         this &&
         this.nodeType === 1 &&
@@ -769,15 +787,43 @@
     }
   }
 
+  let hiddenSendSince = 0;
+  let rescueCheckTimer = 0;
+
+  function resetRescueDelay() {
+    hiddenSendSince = 0;
+    if (rescueCheckTimer) {
+      clearTimeout(rescueCheckTimer);
+      rescueCheckTimer = 0;
+    }
+  }
+
   function syncRescueSendBar(sendBtn, checkedInfo) {
     const hasSelection = checkedInfo && checkedInfo.count > 0;
     if (!hasSelection && !sendBtn) {
+      resetRescueDelay();
       removeRescueBar();
       return;
     }
 
     if (sendBtn && isElementVisiblyOnScreen(sendBtn)) {
+      resetRescueDelay();
       removeRescueBar();
+      return;
+    }
+
+    // Daj natywnej stopce WhatsAppa 450ms na animacje wejscia — zero migniecia zapasowego paska!
+    const now = Date.now();
+    if (!hiddenSendSince) {
+      hiddenSendSince = now;
+      if (rescueCheckTimer) clearTimeout(rescueCheckTimer);
+      rescueCheckTimer = setTimeout(() => {
+        rescueCheckTimer = 0;
+        scheduleSync();
+      }, 470);
+      return;
+    }
+    if (now - hiddenSendSince < 450) {
       return;
     }
 
@@ -878,7 +924,7 @@
         }
       } catch (_) {}
     }
-    console.log("[WAk Modal v6]", JSON.stringify(payload));
+    console.log("[WAk Modal v7]", JSON.stringify(payload));
   }
 
   function layoutPickerInternals(popup, backdrop) {
@@ -958,7 +1004,6 @@
     const stateKey = `${checkedInfo.count}|${!!sendBtn}|${!!document.getElementById(RESCUE_BAR_ID)}`;
     if ((checkedInfo.count > 0 || sendBtn) && stateKey !== lastSendStateKey) {
       lastSendStateKey = stateKey;
-      logModalSnapshot("select");
     } else if (checkedInfo.count === 0 && !sendBtn) {
       lastSendStateKey = "";
     }
@@ -1055,6 +1100,7 @@
       clearTimeout(resizePingTimer);
       resizePingTimer = 0;
     }
+    resetRescueDelay();
     removeRescueBar();
     lastSendStateKey = "";
     activeScroller = null;
@@ -1170,7 +1216,6 @@
           layoutPickerInternals(activePopup, activeBackdrop);
           try { window.dispatchEvent(new Event("resize")); } catch (_) {}
         }
-        logModalSnapshot("open");
       }, 150);
     }
   }
@@ -1183,7 +1228,7 @@
       try {
         syncActiveModal();
       } catch (e) {
-        console.error("[WAk Modal Fix v6]", e);
+        console.error("[WAk Modal Fix v7]", e);
       }
     });
   }
@@ -1212,21 +1257,14 @@
     { capture: true, passive: true }
   );
 
-  let clickLogTimer = 0;
   window.addEventListener(
     "click",
     e => {
-      if (!activePopup || !e.target || !activePopup.contains(e.target)) return;
+      if (instanceDestroyed || !activePopup || !e.target || !activePopup.contains(e.target)) return;
       lastScrollAt = 0;
-      [40, 160, 340].forEach(ms => setTimeout(scheduleSync, ms));
-      if (clickLogTimer) clearTimeout(clickLogTimer);
-      clickLogTimer = setTimeout(() => {
-        if (activePopup && activePopup.isConnected && activePopup.getAttribute("data-wak-mod-type") === "picker") {
-          logModalSnapshot("tap");
-        }
-      }, 260);
+      [40, 180, 480].forEach(ms => setTimeout(scheduleSync, ms));
     },
-    true
+    sig ? { capture: true, signal: sig } : true
   );
 
   window.addEventListener("resize", scheduleSync, true);
@@ -1234,11 +1272,14 @@
     window.visualViewport.addEventListener("resize", scheduleSync, true);
   }
 
+  let bodyObs = null;
+  let pollInterval = 0;
+
   function hookBackButton() {
-    if (window.__wakHandleBack && window.__wakHandleBack.__modalFixV6Wrapped) return;
+    if (window.__wakHandleBack && window.__wakHandleBack.__modalFixV7Wrapped) return;
     const prev = window.__wakHandleBack;
     const wrapped = function () {
-      if (activePopup && activePopup.isConnected) {
+      if (!instanceDestroyed && activePopup && activePopup.isConnected) {
         const closeBtn = activePopup.querySelector(
           'button[aria-label*="Zamknij" i], button[aria-label*="Close" i], [role="button"][aria-label*="Zamknij" i], [role="button"][aria-label*="Close" i], [data-icon="x"], [data-icon="ic-close"]'
         );
@@ -1255,9 +1296,27 @@
       }
       return typeof prev === "function" ? prev() : false;
     };
-    wrapped.__modalFixV6Wrapped = true;
+    wrapped.__modalFixV7Wrapped = true;
     window.__wakHandleBack = wrapped;
   }
+
+  window.__wakModalFixCleanup = () => {
+    instanceDestroyed = true;
+    clearActiveModal();
+    if (bodyObs) {
+      bodyObs.disconnect();
+      bodyObs = null;
+    }
+    if (pollInterval) {
+      clearInterval(pollInterval);
+      pollInterval = 0;
+    }
+    if (abortCtrl) {
+      try { abortCtrl.abort(); } catch (_) {}
+    }
+    const oldStyle = document.getElementById(STYLE_ID);
+    if (oldStyle) oldStyle.remove();
+  };
 
   function start() {
     if (!document.body) {
@@ -1269,17 +1328,18 @@
     syncVhVar();
     hookBackButton();
 
-    const bodyObs = new MutationObserver(() => {
+    bodyObs = new MutationObserver(() => {
+      if (instanceDestroyed) return;
       if (activePopup && isScrollingNow()) return;
       scheduleSync();
     });
     bodyObs.observe(document.body, { childList: true, subtree: true });
 
-    setInterval(() => {
-      if (!isScrollingNow()) syncActiveModal();
+    pollInterval = setInterval(() => {
+      if (!instanceDestroyed && !isScrollingNow()) syncActiveModal();
     }, 650);
     syncActiveModal();
-    console.log("[WAk Modal Fix v6] Aktywny! (Neutralizacja CSS v6.8 + zero odznaczania + auto-diagnostyka)");
+    console.log("[WAk Modal Fix v7] Aktywny! (Czysty modal Przekaz bez migniecia paska i bez duplikatow)");
   }
 
   start();
