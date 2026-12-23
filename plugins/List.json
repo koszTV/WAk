@@ -6,5 +6,6 @@
   { "name": "Media & Emoji Fix", "file": "media-emoji-fix.js", "enabled": true },
   { "name": "Video Send Fix", "file": "video-send-fix.js", "enabled": true },
   { "name": "Album Grid Fix", "file": "album-grid-fix.js", "enabled": true },
-  { "name": "Menu Fix", "file": "menu-fix.js", "enabled": true }
+  { "name": "Menu Fix", "file": "menu-fix.js", "enabled": true },
+  { "name": "Enter Newline Fix", "file": "enter-newline-fix.js", "enabled": true }
 ]
