@@ -1,15 +1,17 @@
 (() => {
-  if (window.__wakMenuFixV4) return;
+  if (window.__wakMenuFixV5) return;
+  window.__wakMenuFixV5 = true;
   window.__wakMenuFixV4 = true;
   window.__wakMenuFixV3 = true;
   window.__wakMenuFixV2 = true;
   window.__wakMenuFixV1 = true;
 
-  const STYLE_ID = "wak-menu-fix-v4-style";
+  const STYLE_ID = "wak-menu-fix-v5-style";
   [
     "wak-menu-fix-v1-style",
     "wak-menu-fix-v2-style",
     "wak-menu-fix-v3-style",
+    "wak-menu-fix-v4-style",
     STYLE_ID
   ].forEach(id => {
     const old = document.getElementById(id);
@@ -18,8 +20,8 @@
 
   [
     "data-wak-mf-menu", "data-wak-mf-portal", "data-wak-mf-card",
-    "data-wak-mf-inner", "data-wak-mf-anc", "data-wak-mf-backdrop",
-    "data-wak-mf-fallbackbg"
+    "data-wak-mf-inner", "data-wak-mf-list", "data-wak-mf-item",
+    "data-wak-mf-anc", "data-wak-mf-backdrop", "data-wak-mf-fallbackbg"
   ].forEach(attr => {
     document.querySelectorAll(`[${attr}]`).forEach(el => {
       el.removeAttribute(attr);
@@ -32,7 +34,7 @@
   const style = document.createElement("style");
   style.id = STYLE_ID;
   style.textContent = `
-    /* Przodkowie portalu menu (wyłącznie poza .wak-workspace): złam containing block, overflow:hidden i niski z-index */
+    /* Przodkowie karty menu (poza .wak-workspace): złam containing block, overflow:hidden, isolation i niski z-index */
     html.wak-v62.wak-mf-on [data-wak-mf-anc="1"] {
       transform: none !important;
       translate: none !important;
@@ -42,32 +44,32 @@
       -webkit-backdrop-filter: none !important;
       contain: none !important;
       clip-path: none !important;
+      isolation: auto !important;
       will-change: auto !important;
       overflow: visible !important;
       opacity: 1 !important;
       visibility: visible !important;
-      z-index: 9750 !important;
+      z-index: 9840 !important;
     }
 
     html.wak-v62.wak-mf-on [data-wak-mf-backdrop="1"] {
-      z-index: 9750 !important;
+      z-index: 9840 !important;
       opacity: 1 !important;
       visibility: visible !important;
       pointer-events: auto !important;
     }
 
-    /* Właściwa karta rozwijanego menu — ZAWSZE nad #main/#side, nigdy nie zwija się do 0x0! */
+    /* Właściwa karta rozwijanego menu — ZAWSZE nad #main/#side, dopasowana do realnej szerokości i wysokości pozycji */
     html.wak-v62.wak-mf-on [data-wak-mf-card="1"] {
       position: fixed !important;
       left: var(--wak-mf-left, 8px) !important;
       top: var(--wak-mf-top, 56px) !important;
       right: auto !important;
       bottom: auto !important;
-      width: fit-content !important;
-      min-width: 185px !important;
+      width: max-content !important;
+      min-width: 195px !important;
       max-width: calc(100vw - 16px) !important;
       height: auto !important;
-      min-height: 44px !important;
       max-height: calc(100dvh - 72px) !important;
       overflow-y: auto !important;
       overflow-x: hidden !important;
@@ -75,14 +77,14 @@
       transform: none !important;
       translate: none !important;
       scale: 1 !important;
+      clip-path: none !important;
       opacity: 1 !important;
       visibility: visible !important;
       pointer-events: auto !important;
       box-sizing: border-box !important;
-      z-index: 9760 !important;
+      z-index: 9850 !important;
     }
 
-    /* Zapasowe tło tylko gdyby karta menu miała przezroczyste tło (np. styl siedział poziom wyżej) */
     html.wak-v62.wak-mf-on [data-wak-mf-card="1"][data-wak-mf-fallbackbg="1"] {
       background-color: #233138 !important;
       border-radius: 10px !important;
@@ -90,21 +92,22 @@
       padding: 6px 0 !important;
     }
 
-    /* Wewnętrzne wrappery między kartą a <ul> — ZAWSZE w normalnym przepływie, nigdy position:absolute ani scale(0)! */
+    /* Każdy pośredni wrapper między kartą a listą pozycji — w normalnym przepływie (ZERO position:absolute, ZERO translate3d, ZERO clip!) */
     html.wak-v62.wak-mf-on [data-wak-mf-card="1"] [data-wak-mf-inner="1"] {
       position: relative !important;
+      inset: auto !important;
       left: auto !important;
       top: auto !important;
       right: auto !important;
       bottom: auto !important;
       width: auto !important;
-      min-width: 175px !important;
-      max-width: calc(100vw - 16px) !important;
+      max-width: 100% !important;
       height: auto !important;
       max-height: none !important;
       transform: none !important;
       translate: none !important;
       scale: 1 !important;
+      clip-path: none !important;
       opacity: 1 !important;
       visibility: visible !important;
       pointer-events: auto !important;
@@ -112,42 +115,70 @@
       box-sizing: border-box !important;
     }
 
-    html.wak-v62.wak-mf-on [data-wak-mf-card="1"] ul {
+    /* Kontener bezpośrednio trzymający pozycje menu (LCA wszystkich pozycji) */
+    html.wak-v62.wak-mf-on [data-wak-mf-card="1"] [data-wak-mf-list="1"] {
       position: relative !important;
-      display: block !important;
+      inset: auto !important;
+      left: auto !important;
+      top: auto !important;
+      right: auto !important;
+      bottom: auto !important;
+      display: flex !important;
+      flex-direction: column !important;
       width: auto !important;
-      max-width: calc(100vw - 16px) !important;
+      max-width: 100% !important;
       height: auto !important;
+      max-height: none !important;
       margin: 0 !important;
+      transform: none !important;
+      translate: none !important;
+      scale: 1 !important;
+      clip-path: none !important;
       opacity: 1 !important;
       visibility: visible !important;
-      transform: none !important;
+      pointer-events: auto !important;
+      overflow: visible !important;
       box-sizing: border-box !important;
     }
 
-    html.wak-v62.wak-mf-on [data-wak-mf-card="1"] li {
+    /* Gdy sama karta JEST jednocześnie listą pozycji (nie nadpisuj position:fixed!) */
+    html.wak-v62.wak-mf-on [data-wak-mf-card="1"][data-wak-mf-list="1"] {
+      display: flex !important;
+      flex-direction: column !important;
+    }
+
+    /* Pojedyncze pozycje menu — zawsze widoczne, w normalnym przepływie i klikalne */
+    html.wak-v62.wak-mf-on [data-wak-mf-card="1"] [data-wak-mf-item="1"] {
+      position: relative !important;
+      left: auto !important;
+      top: auto !important;
+      right: auto !important;
+      bottom: auto !important;
       max-width: 100% !important;
+      opacity: 1 !important;
+      visibility: visible !important;
+      transform: none !important;
+      pointer-events: auto !important;
       box-sizing: border-box !important;
     }
   `;
   document.head.appendChild(style);
   document.documentElement.classList.add("wak-mf-on");
 
-  // Słowa i ikony, przez które media-emoji-fix.js / video-send-fix.js mylą pozycje menu (np. "Wyślij link do rozmowy") z edytorem mediów
   const TRIGGER_LABEL_RE = /(wyślij|send|przytnij|crop|cofnij|undo|ponów|redo|obróć|rotate)/gi;
   const TRIGGER_ICON_RE = /(send|crop|undo|redo|rotate|pencil|draw|magic|hd)/i;
 
   const FOREIGN_PROPS = [
     "position", "inset", "left", "top", "right", "bottom",
     "width", "max-width", "min-width", "height", "max-height",
-    "margin", "padding", "transform", "z-index", "background-color",
-    "opacity", "visibility", "pointer-events", "display"
+    "margin", "padding", "transform", "translate", "scale", "clip-path",
+    "z-index", "background-color", "opacity", "visibility", "pointer-events", "display"
   ];
 
   const CB_PROPS = [
     "transform", "translate", "scale", "filter", "backdrop-filter",
-    "-webkit-backdrop-filter", "contain", "clip-path", "will-change",
-    "overflow", "z-index"
+    "-webkit-backdrop-filter", "contain", "clip-path", "isolation",
+    "will-change", "overflow", "z-index"
   ];
 
   let sanitizedCount = 0;
@@ -160,13 +191,13 @@
   let repositionRaf = 0;
   let tapCheckTimer = 0;
 
-  // Blokuj syntetyczne eventy `resize` z innych skryptów podczas otwartego menu (WA Web zamyka menu na resize!)
+  // Zablokuj fałszywe (syntetyczne) eventy `resize` z innych skryptów podczas otwartego menu
   if (!window.__wakMfDispatchPatched) {
     window.__wakMfDispatchPatched = true;
     const origDispatch = window.dispatchEvent.bind(window);
     window.dispatchEvent = function (ev) {
       if (ev && ev.type === "resize" && ev.isTrusted === false) {
-        const hasOpen = Array.from(activeCards).some(c => c && c.isConnected && countStrictMenuItems(c) > 0);
+        const hasOpen = Array.from(activeCards).some(c => c && c.isConnected && getMenuItems(c).length >= 2);
         if (hasOpen || Date.now() - lastTriggerAt < 550) {
           return true;
         }
@@ -254,26 +285,21 @@
   }
 
   function isPersistentPortalHost(el) {
-    // Bezpośrednie dziecko `#app > div > span` często jest stałym pustym hostem 0x0, który nie znika po zamknięciu menu!
     return !!(el && el.parentElement && isAppPortalSpan(el.parentElement));
   }
 
-  function isInsideAppPortalSpan(el) {
-    if (!el || !el.parentElement) return false;
-    let cur = el.parentElement;
-    for (let i = 0; i < 14 && cur && cur !== document.body; i++, cur = cur.parentElement) {
-      if (isAppPortalSpan(cur)) return true;
-    }
-    return false;
+  function hasVisibleBg(el) {
+    if (!el || !el.isConnected) return false;
+    const cs = getComputedStyle(el);
+    const bg = cs.backgroundColor || "";
+    return !!(bg && bg !== "transparent" && bg !== "rgba(0, 0, 0, 0)");
   }
 
   function hasVisibleBgOrShadow(el) {
     if (!el || !el.isConnected) return false;
+    if (hasVisibleBg(el)) return true;
     const cs = getComputedStyle(el);
-    const bg = cs.backgroundColor || "";
-    const hasBg = !!(bg && bg !== "transparent" && bg !== "rgba(0, 0, 0, 0)");
-    const hasShadow = !!(cs.boxShadow && cs.boxShadow !== "none");
-    return hasBg || hasShadow;
+    return !!(cs.boxShadow && cs.boxShadow !== "none");
   }
 
   function hasLargeIllustrationOrHeading(el) {
@@ -292,19 +318,29 @@
     return false;
   }
 
-  function countStrictMenuItems(el) {
-    if (!el || !el.querySelectorAll) return 0;
-    const lis = el.querySelectorAll("li").length;
-    if (lis > 0) return lis;
-    return el.querySelectorAll('[role="menuitem"], [data-animate-dropdown-item="true"]').length;
+  // Zbierz unikalne pozycje menu (NIE mieszaj data-animate-dropdown-item z zagnieżdżonym role="menuitem"!)
+  function getMenuItems(root) {
+    if (!root || !root.querySelectorAll) return [];
+    const lis = Array.from(root.querySelectorAll("li"));
+    if (lis.length >= 2) return lis;
+    const dd = Array.from(root.querySelectorAll('[data-animate-dropdown-item="true"]'));
+    if (dd.length >= 2) return dd;
+    const mi = Array.from(root.querySelectorAll('[role="menuitem"]'));
+    if (mi.length >= 2) return mi;
+    return [];
   }
 
-  function looksLikeRealDropdownMenu(el) {
-    if (!el || el.nodeType !== 1 || !el.isConnected) return false;
-    if (isForbiddenZone(el)) return false;
-    if (el.querySelector(".wak-workspace, #side, #main, #pane-side, header, footer, .message-in, .message-out")) return false;
-    if (isRealMediaEditor(el) || isEmojiPanel(el)) return false;
+  function findLCA(els) {
+    if (!els || els.length === 0) return null;
+    let cur = els[0];
+    while (cur && cur !== document.body && cur.id !== "app") {
+      if (els.every(e => cur.contains(e))) return cur;
+      cur = cur.parentElement;
+    }
+    return null;
+  }
 
+  function isDisallowedMenuText(el) {
     const txt = (el.textContent || "").toLowerCase();
     if (
       txt.includes("pobierz whatsapp") ||
@@ -313,105 +349,80 @@
       txt.includes("pełne szyfrowanie") ||
       txt.includes("end-to-end encrypted")
     ) {
-      return false;
+      return true;
     }
-    if (txt.includes("zdjęcia i filmy") && txt.includes("dokument") && txt.includes("ankieta")) return false;
-    if (txt.includes("photos & videos") && txt.includes("document") && txt.includes("poll")) return false;
-
-    if (hasLargeIllustrationOrHeading(el)) return false;
-
-    const strictItems = countStrictMenuItems(el);
-    if (strictItems >= 2 && strictItems <= 25) return true;
-
-    if (isInsideAppPortalSpan(el) && !isPersistentPortalHost(el)) {
-      const r = el.getBoundingClientRect();
-      if (r.width >= 100 && r.width <= 340 && r.height >= 64 && r.height <= 680) {
-        const btns = Array.from(el.querySelectorAll('button, [role="button"]')).filter(b => {
-          const br = b.getBoundingClientRect();
-          const t = (b.textContent || "").trim();
-          return br.height >= 24 && br.height <= 64 && br.width >= 80 && t.length >= 2 && t.length <= 55;
-        });
-        if (btns.length >= 2 && btns.length <= 22) {
-          const ys = btns.map(b => Math.round(b.getBoundingClientRect().top));
-          if (Math.max(...ys) - Math.min(...ys) >= 28) return true;
-        }
-      }
-    }
-
+    if (txt.includes("zdjęcia i filmy") && txt.includes("dokument") && txt.includes("ankieta")) return true;
+    if (txt.includes("photos & videos") && txt.includes("document") && txt.includes("poll")) return true;
     return false;
   }
 
-  // Znajdź WŁAŚCIWĄ KARTĘ menu (`cardEl` z tłem/cieniem i pozycjami `<li>`),
-  // NIGDY nie wspinając się do pustego stałego hosta `0x0` pod `#app > div > span`!
-  function resolveMenuCard(node) {
+  // KLUCZOWA NAPRAWA v5:
+  // Zaczynamy od FAKTYCZNYCH pozycji menu (<li> / [data-animate-dropdown-item="true"] / [role="menuitem"]),
+  // wyznaczamy ich najciaśniejszego wspólnego przodka `listEl`, a dopiero stamtąd szukamy najbliższej wizualnej karty `cardEl`!
+  // Dzięki temu NIGDY nie łapiemy zewnętrznego wrappera Floating-UI / [role="application"] z position:absolute w środku!
+  function resolveMenuFromNode(node) {
     if (!node || node.nodeType !== 1 || !node.isConnected) return null;
     if (isForbiddenZone(node)) return null;
 
-    let menuCore = null;
-    const ul = node.tagName === "UL" ? node : (node.closest ? node.closest("ul") : null);
-    if (ul && looksLikeRealDropdownMenu(ul)) {
-      menuCore = ul;
-    }
+    // Znajdź rozsądny podkontener zawierający wszystkie pozycje tego dropdownu
+    let scope = null;
+    const item = node.matches && node.matches('li, [data-animate-dropdown-item="true"], [role="menuitem"]')
+      ? node
+      : (node.closest ? node.closest('li, [data-animate-dropdown-item="true"], [role="menuitem"]') : null);
 
-    if (!menuCore && node.closest) {
-      const roleEl = node.closest('[role="menu"], [role="application"], .wak-menu-fit');
-      if (roleEl && looksLikeRealDropdownMenu(roleEl)) {
-        menuCore = roleEl;
+    if (item) {
+      let p = item.parentElement;
+      for (let d = 0; d < 6 && p && p !== document.body && p.id !== "app"; d++, p = p.parentElement) {
+        if (isForbiddenZone(p) || isAppPortalSpan(p)) break;
+        if (p.querySelector(".wak-workspace, #side, #main, #pane-side")) break;
+        if (getMenuItems(p).length >= 2) {
+          scope = p;
+          break;
+        }
       }
+    } else if (!node.querySelector(".wak-workspace, #side, #main, #pane-side") && getMenuItems(node).length >= 2) {
+      scope = node;
     }
 
-    if (!menuCore && looksLikeRealDropdownMenu(node)) {
-      menuCore = node;
-    }
+    if (!scope || isForbiddenZone(scope)) return null;
+    if (isRealMediaEditor(scope) || isEmojiPanel(scope)) return null;
+    if (isDisallowedMenuText(scope) || hasLargeIllustrationOrHeading(scope)) return null;
 
-    if (!menuCore) return null;
+    const items = getMenuItems(scope);
+    if (items.length < 2 || items.length > 25) return null;
 
+    const listEl = findLCA(items);
+    if (!listEl || isForbiddenZone(listEl) || listEl === document.body || listEl.id === "app") return null;
+
+    // Wspnij się max 4 poziomy od `listEl` TYLKO do najbliższej karty z realnym tłem / cieniem (nie wyżej!)
     const vw = window.innerWidth || 384;
     const vh = getVh();
+    let cardEl = listEl;
+    let cur = listEl;
 
-    // Zaczynamy od `menuCore` (najczęściej <ul>) i szukamy najbliższego wrappera-karty z tłem/cieniem lub role="application".
-    // Zatrzymujemy się PRZED stałym hostem `0x0`, PRZED pełnoekranowym backdropem i PRZED `<span>`.
-    let cardEl = menuCore;
-    let cur = menuCore.parentElement;
-
-    for (let depth = 0; depth < 5 && cur && cur !== document.body && cur.id !== "app"; depth++, cur = cur.parentElement) {
+    for (let depth = 0; depth <= 4 && cur && cur !== document.body && cur.id !== "app"; depth++, cur = cur.parentElement) {
       if (isForbiddenZone(cur) || isAppPortalSpan(cur)) break;
       if (cur.querySelector(".wak-workspace, #side, #main, #pane-side")) break;
 
       const r = cur.getBoundingClientRect();
-      const isFullScreenBackdrop = r.width >= vw - 8 && r.height >= vh - 8;
-      if (isFullScreenBackdrop) {
+      if (r.width >= vw - 8 && r.height >= vh - 8) {
         if (cur.getAttribute("data-wak-mf-backdrop") !== "1") {
           cur.setAttribute("data-wak-mf-backdrop", "1");
         }
         break;
       }
 
-      // Nie wspinaj się na stałego hosta bezpośrednio pod <span>, jeśli już mamy dobrą kartę z tłem albo `cur` ma 0x0!
-      if (isPersistentPortalHost(cur)) {
-        const curHasCardLook = hasVisibleBgOrShadow(cur) && r.width >= 80 && r.height >= 40;
-        if (!curHasCardLook) break;
+      if (depth > 0 && isPersistentPortalHost(cur) && !hasVisibleBg(cur)) {
+        break;
       }
 
-      const role = (cur.getAttribute("role") || "").toLowerCase();
-      const isCardRole = role === "application" || role === "menu";
-      const hasCardLook = hasVisibleBgOrShadow(cur);
-
-      if (hasCardLook || isCardRole) {
+      if (hasVisibleBgOrShadow(cur)) {
         cardEl = cur;
-        // Jak trafiliśmy na kartę z tłem/cieniem, nie wspinaj się już wyżej na puste wrappery pozycjonujące!
-        if (hasCardLook) break;
-      } else if (cur.childElementCount === 1 && !hasVisibleBgOrShadow(cardEl)) {
-        // Zanim znajdziemy tło karty, możemy przejść przez pojedynczy pośredni wrapper, ale tylko jeśli ma niezerowe tło lub sensowny rozmiar
-        if (r.width >= 60 && r.height >= 40) {
-          cardEl = cur;
-        }
-      } else {
         break;
       }
     }
 
-    return { menuCore, cardEl };
+    return { cardEl, listEl, items };
   }
 
   function sanitizeNodeAttributes(el) {
@@ -474,7 +485,10 @@
     else if (el.hasAttribute("data-wak-media-editor")) reason = "media-editor";
     else if (el.hasAttribute("data-wak-emoji-panel")) reason = "emoji-panel";
     else if (el.hasAttribute("data-wak-emoji-closing")) reason = "emoji-closing";
+    else if (el.hasAttribute("data-wak-emoji-body")) reason = "emoji-body";
+    else if (el.hasAttribute("data-wak-emoji-shell")) reason = "emoji-shell";
     else if (el.classList.contains("wak-emoji-panel")) reason = "class-emoji-panel";
+    else if (el.classList.contains("wak-menu-fit")) reason = "wak-menu-fit";
 
     if (reason) {
       el.classList.remove("wak-emoji-panel", "wak-menu-fit");
@@ -488,18 +502,9 @@
       ["--wak-vsf-left", "--wak-vsf-top", "--wak-vsf-stage-h", "--wak-vsf-media-h", "--wak-mef-media-maxh"].forEach(v =>
         el.style.removeProperty(v)
       );
-      if (
-        el.style.zIndex === "9800" ||
-        el.style.zIndex === "9900" ||
-        el.style.opacity === "0" ||
-        el.style.visibility === "hidden" ||
-        el.style.display === "none" ||
-        el.style.pointerEvents === "none" ||
-        el.style.height === "0px" ||
-        el.style.top === "auto"
-      ) {
-        FOREIGN_PROPS.forEach(p => el.style.removeProperty(p));
-      }
+      FOREIGN_PROPS.forEach(p => {
+        if (el.style.getPropertyValue(p)) el.style.removeProperty(p);
+      });
     }
 
     if (el.hasAttribute("data-wak-vsf-anc")) el.removeAttribute("data-wak-vsf-anc");
@@ -512,19 +517,20 @@
     if (!cardEl || !cardEl.isConnected || isForbiddenZone(cardEl)) return;
     let rescuedReason = null;
 
+    // 1. Karta i przodkowie do #app
     let cur = cardEl;
-    for (let depth = 0; depth < 7 && cur && cur !== document.body && cur.id !== "app"; depth++, cur = cur.parentElement) {
+    for (let depth = 0; depth < 8 && cur && cur !== document.body && cur.id !== "app"; depth++, cur = cur.parentElement) {
       if (isForbiddenZone(cur)) break;
       const r = cleanForeignMarksOnNode(cur);
       if (r && !rescuedReason) rescuedReason = r;
     }
 
-    cardEl.querySelectorAll(
-      '[data-wak-emoji-closing="1"], [data-wak-emoji-panel="1"], [data-wak-vsf-editor="1"], [data-wak-mef-editor="1"], [data-wak-media-editor="1"], .wak-emoji-panel'
-    ).forEach(el => {
+    // 2. Wszyscy potomkowie wewnątrz karty (zabezpiecz przed v6.8 oznaczając notemoji i zdejmując obce style!)
+    const allDesc = cardEl.querySelectorAll("*");
+    for (const el of allDesc) {
       const r = cleanForeignMarksOnNode(el);
       if (r && !rescuedReason) rescuedReason = r;
-    });
+    }
 
     if (rescuedReason) {
       rescuedCount++;
@@ -538,19 +544,24 @@
     }
   }
 
-  function markInnerChain(cardEl, menuCore) {
-    let cur = menuCore;
+  function markInternalHierarchy(cardEl, listEl, items) {
+    // Oznacz listę pozycji
+    if (listEl.getAttribute("data-wak-mf-list") !== "1") listEl.setAttribute("data-wak-mf-list", "1");
+
+    // Oznacz KAŻDY pośredni kontener między `listEl` a `cardEl` (żeby żaden pośredni `position:absolute` ani `scale(0)` nie ciął listy!)
+    let cur = listEl.parentElement;
     while (cur && cur !== cardEl && cardEl.contains(cur)) {
       if (cur.getAttribute("data-wak-mf-inner") !== "1") cur.setAttribute("data-wak-mf-inner", "1");
-      if (cur.getAttribute("data-wak-mef-notemoji") !== "1") cur.setAttribute("data-wak-mef-notemoji", "1");
       cur = cur.parentElement;
     }
-    // Jeśli w środku `cardEl` są jakieś bezpośrednie `position: absolute` divy owijające menu, też sprowadź je do normalnego przepływu
-    const kids = cardEl.children;
-    for (const ch of kids) {
-      if (ch.nodeType !== 1) continue;
-      if (ch.contains(menuCore) || ch === menuCore) {
-        if (ch.getAttribute("data-wak-mf-inner") !== "1") ch.setAttribute("data-wak-mf-inner", "1");
+
+    // Oznacz same pozycje menu i ewentualne bezpośrednie wrappery między `items` a `listEl`
+    for (const it of items) {
+      if (it.getAttribute("data-wak-mf-item") !== "1") it.setAttribute("data-wak-mf-item", "1");
+      let p = it.parentElement;
+      while (p && p !== listEl && listEl.contains(p)) {
+        if (p.getAttribute("data-wak-mf-inner") !== "1") p.setAttribute("data-wak-mf-inner", "1");
+        p = p.parentElement;
       }
     }
   }
@@ -560,24 +571,7 @@
     while (p && p !== document.documentElement && p !== document.body && p.id !== "app") {
       if (p.classList.contains("wak-workspace") || p.querySelector(".wak-workspace, #side, #main")) break;
       if (p.getAttribute("data-wak-mef-notemoji") !== "1") p.setAttribute("data-wak-mef-notemoji", "1");
-      const cs = getComputedStyle(p);
-      const lowZ = cs.zIndex && cs.zIndex !== "auto" && Number(cs.zIndex) < 9750;
-      const clips = cs.overflow === "hidden" || cs.overflowX === "hidden" || cs.overflowY === "hidden" || cs.overflow === "clip";
-      const hasBlockingProp =
-        lowZ ||
-        clips ||
-        (cs.transform && cs.transform !== "none") ||
-        (cs.translate && cs.translate !== "none") ||
-        (cs.contain && cs.contain !== "none") ||
-        (cs.clipPath && cs.clipPath !== "none") ||
-        (cs.filter && cs.filter !== "none") ||
-        (cs.backdropFilter && cs.backdropFilter !== "none") ||
-        Number(cs.opacity) < 0.9 ||
-        cs.visibility === "hidden";
-
-      if (hasBlockingProp) {
-        if (p.getAttribute("data-wak-mf-anc") !== "1") p.setAttribute("data-wak-mf-anc", "1");
-      }
+      if (p.getAttribute("data-wak-mf-anc") !== "1") p.setAttribute("data-wak-mf-anc", "1");
       p = p.parentElement;
     }
   }
@@ -585,14 +579,16 @@
   function releaseCard(cardEl) {
     if (!cardEl) return;
     cardEl.removeAttribute("data-wak-mf-card");
+    cardEl.removeAttribute("data-wak-mf-list");
     cardEl.removeAttribute("data-wak-mf-fallbackbg");
     cardEl.style.removeProperty("--wak-mf-left");
     cardEl.style.removeProperty("--wak-mf-top");
     delete cardEl.dataset.wakMfPlaced;
     if (cardEl.querySelectorAll) {
-      cardEl.querySelectorAll('[data-wak-mf-inner="1"], [data-wak-mf-menu="1"]').forEach(el => {
+      cardEl.querySelectorAll('[data-wak-mf-inner="1"], [data-wak-mf-list="1"], [data-wak-mf-item="1"]').forEach(el => {
         el.removeAttribute("data-wak-mf-inner");
-        el.removeAttribute("data-wak-mf-menu");
+        el.removeAttribute("data-wak-mf-list");
+        el.removeAttribute("data-wak-mf-item");
       });
     }
     activeCards.delete(cardEl);
@@ -601,7 +597,7 @@
   function cleanupClosedCards() {
     let anyOpen = false;
     Array.from(activeCards).forEach(card => {
-      if (!card || !card.isConnected || countStrictMenuItems(card) === 0) {
+      if (!card || !card.isConnected || getMenuItems(card).length < 2) {
         releaseCard(card);
       } else {
         anyOpen = true;
@@ -620,14 +616,14 @@
 
   function positionCardInViewport(cardEl) {
     if (!cardEl || !cardEl.isConnected) return;
-    if (countStrictMenuItems(cardEl) === 0) {
+    const items = getMenuItems(cardEl);
+    if (items.length < 2) {
       releaseCard(cardEl);
       return;
     }
 
-    // Jeśli sama karta (ani jej pierwsze dziecko) nie ma tła, dodaj ciemne tło WA, żeby napisy nie wisiały gołe na czacie
-    const hasBg = hasVisibleBgOrShadow(cardEl) || (cardEl.firstElementChild && hasVisibleBgOrShadow(cardEl.firstElementChild));
-    if (!hasBg) {
+    // Sprawdź tło wyłącznie na samej karcie (nie na dziecku, które mogło zniknąć)
+    if (!hasVisibleBg(cardEl)) {
       if (cardEl.getAttribute("data-wak-mf-fallbackbg") !== "1") cardEl.setAttribute("data-wak-mf-fallbackbg", "1");
     } else if (cardEl.hasAttribute("data-wak-mf-fallbackbg")) {
       cardEl.removeAttribute("data-wak-mf-fallbackbg");
@@ -692,18 +688,16 @@
   }
 
   function processMenu(node) {
-    const resolved = resolveMenuCard(node);
+    const resolved = resolveMenuFromNode(node);
     if (!resolved) return false;
 
-    const { menuCore, cardEl } = resolved;
+    const { cardEl, listEl, items } = resolved;
     const isNew = !activeCards.has(cardEl);
 
     cardEl.setAttribute("data-wak-mf-card", "1");
     cardEl.setAttribute("data-wak-mef-notemoji", "1");
-    menuCore.setAttribute("data-wak-mf-menu", "1");
-    menuCore.setAttribute("data-wak-mef-notemoji", "1");
 
-    markInnerChain(cardEl, menuCore);
+    markInternalHierarchy(cardEl, listEl, items);
 
     sanitizeNodeAttributes(cardEl);
     const targets = cardEl.querySelectorAll("[aria-label], [title], [data-icon], svg title");
@@ -717,9 +711,12 @@
     positionCardInViewport(cardEl);
 
     if (isNew) {
-      [30, 110, 250].forEach(ms => {
+      [25, 90, 200, 380].forEach(ms => {
         setTimeout(() => {
-          if (cardEl.isConnected && countStrictMenuItems(cardEl) > 0) {
+          if (cardEl.isConnected && getMenuItems(cardEl).length >= 2) {
+            const freshItems = getMenuItems(cardEl);
+            const freshList = findLCA(freshItems) || listEl;
+            markInternalHierarchy(cardEl, freshList, freshItems);
             rescueFromForeignScripts(cardEl);
             freeCardAncestors(cardEl);
             positionCardInViewport(cardEl);
@@ -735,7 +732,7 @@
   function repositionAllActive() {
     cleanupClosedCards();
     activeCards.forEach(c => {
-      if (c && c.isConnected && countStrictMenuItems(c) > 0) {
+      if (c && c.isConnected && getMenuItems(c).length >= 2) {
         rescueFromForeignScripts(c);
         freeCardAncestors(c);
         positionCardInViewport(c);
@@ -753,10 +750,11 @@
 
   function scanAllOpenMenusSync() {
     cleanupClosedCards();
-    const candidates = document.querySelectorAll('ul, [role="menu"], [role="application"], .wak-menu-fit');
+    const candidates = document.querySelectorAll('ul, [data-animate-dropdown-item="true"], [role="menuitem"], [role="menu"], [role="application"]');
     let found = false;
     for (const el of candidates) {
       if (isForbiddenZone(el)) continue;
+      if (el.closest('[data-wak-mf-card="1"]')) continue;
       if (processMenu(el)) found = true;
     }
     if (found) scheduleReposition();
@@ -765,10 +763,10 @@
   function buildChainDebug(el) {
     const out = [];
     let c = el;
-    for (let i = 0; i < 6 && c && c !== document.body; i++, c = c.parentElement) {
+    for (let i = 0; i < 7 && c && c !== document.body; i++, c = c.parentElement) {
       const r = c.getBoundingClientRect();
       const cs = getComputedStyle(c);
-      out.push(`${c.tagName}[d=${cs.display},pos=${cs.position},ov=${cs.overflow},op=${cs.opacity},${Math.round(r.width)}x${Math.round(r.height)}]`);
+      out.push(`${c.tagName}[d=${cs.display},pos=${cs.position},ov=${cs.overflowY},op=${cs.opacity},tr=${cs.transform === "none" ? "0" : "T"},${Math.round(r.width)}x${Math.round(r.height)}]`);
     }
     return out;
   }
@@ -793,26 +791,30 @@
       tapCheckTimer = setTimeout(() => {
         tapCheckTimer = 0;
         scanAllOpenMenusSync();
-        const open = Array.from(activeCards).filter(c => c && c.isConnected && countStrictMenuItems(c) > 0);
+        const open = Array.from(activeCards).filter(c => c && c.isConnected && getMenuItems(c).length >= 2);
         if (open.length > 0) {
           const card = open[0];
           const pr = card.getBoundingClientRect();
-          const ul = card.tagName === "UL" ? card : card.querySelector("ul");
-          const ur = ul ? ul.getBoundingClientRect() : null;
+          const items = getMenuItems(card);
+          const list = findLCA(items);
+          const lr = list ? list.getBoundingClientRect() : null;
+          const fi = items[0];
+          const fr = fi ? fi.getBoundingClientRect() : null;
           const payload = {
             btn: lbl || "?",
             card: `${card.tagName} (${Math.round(pr.left)},${Math.round(pr.top)} ${Math.round(pr.width)}x${Math.round(pr.height)})`,
-            ul: ur ? `${Math.round(ur.width)}x${Math.round(ur.height)}` : "none",
-            items: countStrictMenuItems(card),
+            list: lr ? `${list.tagName} (${Math.round(lr.width)}x${Math.round(lr.height)})` : "none",
+            items: items.length,
+            firstItem: fi ? `${Math.round(fr.width)}x${Math.round(fr.height)} "${(fi.textContent || "").trim().slice(0, 22)}"` : "none",
             sanitized: sanitizedCount,
             rescued: `${rescuedCount} (${lastRescuedReason})`
           };
-          if (pr.width < 40 || pr.height < 40) {
-            payload.chain = buildChainDebug(ul || card);
+          if (pr.height < 100 || (fr && fr.height < 16)) {
+            payload.chain = buildChainDebug(fi || list || card);
           }
-          console.log("[WAk Menu Fix v4] OK:", payload);
+          console.log("[WAk Menu Fix v5] OK:", payload);
         }
-      }, 240);
+      }, 280);
     }
   }
 
@@ -820,11 +822,11 @@
   window.addEventListener("click", recordTriggerFromEvent, { capture: true, passive: true });
 
   function hookBack() {
-    if (window.__wakHandleBack && window.__wakHandleBack.__mfV4Wrapped) return;
+    if (window.__wakHandleBack && window.__wakHandleBack.__mfV5Wrapped) return;
     const prev = window.__wakHandleBack;
     const wrapped = function () {
       cleanupClosedCards();
-      const hasOpen = Array.from(activeCards).some(c => c && c.isConnected && countStrictMenuItems(c) > 0);
+      const hasOpen = Array.from(activeCards).some(c => c && c.isConnected && getMenuItems(c).length >= 2);
       if (hasOpen) {
         document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
         setTimeout(cleanupClosedCards, 120);
@@ -832,7 +834,7 @@
       }
       return typeof prev === "function" ? prev() : false;
     };
-    wrapped.__mfV4Wrapped = true;
+    wrapped.__mfV5Wrapped = true;
     window.__wakHandleBack = wrapped;
   }
 
@@ -843,10 +845,10 @@
       if (m.type === "attributes") {
         const t = m.target;
         if (!t || t.nodeType !== 1 || isForbiddenZone(t)) continue;
-        if (t.hasAttribute("data-wak-mf-card") || t.closest('[data-wak-mf-card="1"]')) {
+        const card = t.hasAttribute("data-wak-mf-card") ? t : (t.closest ? t.closest('[data-wak-mf-card="1"]') : null);
+        if (card) {
           sanitizeNodeAttributes(t);
-          const card = t.hasAttribute("data-wak-mf-card") ? t : t.closest('[data-wak-mf-card="1"]');
-          if (card) rescueFromForeignScripts(card);
+          rescueFromForeignScripts(card);
           touched = true;
         } else if (processMenu(t)) {
           touched = true;
@@ -864,9 +866,9 @@
               continue;
             }
             if (n.querySelectorAll) {
-              const subs = n.querySelectorAll('ul, [role="menu"], [role="application"], .wak-menu-fit');
-              for (const sm of subs) {
-                if (processMenu(sm)) touched = true;
+              const firstItem = n.querySelector('li, [data-animate-dropdown-item="true"], [role="menuitem"]');
+              if (firstItem && processMenu(firstItem)) {
+                touched = true;
               }
             }
           }
@@ -881,15 +883,17 @@
     cleanupClosedCards();
     const cards = Array.from(activeCards).map(c => {
       const r = c.getBoundingClientRect();
-      return `${c.tagName}(${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)} items=${countStrictMenuItems(c)})`;
+      return `${c.tagName}(${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)} items=${getMenuItems(c).length})`;
     });
+    const firstCard = Array.from(activeCards)[0];
+    const fi = firstCard ? getMenuItems(firstCard)[0] : null;
     const info = {
-      ver: "MF-v4",
+      ver: "MF-v5",
       sanitizedCount,
       rescued: `${rescuedCount} (${lastRescuedReason})`,
       lastTrigger: lastTriggerLabel || "none",
       activeCards: cards,
-      chain: activeCards.size > 0 ? buildChainDebug(Array.from(activeCards)[0]) : []
+      chain: fi ? buildChainDebug(fi) : (firstCard ? buildChainDebug(firstCard) : [])
     };
     console.log("[WAk Menu Diag]", info);
     return info;
@@ -905,10 +909,14 @@
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["aria-label", "title", "data-icon", "class", "style", "data-wak-vsf-editor", "data-wak-mef-editor", "data-wak-emoji-panel", "data-wak-emoji-closing"]
+      attributeFilter: [
+        "aria-label", "title", "data-icon", "class", "style",
+        "data-wak-vsf-editor", "data-wak-mef-editor", "data-wak-media-editor",
+        "data-wak-emoji-panel", "data-wak-emoji-closing", "data-wak-emoji-body", "data-wak-emoji-shell"
+      ]
     });
     scanAllOpenMenusSync();
-    console.log("[WAk Menu Fix v4] Aktywny!");
+    console.log("[WAk Menu Fix v5] Aktywny!");
   }
 
   start();
