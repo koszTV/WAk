@@ -1,201 +1,129 @@
 (() => {
-  if (window.__wakCallCheckV3) return;
+  if (window.__wakCallCheckV4) return;
+  window.__wakCallCheckV4 = true;
   window.__wakCallCheckV3 = true;
   window.__wakCallCheckV2 = true;
   window.__wakCallCheckV1 = true;
 
-  let envDone = false;
-  let fiberLogged = false;
+  let ran = false;
 
-  function testBlobWorker() {
-    return new Promise(resolve => {
-      let settled = false;
-      const done = val => {
-        if (!settled) {
-          settled = true;
-          resolve(val);
-        }
-      };
-      setTimeout(() => done("timeout"), 1200);
-      try {
-        const code = `
-          const uad = self.navigator.userAgentData;
-          self.postMessage({
-            ua: self.navigator.userAgent,
-            plat: self.navigator.platform,
-            uad: uad ? (uad.platform + "/mob=" + uad.mobile) : "brak",
-            hasRTC: typeof RTCPeerConnection !== "undefined"
-          });
-        `;
-        const blob = new Blob([code], { type: "application/javascript" });
-        const url = URL.createObjectURL(blob);
-        const w = new Worker(url);
-        w.onmessage = ev => {
-          try { w.terminate(); URL.revokeObjectURL(url); } catch (_) {}
-          done(ev.data);
-        };
-        w.onerror = ev => {
-          try { w.terminate(); URL.revokeObjectURL(url); } catch (_) {}
-          done("err:" + (ev.message || "worker"));
-        };
-      } catch (e) {
-        done("catch:" + e.message);
-      }
-    });
-  }
+  async function runCheckAndUnlockTest() {
+    if (ran) return;
+    ran = true;
 
-  function scanWhatsAppModules() {
-    const out = {
-      hasRequire: typeof window.require === "function",
-      hasD: typeof window.__d === "function",
-      hasWebpack: Array.isArray(window.webpackChunkwhatsapp_web_client),
-      matchedMods: [],
-      checks: []
-    };
-
-    if (typeof window.require !== "function") return out;
-
+    // 1. Sprawdz naglowki COOP / COEP bezposrednio z serwera web.whatsapp.com
+    let headersInfo = "err";
     try {
-      const dbg = window.require("__debug");
-      const map = dbg && (dbg.modulesMap || dbg.modules);
-      if (!map || typeof map !== "object") {
-        out.debugInfo = "brak modulesMap";
-        return out;
-      }
-
-      const allNames = Object.keys(map);
-      out.totalMods = allNames.length;
-
-      const prioRe = /(voip|call).*(support|browser|compat|eligib|capab|gating|check|web)|browser.*(voip|call|support)/i;
-      const broadRe = /(voip|calling)/i;
-
-      const prio = allNames.filter(n => prioRe.test(n)).slice(0, 20);
-      const broad = allNames.filter(n => broadRe.test(n) && !prio.includes(n)).slice(0, 20);
-
-      out.matchedMods = prio.concat(broad.slice(0, 10));
-
-      const toInspect = prio.slice(0, 12);
-      for (const name of toInspect) {
-        try {
-          const mod = window.require(name);
-          if (!mod || (typeof mod !== "object" && typeof mod !== "function")) continue;
-          const keys = Object.keys(mod);
-          for (const k of keys) {
-            if (!/(support|browser|compat|eligib|can.*call|voip|reason|check|enabl|web)/i.test(k)) continue;
-            const v = mod[k];
-            if (typeof v === "boolean" || typeof v === "string" || typeof v === "number") {
-              out.checks.push(`${name}.${k}=${JSON.stringify(v)}`);
-            } else if (typeof v === "function") {
-              let resStr = "";
-              if (v.length === 0 && /^(is|can|has|get|supports|check)/i.test(k)) {
-                try {
-                  const r = v();
-                  if (typeof r === "boolean" || typeof r === "string" || typeof r === "number" || r === null || r === undefined) {
-                    resStr = ` => ${JSON.stringify(r)}`;
-                  }
-                } catch (ce) {
-                  resStr = ` => ERR(${ce.message})`;
-                }
-              }
-              const src = Function.prototype.toString.call(v).replace(/\s+/g, " ").slice(0, 240);
-              out.checks.push(`${name}.${k}()${resStr} | ${src}`);
-            }
-            if (out.checks.length >= 18) break;
-          }
-        } catch (_) {}
-        if (out.checks.length >= 18) break;
-      }
+      const resp = await fetch(location.href, {
+        cache: "no-store",
+        credentials: "same-origin"
+      });
+      const coop = resp.headers.get("cross-origin-opener-policy") || "BRAK";
+      const coep = resp.headers.get("cross-origin-embedder-policy") || "BRAK";
+      const corp = resp.headers.get("cross-origin-resource-policy") || "BRAK";
+      headersInfo = `status=${resp.status}, COOP=${coop}, COEP=${coep}, CORP=${corp}`;
     } catch (e) {
-      out.err = e.message;
+      headersInfo = "fetch_err:" + e.message;
     }
 
-    return out;
-  }
+    // 2. Sprawdz, czy silnik V8 w WebView ma jakakolwiek obsluge pamieci wspoldzielonej WASM
+    let wasmShared = "ok";
+    try {
+      new WebAssembly.Memory({ initial: 1, maximum: 2, shared: true });
+    } catch (e) {
+      wasmShared = "err:" + e.name + ":" + e.message;
+    }
 
-  async function runDiagnostics() {
-    if (envDone) return;
-    envDone = true;
-
-    const workerRes = await testBlobWorker();
-
-    const api = {
-      SharedWorker: typeof SharedWorker !== "undefined",
-      Worker: typeof Worker !== "undefined",
-      gdm: !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia),
-      setSinkId: !!(window.HTMLMediaElement && HTMLMediaElement.prototype && "setSinkId" in HTMLMediaElement.prototype),
-      pip: !!document.pictureInPictureEnabled,
-      docPip: "documentPictureInPicture" in window,
-      mediaRec: typeof MediaRecorder !== "undefined",
-      trackGen: typeof MediaStreamTrackGenerator !== "undefined",
-      audioEnc: typeof AudioEncoder !== "undefined",
-      transceiver: !!(window.RTCPeerConnection && RTCPeerConnection.prototype && "addTransceiver" in RTCPeerConnection.prototype),
-      locks: !!navigator.locks,
-      bc: typeof BroadcastChannel !== "undefined",
-      storageDir: !!(navigator.storage && navigator.storage.getDirectory),
-      worker: workerRes
-    };
-
-    console.log("[WAk Call Check v3] API:", JSON.stringify(api));
-
-    const mods = scanWhatsAppModules();
-    console.log("[WAk Call Check v3] MODS:", JSON.stringify({
-      req: mods.hasRequire,
-      d: mods.hasD,
-      wp: mods.hasWebpack,
-      total: mods.totalMods || 0,
-      names: mods.matchedMods,
-      err: mods.err || mods.debugInfo || ""
+    console.log("[WAk Call Check v4] SAB_CHECK:", JSON.stringify({
+      coi: !!window.crossOriginIsolated,
+      sab: typeof SharedArrayBuffer !== "undefined",
+      atomics: typeof Atomics !== "undefined",
+      wasmShared,
+      headers: headersInfo
     }));
 
-    if (mods.checks && mods.checks.length > 0) {
-      mods.checks.forEach((c, idx) => {
-        console.log(`[WAk Call Check v3] CHK${idx}:`, c);
-      });
-    }
-  }
-
-  function inspectDisabledCallButtonFiber() {
-    if (fiberLogged) return;
-    const header = document.querySelector("#main header");
-    if (!header) return;
-
-    const btns = Array.from(header.querySelectorAll('button, [role="button"]'));
-    const target = btns.find(b => {
-      const a = (b.getAttribute("aria-label") || "") + " " + (b.getAttribute("title") || "");
-      return /nie obsługuje|doesn.?t support|połącz|call/i.test(a) || b.disabled;
-    });
-    if (!target) return;
-
-    fiberLogged = true;
-    const fiberKey = Object.keys(target).find(k => k.startsWith("__reactFiber$") || k.startsWith("__reactInternalInstance$"));
-    if (!fiberKey) {
-      console.log("[WAk Call Check v3] FIBER: brak klucza React na przycisku");
+    // 3. Zajrzyj WYŁĄCZNIE w istniejący moduł WAWebVoipGatingUtils (zero spamu bledow!)
+    if (typeof window.require !== "function") {
+      console.log("[WAk Call Check v4] GATING: brak window.require");
       return;
     }
 
-    const trail = [];
-    let f = target[fiberKey];
-    for (let i = 0; i < 14 && f; i++, f = f.return) {
-      const t = f.type;
-      const name = typeof t === "string"
-        ? t
-        : (t && (t.displayName || t.name)) || "anon";
-      const props = f.memoizedProps || {};
-      const interesting = {};
-      for (const k of Object.keys(props)) {
-        if (/disabl|support|reason|call|voip|browser|eligib|tooltip|aria|title|gating/i.test(k)) {
-          const val = props[k];
-          if (typeof val === "boolean" || typeof val === "string" || typeof val === "number") {
-            interesting[k] = val;
+    try {
+      const mod = window.require("WAWebVoipGatingUtils");
+      if (!mod) {
+        console.log("[WAk Call Check v4] GATING: brak modulu WAWebVoipGatingUtils");
+        return;
+      }
+
+      const fnReason = mod.getUnsupportedBrowserReason;
+      const reasonBefore = typeof fnReason === "function" ? fnReason() : "brak_fn";
+      const reasonSrc = typeof fnReason === "function"
+        ? Function.prototype.toString.call(fnReason).replace(/\s+/g, " ").slice(0, 600)
+        : "brak";
+
+      const browserKeys = Object.keys(mod).filter(k => /browser|support|sab|shared|array|reason|eligib/i.test(k));
+      const keySummary = {};
+      for (const k of browserKeys) {
+        const v = mod[k];
+        if (typeof v === "function" && v.length === 0) {
+          try {
+            keySummary[k] = v();
+          } catch (e) {
+            keySummary[k] = "ERR:" + e.message;
+          }
+        } else {
+          keySummary[k] = typeof v;
+        }
+      }
+
+      console.log("[WAk Call Check v4] GATING_SRC:", reasonSrc);
+      console.log("[WAk Call Check v4] GATING_KEYS:", JSON.stringify({
+        reasonBefore,
+        keys: keySummary
+      }));
+
+      // 4. Test obejscia samej blokady przycisku (zeby zobaczyc, czy dzwonienie po kliku faktycznie wymaga SAB)
+      const patchResults = {};
+      const desc = Object.getOwnPropertyDescriptor(mod, "getUnsupportedBrowserReason");
+      if (desc && (desc.writable || desc.configurable)) {
+        try {
+          Object.defineProperty(mod, "getUnsupportedBrowserReason", {
+            value: () => null,
+            writable: true,
+            configurable: true
+          });
+          patchResults.reasonPatched = true;
+          patchResults.reasonAfter = mod.getUnsupportedBrowserReason();
+        } catch (e) {
+          patchResults.reasonPatched = "err:" + e.message;
+        }
+      } else {
+        patchResults.reasonPatched = "frozen_or_nonwritable";
+      }
+
+      for (const k of browserKeys) {
+        if (k === "getUnsupportedBrowserReason") continue;
+        if (/isBrowserSupported|isVoipBrowserSupported|supportsWebCalling|isCallingSupported/i.test(k) && keySummary[k] === false) {
+          const d = Object.getOwnPropertyDescriptor(mod, k);
+          if (d && (d.writable || d.configurable)) {
+            try {
+              Object.defineProperty(mod, k, {
+                value: () => true,
+                writable: true,
+                configurable: true
+              });
+              patchResults[k] = "patched->true";
+            } catch (e) {
+              patchResults[k] = "err:" + e.message;
+            }
           }
         }
       }
-      if (Object.keys(interesting).length > 0 || (typeof t !== "string" && name !== "anon")) {
-        trail.push({ i, name, props: interesting });
-      }
-    }
 
-    console.log("[WAk Call Check v3] FIBER:", JSON.stringify(trail));
+      console.log("[WAk Call Check v4] PATCH_TEST:", JSON.stringify(patchResults));
+    } catch (e) {
+      console.log("[WAk Call Check v4] GATING_ERR:", e.message);
+    }
   }
 
   function start() {
@@ -203,16 +131,8 @@
       setTimeout(start, 100);
       return;
     }
-    setTimeout(runDiagnostics, 1800);
-
-    const obs = new MutationObserver(() => {
-      if (!fiberLogged && document.querySelector("#main header")) {
-        setTimeout(inspectDisabledCallButtonFiber, 500);
-      }
-    });
-    obs.observe(document.body, { childList: true, subtree: true });
-
-    console.log("[WAk Call Check v3] Aktywny!");
+    setTimeout(runCheckAndUnlockTest, 1600);
+    console.log("[WAk Call Check v4] Aktywny!");
   }
 
   start();
