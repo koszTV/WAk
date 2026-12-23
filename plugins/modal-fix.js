@@ -1,17 +1,19 @@
 (() => {
-  if (window.__wakModalFixV4) return;
+  if (window.__wakModalFixV5) return;
+  window.__wakModalFixV5 = true;
   window.__wakModalFixV4 = true;
   window.__wakModalFixV3 = true;
   window.__wakModalFixV2 = true;
   window.__wakModalFixV1 = true;
 
-  const STYLE_ID = "wak-modal-fix-v4-style";
+  const STYLE_ID = "wak-modal-fix-v5-style";
   const RESCUE_BAR_ID = "wak-mod-rescue-send";
 
   [
     "wak-modal-fix-v1-style",
     "wak-modal-fix-v2-style",
     "wak-modal-fix-v3-style",
+    "wak-modal-fix-v4-style",
     STYLE_ID
   ].forEach(id => {
     const old = document.getElementById(id);
@@ -88,7 +90,6 @@
     const style = document.createElement("style");
     style.id = STYLE_ID;
     style.textContent = `
-      /* #main nigdy nie kurczy sie pod otwartym modalem */
       html.wak-v62.wak-mod-open .wak-workspace,
       html.wak-v62.wak-mod-open #main,
       html.wak-v62.wak-mef-on.wak-mode-chat.wak-mod-open .wak-workspace,
@@ -97,14 +98,12 @@
         max-height: 100% !important;
       }
 
-      /* Ukryj dolna nawigacje i FAB-y pod otwartym pickerem */
       html.wak-v62.wak-mod-picker-open #wak-bottom-nav,
       html.wak-v62.wak-mod-picker-open #wak-fabs-wrap,
       html.wak-v62.wak-mod-picker-open #wak-calls-fab {
         display: none !important;
       }
 
-      /* Zlam zawierajacy blok przodkow modalu */
       html.wak-v62.wak-mod-on [data-wak-mod-anc="1"] {
         transform: none !important;
         translate: none !important;
@@ -117,7 +116,6 @@
         z-index: 9910 !important;
       }
 
-      /* Tlo modalu (backdrop) */
       html.wak-v62.wak-mod-on [data-wak-mod-backdrop="1"] {
         position: fixed !important;
         inset: 0 !important;
@@ -143,13 +141,12 @@
         pointer-events: auto !important;
       }
 
-      /* Dla pelnoekranowego pickera zero marginesow po bokach — 100% czystego ekranu jak w natywnej apce */
       html.wak-v62.wak-mod-on [data-wak-mod-backdrop="1"][data-wak-mod-for="picker"] {
         padding: 0 !important;
+        margin: 0 !important;
         background: #111b21 !important;
       }
 
-      /* TYP 1: Pelnoekranowy picker kontaktow ("Przekaz wiadomosc do", "Dodaj czlonkow") */
       html.wak-v62.wak-mod-on [data-wak-mod-popup="1"][data-wak-mod-type="picker"] {
         position: relative !important;
         inset: auto !important;
@@ -177,7 +174,6 @@
         z-index: 9925 !important;
       }
 
-      /* KRYTYCZNA NAPRAWA v4: Zaden element wewnatrz modalu (desktop 440/500px!) nie moze wyjsc poza szerokosc ekranu */
       html.wak-v62.wak-mod-on [data-wak-mod-popup="1"] * {
         max-width: 100% !important;
         box-sizing: border-box !important;
@@ -193,7 +189,6 @@
         min-width: 0 !important;
       }
 
-      /* Elementy z wykrytym desktopowym overflowem (> vw) sciskamy do 100% ekranu */
       html.wak-v62.wak-mod-on [data-wak-mod-popup="1"] [data-wak-mod-wide="1"] {
         width: 100% !important;
         max-width: 100% !important;
@@ -202,7 +197,6 @@
         right: auto !important;
       }
 
-      /* Posredni kontener flex wewnatrz pickera */
       html.wak-v62.wak-mod-on [data-wak-mod-popup="1"][data-wak-mod-type="picker"] [data-wak-mod-flex="1"] {
         display: flex !important;
         flex-direction: column !important;
@@ -210,11 +204,11 @@
         min-height: 0 !important;
         width: 100% !important;
         max-width: 100% !important;
+        margin: 0 !important;
         overflow: hidden !important;
         box-sizing: border-box !important;
       }
 
-      /* Prawdziwy scroller listy kontaktow (NIE psuje wysokosci wirtualnej kanwy w srodku!) */
       html.wak-v62.wak-mod-on [data-wak-mod-popup="1"][data-wak-mod-type="picker"] [data-wak-mod-scroll="1"] {
         flex: 1 1 0% !important;
         min-height: 0 !important;
@@ -231,7 +225,11 @@
         box-sizing: border-box !important;
       }
 
-      /* Przypiete gorne paski (naglowek, pole wyszukiwania) */
+      /* Zostaw na dole miejsce na pasek Wyslij, zeby ostatni kontakt nie chowal sie pod przyciskiem */
+      html.wak-v62.wak-mod-picker-has-rescue [data-wak-mod-popup="1"][data-wak-mod-type="picker"] [data-wak-mod-scroll="1"] {
+        padding-bottom: 76px !important;
+      }
+
       html.wak-v62.wak-mod-on [data-wak-mod-popup="1"][data-wak-mod-type="picker"] [data-wak-mod-bar="1"] {
         flex: 0 0 auto !important;
         flex-shrink: 0 !important;
@@ -241,7 +239,6 @@
         box-sizing: border-box !important;
       }
 
-      /* Stopka z wybranymi odbiorcami i przyciskiem Wyslij — zawsze w ekranie, nigdy ucieta po prawej ani na dole! */
       html.wak-v62.wak-mod-on [data-wak-mod-popup="1"][data-wak-mod-type="picker"] [data-wak-mod-footer="1"] {
         position: relative !important;
         inset: auto !important;
@@ -276,7 +273,6 @@
         z-index: 9940 !important;
       }
 
-      /* TYP 2: Kompaktowe okna potwierdzen ("Usunac wiadomosc?", "Przypnij wiadomosc" itp.) */
       html.wak-v62.wak-mod-on [data-wak-mod-popup="1"][data-wak-mod-type="dialog"] {
         position: relative !important;
         inset: auto !important;
@@ -302,7 +298,6 @@
         z-index: 9925 !important;
       }
 
-      /* Zapasowy pasek Wyslij — wchodzi TYLKO gdy natywny przycisk Wyslij jest schowany albo uciety */
       #${RESCUE_BAR_ID} {
         position: fixed !important;
         left: 10px !important;
@@ -317,7 +312,7 @@
         align-items: center !important;
         justify-content: space-between !important;
         gap: 10px !important;
-        box-shadow: 0 8px 26px rgba(0, 0, 0, 0.65) !important;
+        box-shadow: 0 8px 26px rgba(0, 0, 0, 0.7) !important;
         font-family: system-ui, -apple-system, sans-serif !important;
         box-sizing: border-box !important;
       }
@@ -397,15 +392,29 @@
     return false;
   }
 
+  function hasGreenAccentBg(el) {
+    if (!el || !el.isConnected) return false;
+    const bg = getComputedStyle(el).backgroundColor || "";
+    const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+    if (!m) return false;
+    const r = Number(m[1]);
+    const g = Number(m[2]);
+    const b = Number(m[3]);
+    return g >= 120 && r <= 90 && g > r + 40;
+  }
+
   function isSendButtonEl(el) {
     if (!el || el.nodeType !== 1 || !el.isConnected) return false;
     if (el.closest(`#${RESCUE_BAR_ID}, #main, #side, #wak-con-panel, #wak-msg-sheet-host`)) return false;
-    if (el.closest('[role="listitem"], [role="row"]')) return false;
+    if (el.closest('[role="listitem"], [role="row"], header')) return false;
 
     const aria = stripZeroWidth(el.getAttribute("aria-label")).toLowerCase();
     const title = stripZeroWidth(el.getAttribute("title")).toLowerCase();
     const lbl = aria || title;
-    if (lbl === "wyślij" || lbl === "send" || lbl.startsWith("wyślij ") || lbl.startsWith("send ")) {
+    if (
+      lbl === "wyślij" || lbl === "send" || lbl === "przekaż" || lbl === "forward" ||
+      lbl.startsWith("wyślij ") || lbl.startsWith("send ")
+    ) {
       return true;
     }
     if (el.querySelector('[data-icon*="send" i], [data-wak-mod-orig-icon*="send" i]')) {
@@ -414,7 +423,14 @@
     const svgTitle = el.querySelector("svg title");
     if (svgTitle) {
       const st = stripZeroWidth(svgTitle.textContent).toLowerCase();
-      if (/send|wds-ic-send|przekaż|forward|paper-plane/.test(st)) return true;
+      if (/send|wds-ic-send|przekaż|forward|paper-plane|checkmark/.test(st)) return true;
+    }
+    // Zielony okragly przycisk akcji (np. wyslij/dalej) poza naglowkiem i poza lista kontaktow
+    if (el.querySelector("svg") && hasGreenAccentBg(el)) {
+      const r = el.getBoundingClientRect();
+      if (r.width >= 32 && r.width <= 84 && r.height >= 32 && r.height <= 84) {
+        return true;
+      }
     }
     return false;
   }
@@ -422,7 +438,7 @@
   function findSendButtonInModal(popup, backdrop) {
     const scopes = [popup, backdrop].filter(Boolean);
     for (const scope of scopes) {
-      const btns = scope.querySelectorAll('button, [role="button"]');
+      const btns = scope.querySelectorAll('button, [role="button"], div[tabindex="0"]');
       for (const btn of btns) {
         if (isSendButtonEl(btn)) return btn;
       }
@@ -433,7 +449,7 @@
           if (!/send|wds-ic-send/.test(st)) continue;
         }
         const btn = ic.closest('button, [role="button"], div[tabindex="0"]');
-        if (btn && !btn.closest('[role="listitem"], [role="row"]')) return btn;
+        if (btn && !btn.closest('[role="listitem"], [role="row"], header')) return btn;
       }
     }
 
@@ -444,24 +460,34 @@
     return null;
   }
 
+  function isCheckboxChecked(el) {
+    if (!el || !el.isConnected) return false;
+    if (el.tagName === "INPUT" && el.type === "checkbox") return !!el.checked;
+    if (el.getAttribute("aria-checked") === "true") return true;
+    const innerInput = el.querySelector && el.querySelector('input[type="checkbox"]');
+    if (innerInput) return !!innerInput.checked;
+    return false;
+  }
+
   function getCheckedCountAndNames(popup) {
     if (!popup || !popup.isConnected) return { count: 0, names: [] };
-    const hits = new Set();
-    const sel = popup.querySelectorAll(
-      'input[type="checkbox"]:checked, [role="checkbox"][aria-checked="true"], [aria-checked="true"]'
-    );
-    sel.forEach(n => hits.add(n));
-
+    const boxes = popup.querySelectorAll('input[type="checkbox"], [role="checkbox"]');
+    const rowsSeen = new Set();
     const names = [];
-    for (const ch of hits) {
-      const row = ch.closest('[role="listitem"], [role="row"], [role="button"], div');
-      if (row) {
-        const titleEl = row.querySelector('span[title], span[dir="auto"]');
-        const nm = titleEl ? (titleEl.getAttribute("title") || titleEl.textContent || "").trim() : "";
-        if (nm && !names.includes(nm)) names.push(nm);
-      }
+    let count = 0;
+
+    for (const box of boxes) {
+      if (!isCheckboxChecked(box)) continue;
+      const row = box.closest('[role="listitem"], [role="row"]') || box.parentElement || box;
+      if (rowsSeen.has(row)) continue;
+      rowsSeen.add(row);
+      count++;
+
+      const titleEl = row.querySelector('span[title], span[dir="auto"]');
+      const nm = titleEl ? stripZeroWidth(titleEl.getAttribute("title") || titleEl.textContent) : "";
+      if (nm && !names.includes(nm)) names.push(nm);
     }
-    return { count: hits.size, names };
+    return { count, names };
   }
 
   function stripForeignOnSingleNode(node) {
@@ -507,6 +533,7 @@
       '[data-icon*="send" i], [aria-label*="Wyślij" i], [aria-label*="Send" i], [title*="Wyślij" i], [title*="Send" i]'
     );
     for (const el of targets) {
+      if (el.closest('[role="listitem"], [role="row"]')) continue;
       const icon = el.getAttribute("data-icon");
       if (icon && /send/i.test(icon)) {
         el.setAttribute("data-wak-mod-orig-icon", icon);
@@ -609,6 +636,7 @@
   function removeRescueBar() {
     const bar = document.getElementById(RESCUE_BAR_ID);
     if (bar) bar.remove();
+    document.documentElement.classList.remove("wak-mod-picker-has-rescue");
   }
 
   function isElementVisiblyOnScreen(el) {
@@ -651,14 +679,25 @@
     }, 60);
   }
 
+  function dispatchEnterToConfirm(popup) {
+    const targets = [popup, document.activeElement, document].filter(Boolean);
+    for (const t of targets) {
+      try {
+        t.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+        t.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+      } catch (_) {}
+    }
+  }
+
   function syncRescueSendBar(sendBtn, checkedInfo) {
-    if (!sendBtn) {
+    const hasSelection = checkedInfo && checkedInfo.count > 0;
+    if (!hasSelection && !sendBtn) {
       removeRescueBar();
       return;
     }
 
-    // Jesli natywny przycisk Wyslij jest w pelni widoczny w ekranie -> nie dokladaj paska awaryjnego!
-    if (isElementVisiblyOnScreen(sendBtn)) {
+    // Jesli natywny przycisk Wyslij jest w pelni widoczny i klikalny na ekranie -> nie pokazuj paska awaryjnego!
+    if (sendBtn && isElementVisiblyOnScreen(sendBtn)) {
       removeRescueBar();
       return;
     }
@@ -682,12 +721,14 @@
       document.body.appendChild(bar);
     }
 
+    document.documentElement.classList.add("wak-mod-picker-has-rescue");
+
     const namesEl = bar.querySelector(".wak-rs-names");
     const btnEl = bar.querySelector(".wak-rs-btn");
     if (namesEl) {
       if (checkedInfo && checkedInfo.names.length > 0) {
         namesEl.textContent = checkedInfo.names.join(", ");
-      } else if (checkedInfo && checkedInfo.count > 0) {
+      } else if (hasSelection) {
         namesEl.textContent = `Wybrano: ${checkedInfo.count}`;
       } else {
         namesEl.textContent = "Gotowe do wysłania";
@@ -699,9 +740,16 @@
         const liveBtn = findSendButtonInModal(activePopup, activeBackdrop) || sendBtn;
         if (liveBtn && liveBtn.isConnected) {
           fireClickWithReactFallback(liveBtn);
-          removeRescueBar();
-          setTimeout(scheduleSync, 160);
+          setTimeout(() => {
+            if (activePopup && activePopup.isConnected) {
+              dispatchEnterToConfirm(activePopup);
+            }
+          }, 140);
+        } else {
+          dispatchEnterToConfirm(activePopup);
         }
+        removeRescueBar();
+        setTimeout(scheduleSync, 200);
       };
     }
   }
@@ -715,7 +763,7 @@
   let resizePingTimer = 0;
 
   function isScrollingNow() {
-    return Date.now() - lastScrollAt < 240;
+    return Date.now() - lastScrollAt < 220;
   }
 
   function layoutPickerInternals(popup, backdrop) {
@@ -795,13 +843,10 @@
     if ((checkedInfo.count > 0 || sendBtn) && stateKey !== lastSendStateKey) {
       lastSendStateKey = stateKey;
       const sr = sendBtn ? sendBtn.getBoundingClientRect() : null;
-      const fr = footerEl ? footerEl.getBoundingClientRect() : null;
-      console.log("[WAk Modal Fix v4] Stopka/Wyslij:", {
+      console.log("[WAk Modal Fix v5] Odbiorcy/Wyslij:", {
         checked: checkedInfo.count,
-        vw: window.innerWidth,
-        vh: getVh(),
+        names: checkedInfo.names.slice(0, 2),
         sendBtn: sr ? `${Math.round(sr.left)},${Math.round(sr.top)} ${Math.round(sr.width)}x${Math.round(sr.height)}` : "BRAK",
-        footer: fr ? `${Math.round(fr.left)}..${Math.round(fr.right)} y=${Math.round(fr.top)}..${Math.round(fr.bottom)}` : "BRAK",
         rescue: !!document.getElementById(RESCUE_BAR_ID)
       });
     } else if (checkedInfo.count === 0 && !sendBtn) {
@@ -966,7 +1011,7 @@
       activeScroller = null;
 
       allowedModalFocusEl = null;
-      blockModalAutoFocusUntil = Date.now() + 1000;
+      blockModalAutoFocusUntil = Date.now() + 950;
       const act = document.activeElement;
       if (act && act !== document.body && popup.contains(act)) {
         try { act.blur(); } catch (_) {}
@@ -1006,7 +1051,7 @@
 
     if (isNew) {
       const pr = popup.getBoundingClientRect();
-      console.log("[WAk Modal Fix v4] Modal:", {
+      console.log("[WAk Modal Fix v5] Modal:", {
         type,
         vw: window.innerWidth,
         vh: getVh(),
@@ -1033,7 +1078,7 @@
       try {
         syncActiveModal();
       } catch (e) {
-        console.error("[WAk Modal Fix v4]", e);
+        console.error("[WAk Modal Fix v5]", e);
       }
     });
   }
@@ -1048,15 +1093,90 @@
     { capture: true, passive: true }
   );
 
+  // NOWOSC v5: Pewne zaznaczanie kontaktu po tapnieciu w CALY wiersz (nawet po swiezym scrollu lub obok kwadracika!)
+  let rowTapInfo = null;
+
+  function findRowAndCheckbox(target) {
+    if (!target || !activePopup || !activePopup.contains(target)) return null;
+    if (target.closest('header, input[type="text"], input[type="search"], [contenteditable="true"], [role="textbox"], [data-wak-mod-footer="1"], [data-wak-mod-sendbtn="1"]')) {
+      return null;
+    }
+    const row = target.closest('[role="listitem"], [role="row"]') ||
+      (() => {
+        let cur = target;
+        for (let i = 0; i < 6 && cur && cur !== activePopup; i++, cur = cur.parentElement) {
+          const boxes = cur.querySelectorAll('input[type="checkbox"], [role="checkbox"]');
+          if (boxes.length === 1) return cur;
+          if (boxes.length > 1) return null;
+        }
+        return null;
+      })();
+    if (!row) return null;
+    const box = row.querySelector('input[type="checkbox"], [role="checkbox"]');
+    if (!box) return null;
+    return { row, box };
+  }
+
   window.addEventListener(
     "touchstart",
     e => {
+      rowTapInfo = null;
       if (!activePopup || !e.target || !activePopup.contains(e.target)) return;
-      const inp = e.target.closest && e.target.closest('input, textarea, [contenteditable="true"], [role="textbox"]');
+
+      const inp = e.target.closest && e.target.closest('input[type="text"], input[type="search"], textarea, [contenteditable="true"], [role="textbox"]');
       if (inp) {
         blockModalAutoFocusUntil = 0;
         allowedModalFocusEl = inp;
+        return;
       }
+
+      if (e.touches && e.touches.length === 1) {
+        const hit = findRowAndCheckbox(e.target);
+        if (hit) {
+          rowTapInfo = {
+            x: e.touches[0].clientX,
+            y: e.touches[0].clientY,
+            time: Date.now(),
+            row: hit.row,
+            box: hit.box,
+            wasChecked: isCheckboxChecked(hit.box)
+          };
+        }
+      }
+    },
+    { capture: true, passive: true }
+  );
+
+  window.addEventListener(
+    "touchend",
+    e => {
+      if (!rowTapInfo || !e.changedTouches || e.changedTouches.length !== 1) return;
+      const info = rowTapInfo;
+      rowTapInfo = null;
+
+      const ct = e.changedTouches[0];
+      const dist = Math.hypot(ct.clientX - info.x, ct.clientY - info.y);
+      if (dist > 12 || Date.now() - info.time > 450) return;
+
+      // Jesli po 95ms WhatsApp sam nie przelaczyl checkboxa (np. tap obok kwadracika albo zatrzymanie scrolla), kliknij go recznie!
+      setTimeout(() => {
+        if (!activePopup || !activePopup.isConnected || !info.box.isConnected) return;
+        const nowChecked = isCheckboxChecked(info.box);
+        if (nowChecked === info.wasChecked) {
+          const clickTarget = info.row.querySelector('[role="button"]') || info.box;
+          try { clickTarget.click(); } catch (_) {}
+          setTimeout(() => {
+            if (info.box.isConnected && isCheckboxChecked(info.box) === info.wasChecked) {
+              try { info.box.click(); } catch (_) {}
+            }
+            lastScrollAt = 0;
+            scheduleSync();
+          }, 50);
+        } else {
+          lastScrollAt = 0;
+          scheduleSync();
+        }
+      }, 95);
     },
     { capture: true, passive: true }
   );
@@ -1066,7 +1186,7 @@
     e => {
       if (!activePopup || !e.target || !activePopup.contains(e.target)) return;
       lastScrollAt = 0;
-      [40, 150, 320].forEach(ms => setTimeout(scheduleSync, ms));
+      [40, 160, 340].forEach(ms => setTimeout(scheduleSync, ms));
     },
     true
   );
@@ -1084,22 +1204,33 @@
     };
     const sendBtn = activePopup ? findSendButtonInModal(activePopup, activeBackdrop) : null;
     const checked = activePopup ? getCheckedCountAndNames(activePopup) : { count: 0, names: [] };
+    const extraBtns = activePopup
+      ? Array.from(activePopup.querySelectorAll('button, [role="button"]'))
+          .filter(b => !b.closest('[role="listitem"], [role="row"], header'))
+          .slice(0, 8)
+          .map(b => ({
+            aria: stripZeroWidth(b.getAttribute("aria-label")),
+            bg: getComputedStyle(b).backgroundColor,
+            rect: r(b)
+          }))
+      : [];
     const info = {
-      ver: "MF-Modal-v4",
+      ver: "MF-Modal-v5",
       vw: window.innerWidth,
       vh: getVh(),
       popup: r(activePopup),
       scroller: r(activeScroller),
       sendBtn: r(sendBtn),
       checked: checked.count,
-      rescue: !!document.getElementById(RESCUE_BAR_ID)
+      rescue: !!document.getElementById(RESCUE_BAR_ID),
+      extraBtns
     };
     console.log("[WAk Modal Diag]", info);
     return info;
   };
 
   function hookBackButton() {
-    if (window.__wakHandleBack && window.__wakHandleBack.__modalFixV4Wrapped) return;
+    if (window.__wakHandleBack && window.__wakHandleBack.__modalFixV5Wrapped) return;
     const prev = window.__wakHandleBack;
     const wrapped = function () {
       if (activePopup && activePopup.isConnected) {
@@ -1119,7 +1250,7 @@
       }
       return typeof prev === "function" ? prev() : false;
     };
-    wrapped.__modalFixV4Wrapped = true;
+    wrapped.__modalFixV5Wrapped = true;
     window.__wakHandleBack = wrapped;
   }
 
@@ -1142,7 +1273,7 @@
       if (!isScrollingNow()) syncActiveModal();
     }, 650);
     syncActiveModal();
-    console.log("[WAk Modal Fix v4] Aktywny! (Pelny ekran 100vw bez ucinania + pewny przycisk Wyslij)");
+    console.log("[WAk Modal Fix v5] Aktywny! (Pewny klik w kontakt + pasek Wyslij na dole)");
   }
 
   start();
