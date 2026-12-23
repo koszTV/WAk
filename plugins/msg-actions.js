@@ -1,18 +1,19 @@
 (() => {
-  if (window.__wakMsgActionsV5) return;
+  if (window.__wakMsgActionsV6) return;
+  window.__wakMsgActionsV6 = true;
   window.__wakMsgActionsV5 = true;
   window.__wakMsgActionsV4 = true;
   window.__wakMsgActionsV3 = true;
   window.__wakMsgActionsV2 = true;
   window.__wakMsgActionsV1 = true;
 
-  const STYLE_ID = "wak-msg-actions-v5-style";
-  const LONG_PRESS_ARM_MS = 350;
+  const STYLE_ID = "wak-msg-actions-v6-style";
+  const LONG_PRESS_ARM_MS = 300;
   const MOVE_CANCEL_PX = 14;
   const SWIPE_START_PX = 18;
   const SWIPE_TRIGGER_PX = 48;
   const SWIPE_MAX_PX = 68;
-  const GHOST_BLOCK_MS = 550;
+  const GHOST_BLOCK_MS = 500;
 
   const MENU_ITEM_RE = /^(informacje o wiadomości|odpowiedz|kopiuj|zareaguj|przekaż|przypnij|odepnij|zapytaj meta ai|oznacz gwiazdką|usuń gwiazdkę|usuń|edytuj|wybierz|pobierz|zgłoś|message info|reply|copy|react|forward|pin|unpin|star|unstar|delete|edit|select|download|report)$/i;
 
@@ -104,6 +105,30 @@
     return unique.size >= 2;
   }
 
+  function hasReactionBarOpen() {
+    const candidates = document.querySelectorAll('[role="dialog"], [role="toolbar"], div');
+    for (const el of candidates) {
+      if (el.children.length > 10) continue;
+      const txt = el.textContent || "";
+      if (txt.length > 32) continue;
+      if (txt.includes("👍") && txt.includes("❤️") && txt.includes("😂")) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 120 && r.width < 420 && r.height > 20 && r.height < 90) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function dismissStrayReactionBar() {
+    try {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true })
+      );
+    } catch (_) {}
+  }
+
   function findMessageContainer(target) {
     if (!target || !target.closest) return null;
     if (!target.closest("#main")) return null;
@@ -174,8 +199,6 @@
     const cy = Math.round(rect.top + rect.height / 2);
     const opts = { bubbles: true, cancelable: true, clientX: cx, clientY: cy, view: window };
     try {
-      el.dispatchEvent(new PointerEvent("pointerover", opts));
-      el.dispatchEvent(new PointerEvent("pointerenter", { ...opts, bubbles: false }));
       el.dispatchEvent(new MouseEvent("mouseover", opts));
       el.dispatchEvent(new MouseEvent("mouseenter", { ...opts, bubbles: false }));
       el.dispatchEvent(new MouseEvent("mousemove", opts));
@@ -212,7 +235,6 @@
     if (bubbleRect) {
       const r = el.getBoundingClientRect();
       const cx = r.left + r.width / 2;
-      // Buzka reakcji zawsze stoi POZA dymkiem
       if (isOutgoing && cx < bubbleRect.left + 8) return true;
       if (!isOutgoing && cx > bubbleRect.right - 8) return true;
     }
@@ -253,16 +275,14 @@
 
     if (candidates.length === 0) return null;
 
-    // 1. Dokladne dopasowanie etykiety / ikony strzalki menu kontekstowego
     const byMeta = candidates.find(btn => {
       const meta = getMetaText(btn);
-      return /down-context|chevron-down|arrow-down|ic-chevron|menu kontekstowe|context menu|opcje wiadomości|message menu|więcej opcji|more options|otwórz menu|open menu|^menu$|^opcje$|\bdown\b/.test(
+      return /down-context|chevron-down|arrow-down|ic-chevron|ic-expand-more|menu kontekstowe|context menu|opcje wiadomości|message menu|więcej opcji|more options|otwórz menu|open menu|^menu$|^opcje$|\bdown\b/.test(
         meta
       );
     });
     if (byMeta) return byMeta;
 
-    // 2. Wylacznie przycisk w prawym gornym narozniku SAMEGO dymka (nigdy buzka poza dymkiem!)
     const inTopRight = candidates.filter(btn => {
       const r = btn.getBoundingClientRect();
       const cx = r.left + r.width / 2;
@@ -290,25 +310,10 @@
     return null;
   }
 
-  function clickElement(el) {
+  // BEZ PointerEvent (ktory psuł przycisk "Otwórz opcje wiadomości" w v4/v5!)
+  function pureClick(el) {
     if (!el) return false;
     try {
-      const r = el.getBoundingClientRect();
-      const opts = {
-        bubbles: true,
-        cancelable: true,
-        clientX: Math.round(r.left + r.width / 2),
-        clientY: Math.round(r.top + r.height / 2),
-        view: window
-      };
-      try {
-        el.dispatchEvent(new PointerEvent("pointerdown", opts));
-      } catch (_) {}
-      el.dispatchEvent(new MouseEvent("mousedown", opts));
-      try {
-        el.dispatchEvent(new PointerEvent("pointerup", opts));
-      } catch (_) {}
-      el.dispatchEvent(new MouseEvent("mouseup", opts));
       el.click();
       return true;
     } catch (_) {
@@ -316,53 +321,112 @@
     }
   }
 
+  function mouseClick(el) {
+    if (!el) return false;
+    try {
+      const r = el.getBoundingClientRect();
+      const opts = {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        buttons: 1,
+        clientX: Math.round(r.left + r.width / 2),
+        clientY: Math.round(r.top + r.height / 2),
+        view: window
+      };
+      el.dispatchEvent(new MouseEvent("mousedown", opts));
+      el.dispatchEvent(new MouseEvent("mouseup", { ...opts, buttons: 0 }));
+      el.click();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function getReactHandlerKeys(el) {
+    if (!el) return [];
+    const k = Object.keys(el).find(x => x.startsWith("__reactProps$"));
+    if (!k || !el[k]) return [];
+    return Object.keys(el[k]).filter(p => /^on[A-Z]/.test(p));
+  }
+
   function openMessageMenu(msgEl, origTarget, onMenuOpened) {
     if (!msgEl) return;
 
-    // Jesli menu JUZ jest otwarte, nie klikaj drugi raz (to zamykalo menu i otwieralo reakcje!)
     if (isContextMenuOpen()) {
       if (typeof onMenuOpened === "function") onMenuOpened();
       return;
     }
 
-    try {
-      const sel = window.getSelection && window.getSelection();
-      if (sel && sel.rangeCount > 0) sel.removeAllRanges();
-    } catch (_) {}
+    const runFlow = () => {
+      try {
+        const sel = window.getSelection && window.getSelection();
+        if (sel && sel.rangeCount > 0) sel.removeAllRanges();
+      } catch (_) {}
 
-    const scope = getSingleMessageScope(msgEl);
-    const preHoverSet = new Set(getClickableCandidates(scope));
+      const scope = getSingleMessageScope(msgEl);
+      const preHoverSet = new Set(getClickableCandidates(scope));
 
-    hoverMessage(msgEl, origTarget);
+      hoverMessage(msgEl, origTarget);
 
-    let tries = 0;
-    const poll = () => {
-      tries++;
-      if (isContextMenuOpen()) {
-        if (typeof onMenuOpened === "function") onMenuOpened();
-        return;
-      }
-
-      const btn = findContextMenuButton(msgEl, preHoverSet);
-      if (btn) {
-        const meta = getMetaText(btn);
-        clickElement(btn);
-        console.log("[WAk Msg v5] Kliknieto raz v:", { tag: btn.tagName, meta, tries });
-        if (typeof onMenuOpened === "function") {
-          setTimeout(onMenuOpened, 80);
+      let tries = 0;
+      const poll = () => {
+        tries++;
+        if (isContextMenuOpen()) {
+          if (typeof onMenuOpened === "function") onMenuOpened();
+          return;
         }
-        return;
-      }
 
-      if (tries < 6) {
-        hoverMessage(msgEl, origTarget);
-        setTimeout(poll, 45);
-      } else {
-        console.log("[WAk Msg v5] Nie znaleziono strzalki v");
-      }
+        const btn = findContextMenuButton(msgEl, preHoverSet);
+        if (btn) {
+          const cs = getComputedStyle(btn);
+          const handlers = getReactHandlerKeys(btn);
+
+          // 1) Najpierw czysty, pojedynczy klik (zero podwojnego przelaczania)
+          pureClick(btn);
+
+          setTimeout(() => {
+            if (isContextMenuOpen()) {
+              console.log("[WAk Msg v6] Menu otwarte (pureClick)!", { tries, handlers });
+              if (typeof onMenuOpened === "function") onMenuOpened();
+              return;
+            }
+
+            // 2) Fallback: sekwencja z v1/v2 (mousedown + mouseup + click, BEZ PointerEvent)
+            mouseClick(btn);
+
+            setTimeout(() => {
+              const openAfter = isContextMenuOpen();
+              console.log("[WAk Msg v6] Po mouseClick:", {
+                open: openAfter,
+                op: cs.opacity,
+                pe: cs.pointerEvents,
+                handlers,
+                tries
+              });
+              if (typeof onMenuOpened === "function") onMenuOpened();
+            }, 90);
+          }, 90);
+          return;
+        }
+
+        if (tries < 6) {
+          hoverMessage(msgEl, origTarget);
+          setTimeout(poll, 45);
+        } else {
+          console.log("[WAk Msg v6] Nie znaleziono strzalki v");
+        }
+      };
+
+      setTimeout(poll, 55);
     };
 
-    setTimeout(poll, 50);
+    if (hasReactionBarOpen()) {
+      dismissStrayReactionBar();
+      setTimeout(runFlow, 60);
+    } else {
+      runFlow();
+    }
   }
 
   function triggerReplyOnMessage(msgEl, origTarget) {
@@ -374,7 +438,7 @@
         const items = findVisibleMenuItems();
         const replyHit = items.find(i => i.txt === "odpowiedz" || i.txt === "reply");
         if (replyHit) {
-          clickElement(replyHit.el);
+          pureClick(replyHit.el);
           const input = document.querySelector('#main footer div[contenteditable="true"]');
           if (input) setTimeout(() => input.focus(), 60);
           return;
@@ -435,6 +499,9 @@
 
     const swallowIfNeeded = e => {
       if (!e.isTrusted) return;
+      if (e.target && e.target.closest && e.target.closest('[role="menu"], [role="menuitem"], [data-animate-dropdown-item="true"]')) {
+        return;
+      }
       if (longPressArmed || Date.now() < blockGhostUntil) {
         e.preventDefault();
         e.stopPropagation();
@@ -564,13 +631,12 @@
           swiping = false;
           swipeDist = 0;
 
-          // Jesli menu juz zdazylo sie otworzyc przy przytrzymaniu, zostaw je w spokoju!
           if (msg && !isContextMenuOpen()) {
             setTimeout(() => {
               if (!isContextMenuOpen()) {
                 openMessageMenu(msg, origTarget);
               }
-            }, 100);
+            }, 90);
           }
           return;
         }
@@ -630,7 +696,7 @@
     }
     injectStyles();
     setupTouchHandlers();
-    console.log("[WAk Msg Actions v5] Aktywny! (Jedno klikniecie v, zero podwojnego kliku w reakcje)");
+    console.log("[WAk Msg Actions v6] Aktywny! (Czysty click bez PointerEvent + auto-zamykanie paska reakcji)");
   }
 
   start();
