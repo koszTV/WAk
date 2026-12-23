@@ -25,5 +25,12 @@
     "description": "Okno logów i błędów do testowania (>_)",
     "optional": true,
     "enabled": false
+  },
+  {
+    "name": "View Once Unlocker 👁️",
+    "file": "view-once.js",
+    "description": "Odblokowuje zdjęcia, filmy i głosówki 'Wyświetl raz' z podglądem i pobieraniem",
+    "optional": true,
+    "enabled": false
   }
 ]
