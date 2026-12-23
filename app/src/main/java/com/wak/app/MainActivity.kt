@@ -35,6 +35,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.webkit.UserAgentMetadata
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import kotlin.math.abs
 import org.json.JSONArray
 import java.net.HttpURLConnection
@@ -45,6 +49,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var scriptStore: ScriptStore
     private lateinit var wakFeatures: WakFeatures
+    private var desktopChromeMajor: Int = DEFAULT_CHROME_MAJOR
+    private var desktopUa: String = buildDesktopUa(DEFAULT_CHROME_MAJOR)
 
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingWebPermissionRequest: PermissionRequest? = null
@@ -82,11 +88,14 @@ class MainActivity : AppCompatActivity() {
         pendingWebPermissionRequest = null
 
         val allGranted = grants.values.all { it }
-        if (allGranted) {
-            req.grant(req.resources)
-        } else {
-            req.deny()
-            Toast.makeText(this, "Brak uprawnień mikrofonu/kamery", Toast.LENGTH_SHORT).show()
+        try {
+            if (allGranted) {
+                req.grant(req.resources)
+            } else {
+                req.deny()
+                Toast.makeText(this, "Brak uprawnień mikrofonu/kamery", Toast.LENGTH_SHORT).show()
+            }
+        } catch (_: Exception) {
         }
     }
 
@@ -97,6 +106,9 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        desktopChromeMajor = detectChromeMajorVersion()
+        desktopUa = buildDesktopUa(desktopChromeMajor)
 
         scriptStore = ScriptStore(this)
         createNotificationChannel()
@@ -125,7 +137,7 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(root)
 
-        wakFeatures = WakFeatures(this, root, webView, DESKTOP_UA)
+        wakFeatures = WakFeatures(this, root, webView, desktopUa)
         wakFeatures.setupAll(intent)
 
         requestNotificationPermissionIfNeeded()
@@ -136,6 +148,122 @@ class MainActivity : AppCompatActivity() {
             webView.restoreState(savedInstanceState)
         } else {
             webView.loadUrl(WA_URL)
+        }
+    }
+
+    private fun detectChromeMajorVersion(): Int {
+        return try {
+            val defaultUa = WebSettings.getDefaultUserAgent(this)
+            val match = Regex("Chrome/(\\d+)").find(defaultUa)
+            val parsed = match?.groupValues?.getOrNull(1)?.toIntOrNull()
+            if (parsed != null && parsed >= DEFAULT_CHROME_MAJOR) parsed else DEFAULT_CHROME_MAJOR
+        } catch (_: Exception) {
+            DEFAULT_CHROME_MAJOR
+        }
+    }
+
+    private fun applyDesktopBrowserIdentity(wv: WebView) {
+        val majorStr = desktopChromeMajor.toString()
+        val fullVer = "$majorStr.0.0.0"
+
+        // 1. Natywne Client Hints (Sec-CH-UA, Sec-CH-UA-Platform, Sec-CH-UA-Mobile) + Web Workers
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
+                val brands = listOf(
+                    UserAgentMetadata.BrandVersion.Builder()
+                        .setBrand("Not(A:Brand")
+                        .setMajorVersion("99")
+                        .setFullVersion("99.0.0.0")
+                        .build(),
+                    UserAgentMetadata.BrandVersion.Builder()
+                        .setBrand("Google Chrome")
+                        .setMajorVersion(majorStr)
+                        .setFullVersion(fullVer)
+                        .build(),
+                    UserAgentMetadata.BrandVersion.Builder()
+                        .setBrand("Chromium")
+                        .setMajorVersion(majorStr)
+                        .setFullVersion(fullVer)
+                        .build()
+                )
+                val metadata = UserAgentMetadata.Builder()
+                    .setBrandVersionList(brands)
+                    .setFullVersion(fullVer)
+                    .setPlatform("Windows")
+                    .setPlatformVersion("10.0.0")
+                    .setArchitecture("x86")
+                    .setModel("")
+                    .setMobile(false)
+                    .setBitness(64)
+                    .setWow64(false)
+                    .build()
+                WebSettingsCompat.setUserAgentMetadata(wv.settings, metadata)
+            }
+        } catch (_: Exception) {
+        }
+
+        // 2. Skrypt startowy przed kodem WhatsApp Web (ukrywa Android / Linux aarch64 w navigator)
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                val spoofJs = """
+                    (() => {
+                      try {
+                        Object.defineProperty(navigator, 'platform', {
+                          get: () => 'Win32',
+                          configurable: true
+                        });
+                      } catch (_) {}
+                      try {
+                        const brands = [
+                          { brand: 'Not(A:Brand', version: '99' },
+                          { brand: 'Google Chrome', version: '$majorStr' },
+                          { brand: 'Chromium', version: '$majorStr' }
+                        ];
+                        const fullVersionList = [
+                          { brand: 'Not(A:Brand', version: '99.0.0.0' },
+                          { brand: 'Google Chrome', version: '$fullVer' },
+                          { brand: 'Chromium', version: '$fullVer' }
+                        ];
+                        const fakeUaData = {
+                          brands,
+                          mobile: false,
+                          platform: 'Windows',
+                          getHighEntropyValues: async (hints) => {
+                            const out = { brands, mobile: false, platform: 'Windows' };
+                            const all = {
+                              architecture: 'x86',
+                              bitness: '64',
+                              fullVersionList,
+                              model: '',
+                              platformVersion: '10.0.0',
+                              uaFullVersion: '$fullVer',
+                              wow64: false,
+                              formFactors: ['Desktop']
+                            };
+                            if (Array.isArray(hints)) {
+                              for (const h of hints) {
+                                if (h in all) out[h] = all[h];
+                              }
+                            }
+                            return out;
+                          },
+                          toJSON: () => ({ brands, mobile: false, platform: 'Windows' })
+                        };
+                        Object.defineProperty(navigator, 'userAgentData', {
+                          get: () => fakeUaData,
+                          configurable: true
+                        });
+                      } catch (_) {}
+                      try {
+                        if (typeof window.chrome === 'undefined') {
+                          window.chrome = {};
+                        }
+                      } catch (_) {}
+                    })();
+                """.trimIndent()
+                WebViewCompat.addDocumentStartJavaScript(wv, spoofJs, setOf("https://web.whatsapp.com"))
+            }
+        } catch (_: Exception) {
         }
     }
 
@@ -160,9 +288,11 @@ class MainActivity : AppCompatActivity() {
             setSupportZoom(false)
             builtInZoomControls = false
             displayZoomControls = false
-            userAgentString = DESKTOP_UA
+            userAgentString = desktopUa
             cacheMode = WebSettings.LOAD_DEFAULT
         }
+
+        applyDesktopBrowserIdentity(wv)
 
         wv.addJavascriptInterface(WakBridge(), "WAk")
 
@@ -237,12 +367,21 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     if (needed.isEmpty()) {
-                        req.grant(req.resources)
+                        try {
+                            req.grant(req.resources)
+                        } catch (_: Exception) {
+                        }
                     } else {
                         pendingWebPermissionRequest = req
                         wakFeatures.suppressLockOnce()
                         mediaPermissionLauncher.launch(needed.toTypedArray())
                     }
+                }
+            }
+
+            override fun onPermissionRequestCanceled(request: PermissionRequest?) {
+                if (pendingWebPermissionRequest === request) {
+                    pendingWebPermissionRequest = null
                 }
             }
         }
@@ -527,7 +666,9 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val WA_URL = "https://web.whatsapp.com"
         private const val NOTIF_CHANNEL_ID = "wak_messages"
-        private const val DESKTOP_UA =
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        private const val DEFAULT_CHROME_MAJOR = 145
+
+        private fun buildDesktopUa(major: Int): String =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$major.0.0.0 Safari/537.36"
     }
 }
