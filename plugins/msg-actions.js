@@ -1,5 +1,6 @@
 (() => {
-  if (window.__wakMsgActionsV9) return;
+  if (window.__wakMsgActionsV10) return;
+  window.__wakMsgActionsV10 = true;
   window.__wakMsgActionsV9 = true;
   window.__wakMsgActionsV8 = true;
   window.__wakMsgActionsV7 = true;
@@ -10,13 +11,13 @@
   window.__wakMsgActionsV2 = true;
   window.__wakMsgActionsV1 = true;
 
-  const STYLE_ID = "wak-msg-actions-v9-style";
-  const LONG_PRESS_ARM_MS = 320;
+  const STYLE_ID = "wak-msg-actions-v10-style";
+  const LONG_PRESS_ARM_MS = 300;
   const MOVE_CANCEL_PX = 14;
-  const SWIPE_START_PX = 16;
-  const SWIPE_TRIGGER_PX = 42;
-  const SWIPE_MAX_PX = 68;
-  const GHOST_BLOCK_MS = 260;
+  const SWIPE_START_PX = 14;
+  const SWIPE_TRIGGER_PX = 36;
+  const SWIPE_MAX_PX = 64;
+  const GHOST_BLOCK_MS = 240;
 
   const MENU_ITEM_RE = /^(informacje o wiadomości|odpowiedz|odpowiedz prywatnie|kopiuj|zareaguj|przekaż|przypnij|odepnij|zapytaj meta ai|oznacz gwiazdką|usuń gwiazdkę|usuń|edytuj|wybierz|pobierz|zgłoś|zapisz jako naklejkę|message info|reply|reply privately|copy|react|forward|pin|unpin|star|unstar|delete|edit|select|download|report)$/i;
 
@@ -38,8 +39,36 @@
         transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
       }
       .wak-lp-armed-bubble {
-        box-shadow: inset 0 0 0 2px #00e676, 0 0 0 2px rgba(0, 230, 118, 0.75) !important;
-        transition: box-shadow 0.1s ease !important;
+        outline: 2.5px solid #00e676 !important;
+        outline-offset: -1px !important;
+        box-shadow: 0 0 0 2px rgba(0, 230, 118, 0.45) !important;
+        border-radius: 10px !important;
+      }
+      /* Gwarancja widocznosci i klikalnosci paska reakcji (emotki nad wiadomoscia) */
+      [data-wak-react-bar="1"] {
+        z-index: 9950 !important;
+        opacity: 1 !important;
+        visibility: visible !important;
+        pointer-events: auto !important;
+      }
+      [data-wak-react-bar="1"] * {
+        pointer-events: auto !important;
+      }
+      [data-wak-react-fixed="1"] {
+        position: fixed !important;
+        left: var(--wak-rb-left, 12px) !important;
+        top: var(--wak-rb-top, 74px) !important;
+        right: auto !important;
+        bottom: auto !important;
+        transform: none !important;
+        max-width: calc(100vw - 16px) !important;
+      }
+      [data-wak-react-anc="1"] {
+        z-index: 9945 !important;
+        overflow: visible !important;
+        opacity: 1 !important;
+        visibility: visible !important;
+        pointer-events: auto !important;
       }
       #wak-swipe-reply-badge {
         position: fixed;
@@ -83,7 +112,6 @@
     return b;
   }
 
-  // Czyta tekst z elementu Z POMINIĘCIEM <svg><title> i znaków \u200B z menu-fix.js
   function getCleanLabel(el) {
     if (!el) return "";
     let txt = "";
@@ -123,7 +151,6 @@
     const out = [];
     const seen = new Set();
 
-    // 1. Najpierw pozycje juz oznaczone przez menu-fix.js (najszybsze i najpewniejsze!)
     const mfItems = document.querySelectorAll('[data-wak-mf-card="1"] [data-wak-mf-item="1"]');
     for (const el of mfItems) {
       const label = getCleanLabel(el);
@@ -137,12 +164,11 @@
     }
     if (out.length >= 2) return out;
 
-    // 2. Fallback: jesli menu-fix.js jeszcze nie oznaczyl karty
     const nodes = document.querySelectorAll(
       'ul li, [role="menuitem"], [data-animate-dropdown-item="true"], [role="menu"] [role="button"], [role="application"] li'
     );
     for (const el of nodes) {
-      if (el.closest("#pane-side, #main header, #main footer, .message-in, .message-out, #wak-con-panel")) continue;
+      if (el.closest("#pane-side, #main, #side, #wak-con-panel")) continue;
       const label = getCleanLabel(el);
       if (!label || label.length > 48) continue;
       if (!MENU_ITEM_RE.test(label)) continue;
@@ -169,26 +195,27 @@
     return unique.size >= 2;
   }
 
-  // Wykrywa pasek reakcji po <img alt="👍"> / aria-label (WhatsApp nie renderuje emotek jako zwykly tekst!)
+  // KRYTYCZNE: Prawdziwy plywajacy pasek reakcji ZAWSZE jest w portalu POZA #main i #side!
+  // (Nigdy nie myli juz wiersza wiadomosci z paskiem reakcji!)
   function findReactionBarElement() {
     const seeds = document.querySelectorAll(
       'img[alt="👍"], img[alt="❤️"], img[alt="😂"], ' +
       'button[aria-label*="👍"], [role="button"][aria-label*="👍"], ' +
       'button[aria-label*="❤️"], [role="button"][aria-label*="❤️"], ' +
-      'button[aria-label*="Reaguj" i], [role="button"][aria-label*="Reaguj" i], ' +
-      'button[aria-label*="React " i], [role="button"][aria-label*="React " i]'
+      'button[aria-label*="kciuk" i], [role="button"][aria-label*="kciuk" i]'
     );
 
     for (const seed of seeds) {
       if (
         seed.closest(
-          '#pane-side, #main header, #main footer, .message-in, .message-out, [data-wak-emoji-panel="1"], #wak-con-panel'
+          '#main, #side, #pane-side, [data-wak-emoji-panel="1"], [data-wak-mf-card="1"], #wak-con-panel'
         )
       ) {
         continue;
       }
       let cur = seed.parentElement;
       for (let i = 0; i < 6 && cur && cur !== document.body && cur.id !== "app"; i++, cur = cur.parentElement) {
+        if (cur.querySelector("#main, #side")) break;
         const r = cur.getBoundingClientRect();
         if (r.width >= 140 && r.width <= 440 && r.height >= 28 && r.height <= 96) {
           const btns = cur.querySelectorAll('button, [role="button"]');
@@ -199,29 +226,89 @@
       }
     }
 
-    // Zapasowe sprawdzenie tekstowe
-    const divs = document.querySelectorAll('[role="dialog"], [role="toolbar"], [role="menu"]');
-    for (const el of divs) {
-      if (el.closest('#pane-side, #main header, #main footer, .message-in, .message-out, [data-wak-emoji-panel="1"]')) {
+    const popups = document.querySelectorAll('[role="dialog"], [role="toolbar"], [role="menu"]');
+    for (const el of popups) {
+      if (
+        el.closest('#main, #side, #pane-side, [data-wak-emoji-panel="1"], [data-wak-mf-card="1"], #wak-con-panel')
+      ) {
         continue;
       }
-      const txt = el.textContent || "";
-      if (txt.length <= 40 && txt.includes("👍") && txt.includes("❤️")) {
-        const r = el.getBoundingClientRect();
-        if (r.width >= 140 && r.width <= 440 && r.height >= 28 && r.height <= 96) {
-          return el;
-        }
-      }
+      if (el.querySelector("#main, #side")) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 140 || r.width > 440 || r.height < 28 || r.height > 96) continue;
+      const hasThumb =
+        !!el.querySelector('img[alt="👍"], [aria-label*="👍"]') ||
+        ((el.textContent || "").includes("👍") && (el.textContent || "").includes("❤️"));
+      if (hasThumb) return el;
     }
 
     return null;
+  }
+
+  // Pilnuj, zeby pasek reakcji (emotki) nigdy nie uciekal pod gorny naglowek ani poza ekran!
+  let lastReactBar = null;
+  function clearReactionBarMarks() {
+    document.querySelectorAll('[data-wak-react-bar="1"]').forEach(el => {
+      el.removeAttribute("data-wak-react-bar");
+      el.removeAttribute("data-wak-react-fixed");
+      el.style.removeProperty("--wak-rb-left");
+      el.style.removeProperty("--wak-rb-top");
+    });
+    document.querySelectorAll('[data-wak-react-anc="1"]').forEach(el => {
+      el.removeAttribute("data-wak-react-anc");
+    });
+    lastReactBar = null;
+  }
+
+  function keepReactionBarVisibleAndClickable() {
+    const bar = findReactionBarElement();
+    if (!bar) {
+      if (lastReactBar) clearReactionBarMarks();
+      return;
+    }
+
+    if (lastReactBar && lastReactBar !== bar) {
+      clearReactionBarMarks();
+    }
+    lastReactBar = bar;
+
+    if (bar.getAttribute("data-wak-react-bar") !== "1") {
+      bar.setAttribute("data-wak-react-bar", "1");
+    }
+
+    // Podnies z-index przodkow portalu ponad menu-fix backdrop (9840) i naglowek
+    let p = bar.parentElement;
+    while (p && p !== document.body && p.id !== "app") {
+      if (p.querySelector("#main, #side")) break;
+      if (p.getAttribute("data-wak-react-anc") !== "1") {
+        p.setAttribute("data-wak-react-anc", "1");
+      }
+      p = p.parentElement;
+    }
+
+    const r = bar.getBoundingClientRect();
+    const vw = window.innerWidth || 384;
+    const vh = window.visualViewport ? Math.round(window.visualViewport.height) : (window.innerHeight || 750);
+
+    const outOfBounds = r.top < 64 || r.bottom > vh - 70 || r.left < 6 || r.right > vw - 6;
+    if (outOfBounds) {
+      const w = Math.min(vw - 16, Math.max(200, Math.round(r.width || 280)));
+      const h = Math.max(44, Math.round(r.height || 52));
+      const safeLeft = Math.max(8, Math.min(vw - w - 8, Math.round((vw - w) / 2)));
+      const safeTop = Math.max(72, Math.min(vh - h - 76, r.top < 64 ? 76 : Math.round(r.top)));
+      bar.style.setProperty("--wak-rb-left", `${safeLeft}px`);
+      bar.style.setProperty("--wak-rb-top", `${safeTop}px`);
+      if (bar.getAttribute("data-wak-react-fixed") !== "1") {
+        bar.setAttribute("data-wak-react-fixed", "1");
+      }
+    }
   }
 
   function isInsideMenuOrReaction(target) {
     if (!target || !target.closest) return false;
     if (
       target.closest(
-        '[data-wak-mf-card="1"], [role="menu"], [role="menuitem"], [role="listbox"], [role="dialog"], [role="toolbar"], [data-animate-dropdown-item="true"]'
+        '[data-wak-mf-card="1"], [data-wak-react-bar="1"], [role="menu"], [role="menuitem"], [role="listbox"], [role="dialog"], [role="toolbar"], [data-animate-dropdown-item="true"]'
       )
     ) {
       return true;
@@ -240,7 +327,7 @@
     if (!target.closest("#main")) return null;
     if (
       target.closest(
-        'footer, header, [data-wak-mf-card="1"], [role="menu"], [role="menuitem"], [role="dialog"], [role="listbox"], [data-animate-dropdown-item="true"]'
+        'footer, header, [data-wak-mf-card="1"], [data-wak-react-bar="1"], [role="menu"], [role="menuitem"], [role="dialog"], [role="listbox"], [data-animate-dropdown-item="true"]'
       )
     ) {
       return null;
@@ -368,7 +455,7 @@
     return out;
   }
 
-  function findContextMenuButton(msgEl, preHoverSet) {
+  function findContextMenuButton(msgEl, preHoverSet, allowFallbackGeom) {
     const scope = getSingleMessageScope(msgEl);
     if (!scope) return null;
 
@@ -382,20 +469,27 @@
     );
     if (candidates.length === 0) return null;
 
+    // 1. Zawsze szukaj jawnego przycisku opcji wiadomosci / strzalki v (nie myli z Play/Download!)
     const byMeta = candidates.find(btn => {
       const meta = getMetaText(btn);
+      if (/play|odtwórz|pobierz|download|przekaż|forward|wycisz|mute|hd/.test(meta)) return false;
       return /down-context|chevron-down|arrow-down|ic-chevron|ic-expand-more|menu kontekstowe|context menu|opcje wiadomości|message menu|więcej opcji|more options|otwórz menu|open menu|^menu$|^opcje$|\bdown\b/.test(
         meta
       );
     });
     if (byMeta) return byMeta;
 
+    if (!allowFallbackGeom) return null;
+
+    // 2. Zapasowo (dopiero przy pozniejszych probach): gorny prawy rog dymka
     const inTopRight = candidates.filter(btn => {
+      const meta = getMetaText(btn);
+      if (/play|odtwórz|pobierz|download|przekaż|forward|wycisz|mute|hd/.test(meta)) return false;
       const r = btn.getBoundingClientRect();
       const cx = r.left + r.width / 2;
       const cy = r.top + r.height / 2;
       const nearTop = cy >= bubbleRect.top - 6 && cy <= bubbleRect.top + 48;
-      const nearRight = cx >= bubbleRect.left + bubbleRect.width * 0.4 && cx <= bubbleRect.right + 6;
+      const nearRight = cx >= bubbleRect.left + bubbleRect.width * 0.5 && cx <= bubbleRect.right + 6;
       return nearTop && nearRight;
     });
 
@@ -427,7 +521,6 @@
     }
   }
 
-  // Tylko mousedown + mouseup BEZ click() — zeby nie otwierac i natychmiast zamykac tego samego menu!
   function fireMouseDownOnly(el) {
     if (!el) return false;
     try {
@@ -486,15 +579,14 @@
         return;
       }
 
-      const btn = findContextMenuButton(msgEl, preHoverSet);
+      const btn = findContextMenuButton(msgEl, preHoverSet, tries >= 4);
       if (btn) {
-        // Krok 1: WYŁĄCZNIE click() (zero mousedown — zapobiega podwójnemu przełączeniu!)
         fireClickOnly(btn);
 
         setTimeout(() => {
           let items = findVisibleMenuItems();
           if (items.length >= 2) {
-            console.log("[WAk Msg v9] Otwarte (click):", {
+            console.log("[WAk Msg v10] Otwarte (click):", {
               items: items.length,
               sample: items.slice(0, 3).map(i => i.txt)
             });
@@ -502,13 +594,12 @@
             return;
           }
 
-          // Krok 2: Jeśli click nie otworzył, wyślij WYŁĄCZNIE mousedown+mouseup (bez click!)
           fireMouseDownOnly(btn);
 
           setTimeout(() => {
             items = findVisibleMenuItems();
             if (items.length >= 2) {
-              console.log("[WAk Msg v9] Otwarte (mousedown):", {
+              console.log("[WAk Msg v10] Otwarte (mousedown):", {
                 items: items.length,
                 sample: items.slice(0, 3).map(i => i.txt)
               });
@@ -516,27 +607,26 @@
               return;
             }
 
-            // Krok 3: Ostatecznie Enter na przycisku (ma onKeyDown)
             fireEnterKey(btn);
             setTimeout(() => {
               items = findVisibleMenuItems();
-              console.log("[WAk Msg v9] Po Enter:", {
+              console.log("[WAk Msg v10] Po Enter:", {
                 items: items.length,
                 sample: items.slice(0, 3).map(i => i.txt),
                 mfCard: !!document.querySelector('[data-wak-mf-card="1"]')
               });
               if (typeof onMenuOpened === "function") onMenuOpened();
-            }, 140);
-          }, 140);
-        }, 140);
+            }, 130);
+          }, 130);
+        }, 130);
         return;
       }
 
-      if (tries < 6) {
+      if (tries < 7) {
         hoverMessage(msgEl, origTarget);
         setTimeout(poll, 45);
       } else {
-        console.log("[WAk Msg v9] Nie znaleziono strzałki v");
+        console.log("[WAk Msg v10] Nie znaleziono strzalki v na tej wiadomosci");
       }
     };
 
@@ -572,7 +662,7 @@
         if (tries < 6) {
           setTimeout(pickReply, 60);
         } else {
-          console.log("[WAk Msg v9] Swipe: brak Odpowiedz", {
+          console.log("[WAk Msg v10] Swipe: brak Odpowiedz", {
             items: items.map(i => i.txt)
           });
         }
@@ -618,6 +708,7 @@
       badge.classList.remove("wak-srb-show", "wak-srb-ready");
     }
 
+    // Swiadomy NOWY dotyk (np. klik w Zareaguj / Kopiuj / emotke) natychmiast konczy blokade po puszczeniu palca
     window.addEventListener(
       "pointerdown",
       e => {
@@ -632,6 +723,13 @@
       if (!e.isTrusted) return;
       if (!longPressArmed && isInsideMenuOrReaction(e.target)) {
         blockGhostUntil = 0;
+        return;
+      }
+      // Zawsze blokuj natywne contextmenu na dymkach wiadomosci (bo inaczej samo otwiera i zamyka menu przy puszczeniu palca!)
+      if (e.type === "contextmenu" && findMessageContainer(e.target)) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
         return;
       }
       if (longPressArmed || Date.now() < blockGhostUntil) {
@@ -666,11 +764,14 @@
         const msg = findMessageContainer(e.target);
         if (!msg) return;
 
-        // Zostaw w spokoju bezposrednie tapniecia w ikony ☺ lub ⌄ przy wiadomosci
+        // Zostaw w spokoju TYLKO bezposrednie tapniecie w buzke reakcji ☺ POZA dymkiem!
+        // (Nie blokuj juz przytrzymania na prawej krawedzi wiadomosci ani swipe na filmikach!)
         const clickedBtn = e.target.closest && e.target.closest('button, [role="button"]');
         if (clickedBtn) {
-          const r = clickedBtn.getBoundingClientRect();
-          if (r.width <= 52 && r.height <= 52 && clickedBtn.querySelector("svg")) {
+          const scope = getSingleMessageScope(msg);
+          const bubble = getBubbleElement(msg) || msg;
+          const isOut = msg.classList.contains("message-out") || !!(scope && scope.querySelector(".message-out"));
+          if (isReactionButton(clickedBtn, bubble.getBoundingClientRect(), isOut)) {
             return;
           }
         }
@@ -716,7 +817,7 @@
         }
 
         if (!swiping) {
-          if (dx > SWIPE_START_PX && dx > Math.abs(dy) * 1.4) {
+          if (dx > SWIPE_START_PX && dx > Math.abs(dy) * 1.35) {
             swiping = true;
             activeMsg.classList.remove("wak-swipe-anim");
           } else if (Math.abs(dy) > MOVE_CANCEL_PX) {
@@ -748,10 +849,7 @@
       e => {
         clearArmTimer();
 
-        const menuAlreadyOpen = activeMsg && isContextMenuOpen();
-        const reactionAlreadyOpen = activeMsg && !!findReactionBarElement();
-
-        if (longPressArmed || menuAlreadyOpen) {
+        if (longPressArmed) {
           const msg = activeMsg;
           const origTarget = activeOrigTarget;
 
@@ -769,9 +867,10 @@
           swiping = false;
           swipeDist = 0;
 
-          if (!menuAlreadyOpen && !reactionAlreadyOpen && msg) {
+          console.log("[WAk Msg v10] Przytrzymanie -> otwieram menu");
+          if (msg && !isContextMenuOpen()) {
             setTimeout(() => {
-              if (!isContextMenuOpen() && !findReactionBarElement()) {
+              if (!isContextMenuOpen()) {
                 openMessageMenu(msg, origTarget);
               }
             }, 85);
@@ -796,7 +895,7 @@
           if (e.cancelable) e.preventDefault();
           e.stopPropagation();
           lastLiftTime = Date.now();
-          blockGhostUntil = lastLiftTime + 260;
+          blockGhostUntil = lastLiftTime + GHOST_BLOCK_MS;
           if (navigator.vibrate) {
             try {
               navigator.vibrate(14);
@@ -829,6 +928,20 @@
     );
   }
 
+  function startReactionBarWatcher() {
+    let raf = 0;
+    const schedule = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        keepReactionBarVisibleAndClickable();
+      });
+    };
+    const obs = new MutationObserver(schedule);
+    obs.observe(document.body, { childList: true, subtree: true });
+    setInterval(keepReactionBarVisibleAndClickable, 350);
+  }
+
   function start() {
     if (!document.body) {
       setTimeout(start, 100);
@@ -836,7 +949,8 @@
     }
     injectStyles();
     setupTouchHandlers();
-    console.log("[WAk Msg Actions v9] Aktywny! (Pojedynczy klik v + integracja z menu-fix + poprawne wykrywanie emotek)");
+    startReactionBarWatcher();
+    console.log("[WAk Msg Actions v10] Aktywny! (Pewny long-press, swipe na filmach + ochrona paska reakcji)");
   }
 
   start();
