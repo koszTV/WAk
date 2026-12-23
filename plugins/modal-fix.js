@@ -1,13 +1,14 @@
 (() => {
-  if (window.__wakModalFixV7) return;
+  if (window.__wakModalFixV8) return;
 
   if (typeof window.__wakModalFixCleanup === "function") {
     try { window.__wakModalFixCleanup(); } catch (_) {}
   } else if (window.__wakModalFixV1) {
-    console.log("[WAk Modal Fix v7] Wykryto stara wersje w pamieci — zrestartuj WAk, zeby odpalic czyste v7.");
+    console.log("[WAk Modal Fix v8] Wykryto stara wersje w pamieci — zrestartuj WAk, zeby odpalic czyste v8.");
     return;
   }
 
+  window.__wakModalFixV8 = true;
   window.__wakModalFixV7 = true;
   window.__wakModalFixV6 = true;
   window.__wakModalFixV5 = true;
@@ -20,7 +21,7 @@
   const sig = abortCtrl ? abortCtrl.signal : undefined;
   let instanceDestroyed = false;
 
-  const STYLE_ID = "wak-modal-fix-v7-style";
+  const STYLE_ID = "wak-modal-fix-v8-style";
   const RESCUE_BAR_ID = "wak-mod-rescue-send";
 
   [
@@ -30,6 +31,7 @@
     "wak-modal-fix-v4-style",
     "wak-modal-fix-v5-style",
     "wak-modal-fix-v6-style",
+    "wak-modal-fix-v7-style",
     STYLE_ID
   ].forEach(id => {
     const old = document.getElementById(id);
@@ -93,40 +95,93 @@
     );
     if (css.length !== beforeLen) {
       v68Style.textContent = css;
-      console.log("[WAk Modal Fix v7] Zneutralizowano konfliktowe reguly modali z v6.8 (-" + (beforeLen - css.length) + " B)");
+      console.log("[WAk Modal Fix v8] Zneutralizowano konfliktowe reguly modali z v6.8 (-" + (beforeLen - css.length) + " B)");
     }
     v68Style.dataset.wakModV6Patched = "1";
   }
 
   // =========================================================================
-  // 1. CHIRURGICZNA BLOKADA AUTO-FOKUSA KLAWIATURY PRZY OTWARCIU MODALU
-  //    (tapniecie w "Wyszukaj..." natychmiast ja odblokowuje)
+  // 1. PELNA BLOKADA AUTO-FOKUSA KLAWIATURY W PICKERZE PRZEZ CALY CZAS JEGO OTWARCIA
+  //    (zaznaczanie/odznaczanie kontaktow i pojawienie sie "Dodaj wiadomosc" NIGDY nie wyrzuca klawiatury!
+  //     Dopiero swiadome tapniecie bezposrednio w pole "Wyszukaj..." lub "Dodaj wiadomosc" ja wlacza.)
   // =========================================================================
-  if (!window.__wakModalOrigFocus) {
-    window.__wakModalOrigFocus = HTMLElement.prototype.focus;
+  if (!window.__wakNativeFocus) {
+    window.__wakNativeFocus = HTMLElement.prototype.focus;
   }
-  const prevFocus = window.__wakModalOrigFocus;
+  if (!window.__wakFocusBlockers) {
+    window.__wakFocusBlockers = {};
+  }
+  if (!window.__wakFocusPatched) {
+    window.__wakFocusPatched = true;
+    HTMLElement.prototype.focus = function () {
+      try {
+        const blockers = window.__wakFocusBlockers;
+        for (const key in blockers) {
+          const fn = blockers[key];
+          if (typeof fn === "function" && fn(this)) return;
+        }
+      } catch (_) {}
+      return window.__wakNativeFocus.apply(this, arguments);
+    };
+  }
+
   let blockModalAutoFocusUntil = 0;
   let allowedModalFocusEl = null;
+  let allowModalFocusUntil = 0;
 
-  HTMLElement.prototype.focus = function () {
-    try {
-      const now = Date.now();
-      if (
-        !instanceDestroyed &&
-        now < blockModalAutoFocusUntil &&
-        this &&
-        this.nodeType === 1 &&
-        this !== allowedModalFocusEl &&
-        (this.tagName === "INPUT" || this.tagName === "TEXTAREA" || this.isContentEditable || this.getAttribute("role") === "textbox") &&
-        this.closest &&
-        this.closest('[data-animate-modal-popup="true"], [data-animate-modal-backdrop="true"], [data-wak-mod-popup="1"]')
-      ) {
-        return;
+  function isEditableInput(el) {
+    if (!el || el.nodeType !== 1) return false;
+    return (
+      el.tagName === "INPUT" ||
+      el.tagName === "TEXTAREA" ||
+      el.isContentEditable ||
+      el.getAttribute("role") === "textbox"
+    );
+  }
+
+  function isUserAllowedModalInput(el) {
+    if (!el || !allowedModalFocusEl) return false;
+    const same = el === allowedModalFocusEl || allowedModalFocusEl.contains(el) || el.contains(allowedModalFocusEl);
+    if (!same) return false;
+    // Pozwol jesli tapniecie bylo swieze (< 1200ms) albo uzytkownik juz aktywnie pisze w tym polu
+    return Date.now() < allowModalFocusUntil || document.activeElement === el;
+  }
+
+  function isPickerFocusBlocked(el) {
+    if (instanceDestroyed || !isEditableInput(el)) return false;
+    const inModal = el.closest && el.closest('[data-animate-modal-popup="true"], [data-animate-modal-backdrop="true"], [data-wak-mod-popup="1"]');
+    if (!inModal) return false;
+    if (isUserAllowedModalInput(el)) return false;
+    // W pickerze kontaktow ("Przekaz wiadomosc do") blokuj auto-fokus PRZEZ CALY CZAS otwarcia modalu!
+    if (activePopup && activePopup.isConnected && activePopup.getAttribute("data-wak-mod-type") === "picker") {
+      return true;
+    }
+    // W pozostalych nowo otwartych modalach blokuj w oknie startowym
+    return Date.now() < blockModalAutoFocusUntil;
+  }
+
+  window.__wakFocusBlockers.modalFix = isPickerFocusBlocked;
+
+  function lockUnwantedInputsInPicker(popup) {
+    if (!popup || !popup.isConnected) return;
+    const inputs = popup.querySelectorAll('input[type="text"], input[type="search"], textarea, [contenteditable="true"], [role="textbox"]');
+    for (const inp of inputs) {
+      if (isUserAllowedModalInput(inp)) {
+        if (inp.dataset.wakModKbLock === "1") {
+          inp.removeAttribute("inputmode");
+          delete inp.dataset.wakModKbLock;
+        }
+      } else {
+        if (inp.getAttribute("inputmode") !== "none") {
+          inp.setAttribute("inputmode", "none");
+          inp.dataset.wakModKbLock = "1";
+        }
+        if (document.activeElement === inp) {
+          try { inp.blur(); } catch (_) {}
+        }
       }
-    } catch (_) {}
-    return prevFocus.apply(this, arguments);
-  };
+    }
+  }
 
   function injectStyles() {
     const old = document.getElementById(STYLE_ID);
@@ -924,12 +979,13 @@
         }
       } catch (_) {}
     }
-    console.log("[WAk Modal v7]", JSON.stringify(payload));
+    console.log("[WAk Modal v8]", JSON.stringify(payload));
   }
 
   function layoutPickerInternals(popup, backdrop) {
     if (!popup || !popup.isConnected || isScrollingNow()) return;
 
+    lockUnwantedInputsInPicker(popup);
     enforcePickerGeometry(backdrop, popup);
     clampOverflowingChildren(popup);
 
@@ -1118,6 +1174,7 @@
     activePopup = null;
     activeBackdrop = null;
     allowedModalFocusEl = null;
+    allowModalFocusUntil = 0;
   }
 
   function attachModalGuard(root) {
@@ -1228,7 +1285,7 @@
       try {
         syncActiveModal();
       } catch (e) {
-        console.error("[WAk Modal Fix v7]", e);
+        console.error("[WAk Modal Fix v8]", e);
       }
     });
   }
@@ -1236,25 +1293,50 @@
   document.addEventListener(
     "scroll",
     e => {
+      if (instanceDestroyed) return;
       if (activePopup && e.target && activePopup.contains(e.target)) {
         lastScrollAt = Date.now();
       }
     },
-    { capture: true, passive: true }
+    sig ? { capture: true, passive: true, signal: sig } : { capture: true, passive: true }
   );
 
-  // TYLKO odblokowanie pola szukania (ZERO auto-klikania wierszy — koniec z odznaczaniem kontaktow!)
+  // Odblokowuj klawiature TYLKO po swiadomym tapnieciu w pole tekstowe; tap w kontakt ZAWSZE blokuje auto-klawiature!
   window.addEventListener(
     "touchstart",
     e => {
-      if (!activePopup || !e.target || !activePopup.contains(e.target)) return;
+      if (instanceDestroyed || !activePopup || !e.target || !activePopup.contains(e.target)) return;
       const inp = e.target.closest && e.target.closest('input[type="text"], input[type="search"], textarea, [contenteditable="true"], [role="textbox"]');
       if (inp) {
         blockModalAutoFocusUntil = 0;
         allowedModalFocusEl = inp;
+        allowModalFocusUntil = Date.now() + 1400;
+        if (inp.dataset.wakModKbLock === "1") {
+          inp.removeAttribute("inputmode");
+          delete inp.dataset.wakModKbLock;
+        }
+      } else {
+        // Uzytkownik tapnal kontakt, przycisk albo tlo — zablokuj wyskakiwanie klawiatury na "Dodaj wiadomosc"!
+        allowedModalFocusEl = null;
+        allowModalFocusUntil = 0;
+        if (activePopup.getAttribute("data-wak-mod-type") === "picker") {
+          lockUnwantedInputsInPicker(activePopup);
+        }
       }
     },
-    { capture: true, passive: true }
+    sig ? { capture: true, passive: true, signal: sig } : { capture: true, passive: true }
+  );
+
+  // Podwojna oslona: gdyby WebView mimo wszystko przeniosl fokus na pole w pickerze bez tapniecia -> natychmiast blur()!
+  document.addEventListener(
+    "focusin",
+    e => {
+      if (instanceDestroyed || !e.target) return;
+      if (isPickerFocusBlocked(e.target)) {
+        try { e.target.blur(); } catch (_) {}
+      }
+    },
+    sig ? { capture: true, signal: sig } : true
   );
 
   window.addEventListener(
@@ -1262,21 +1344,27 @@
     e => {
       if (instanceDestroyed || !activePopup || !e.target || !activePopup.contains(e.target)) return;
       lastScrollAt = 0;
+      const isInp = e.target.closest && e.target.closest('input[type="text"], input[type="search"], textarea, [contenteditable="true"], [role="textbox"]');
+      if (!isInp && activePopup.getAttribute("data-wak-mod-type") === "picker") {
+        allowedModalFocusEl = null;
+        allowModalFocusUntil = 0;
+        lockUnwantedInputsInPicker(activePopup);
+      }
       [40, 180, 480].forEach(ms => setTimeout(scheduleSync, ms));
     },
     sig ? { capture: true, signal: sig } : true
   );
 
-  window.addEventListener("resize", scheduleSync, true);
+  window.addEventListener("resize", scheduleSync, sig ? { capture: true, signal: sig } : true);
   if (window.visualViewport) {
-    window.visualViewport.addEventListener("resize", scheduleSync, true);
+    window.visualViewport.addEventListener("resize", scheduleSync, sig ? { capture: true, signal: sig } : true);
   }
 
   let bodyObs = null;
   let pollInterval = 0;
 
   function hookBackButton() {
-    if (window.__wakHandleBack && window.__wakHandleBack.__modalFixV7Wrapped) return;
+    if (window.__wakHandleBack && window.__wakHandleBack.__modalFixV8Wrapped) return;
     const prev = window.__wakHandleBack;
     const wrapped = function () {
       if (!instanceDestroyed && activePopup && activePopup.isConnected) {
@@ -1296,12 +1384,13 @@
       }
       return typeof prev === "function" ? prev() : false;
     };
-    wrapped.__modalFixV7Wrapped = true;
+    wrapped.__modalFixV8Wrapped = true;
     window.__wakHandleBack = wrapped;
   }
 
   window.__wakModalFixCleanup = () => {
     instanceDestroyed = true;
+    if (window.__wakFocusBlockers) delete window.__wakFocusBlockers.modalFix;
     clearActiveModal();
     if (bodyObs) {
       bodyObs.disconnect();
@@ -1339,7 +1428,7 @@
       if (!instanceDestroyed && !isScrollingNow()) syncActiveModal();
     }, 650);
     syncActiveModal();
-    console.log("[WAk Modal Fix v7] Aktywny! (Czysty modal Przekaz bez migniecia paska i bez duplikatow)");
+    console.log("[WAk Modal Fix v8] Aktywny! (Zero samoczynnej klawiatury przy zaznaczaniu odbiorcow w Przekaz)");
   }
 
   start();
