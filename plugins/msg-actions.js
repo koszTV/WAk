@@ -1,12 +1,22 @@
 (() => {
-  if (window.__wakMsgActionsV20) return;
+  if (window.__wakMsgActionsV21) return;
+
+  // Jesli dziala nowsza wersja z cleanupem -> czysto ja rozmontuj przed startem v21
+  if (typeof window.__wakMsgActionsCleanup === "function") {
+    try { window.__wakMsgActionsCleanup(); } catch (_) {}
+  } else if (window.__wakMsgActionsV1) {
+    // Jesli w tej sesji juz dziala stara wersja (v1-v20 bez cleanupu), NIE dokladaj drugiej kopii naraz!
+    console.log("[WAk Msg Actions v21] Wykryto stara wersje w pamieci — zrestartuj WAk, zeby odpalic czyste v21.");
+    return;
+  }
+
+  window.__wakMsgActionsV21 = true;
   window.__wakMsgActionsV20 = true;
   window.__wakMsgActionsV19 = true;
   window.__wakMsgActionsV18 = true;
   window.__wakMsgActionsV17 = true;
   window.__wakMsgActionsV16 = true;
   window.__wakMsgActionsV15 = true;
-  window.__wakMsgActionsV4 = true;
   window.__wakMsgActionsV14 = true;
   window.__wakMsgActionsV13 = true;
   window.__wakMsgActionsV12 = true;
@@ -17,11 +27,20 @@
   window.__wakMsgActionsV7 = true;
   window.__wakMsgActionsV6 = true;
   window.__wakMsgActionsV5 = true;
+  window.__wakMsgActionsV4 = true;
   window.__wakMsgActionsV3 = true;
   window.__wakMsgActionsV2 = true;
   window.__wakMsgActionsV1 = true;
 
-  const STYLE_ID = "wak-msg-actions-v20-style";
+  const abortCtrl = typeof AbortController === "function" ? new AbortController() : null;
+  const sig = abortCtrl ? abortCtrl.signal : undefined;
+  const addWinListener = (type, fn, opts) => {
+    const o = typeof opts === "boolean" ? { capture: opts } : (opts || {});
+    if (sig) o.signal = sig;
+    window.addEventListener(type, fn, o);
+  };
+
+  const STYLE_ID = "wak-msg-actions-v21-style";
   const HOST_ID = "wak-msg-sheet-host";
   const TOAST_ID = "wak-msg-toast";
   const LONG_PRESS_MS = 300;
@@ -46,13 +65,18 @@
   // BLOKADA AUTO-FOKUSA KLAWIATURY PODCZAS OTWARTEGO PANELU AKCJI
   // (zapobiega wyskakiwaniu klawiatury na nasz panel przy przytrzymaniu dolnych wiadomosci)
   // =========================================================================
-  const prevFocusFn = HTMLElement.prototype.focus;
+  if (!window.__wakMsgOrigFocus) {
+    window.__wakMsgOrigFocus = HTMLElement.prototype.focus;
+  }
+  const prevFocusFn = window.__wakMsgOrigFocus;
   let blockComposeFocusUntil = 0;
   let sheetOpen = false;
+  let instanceDestroyed = false;
 
   HTMLElement.prototype.focus = function () {
     try {
       if (
+        !instanceDestroyed &&
         (sheetOpen || Date.now() < blockComposeFocusUntil) &&
         this &&
         this.nodeType === 1 &&
@@ -537,7 +561,7 @@
 
     if (!waApi.loggedOnce && (waApi.sendReactionFn || waApi.msgCollection)) {
       waApi.loggedOnce = true;
-      console.log("[WAk Msg v20] API:", {
+      console.log("[WAk Msg v21] API:", {
         react: waApi.sendReactionSource || "brak",
         msgCol: !!waApi.msgCollection,
         chatCol: !!waApi.chatCollection,
@@ -629,27 +653,27 @@
   async function trySendReactionInternal(msgEl, emoji) {
     resolveWaInternalApis();
     if (!waApi.sendReactionFn) {
-      console.log("[WAk Msg v20] Reakcja: brak sendReactionFn");
+      console.log("[WAk Msg v21] Reakcja: brak sendReactionFn");
       return false;
     }
 
     const msgModel = getMsgModelFromDom(msgEl);
     if (!msgModel) {
-      console.log("[WAk Msg v20] Reakcja: brak msgModel dla elementu");
+      console.log("[WAk Msg v21] Reakcja: brak msgModel dla elementu");
       return false;
     }
 
     try {
       await waApi.sendReactionFn(msgModel, emoji);
-      console.log("[WAk Msg v20] Reakcja OK:", emoji);
+      console.log("[WAk Msg v21] Reakcja OK:", emoji);
       return true;
     } catch (err1) {
       try {
         await waApi.sendReactionFn(emoji, msgModel);
-        console.log("[WAk Msg v20] Reakcja OK (alt):", emoji);
+        console.log("[WAk Msg v21] Reakcja OK (alt):", emoji);
         return true;
       } catch (err2) {
-        console.warn("[WAk Msg v20] Reakcja API blad:", err1);
+        console.warn("[WAk Msg v21] Reakcja API blad:", err1);
         return false;
       }
     }
@@ -729,7 +753,7 @@
     try {
       waApi.replyFn(chat, msgModel);
     } catch (err) {
-      console.warn("[WAk Msg v20] Reply API blad:", err);
+      console.warn("[WAk Msg v21] Reply API blad:", err);
       onResult(false);
       return;
     }
@@ -737,7 +761,7 @@
     setTimeout(() => {
       const afterH = footer ? footer.getBoundingClientRect().height : 0;
       if (afterH >= beforeH + 20 || hasFooterReplyBanner()) {
-        console.log("[WAk Msg v20] Odpowiedz OK (internal)");
+        console.log("[WAk Msg v21] Odpowiedz OK (internal)");
         focusComposeInput();
         onResult(true);
       } else {
@@ -759,10 +783,10 @@
     try {
       await fn(chat, [msgModel]);
       showToast(isStarred ? "Usunięto gwiazdkę" : "Oznaczono gwiazdką ⭐");
-      console.log("[WAk Msg v20] Gwiazdka OK (internal):", !isStarred);
+      console.log("[WAk Msg v21] Gwiazdka OK (internal):", !isStarred);
       return true;
     } catch (err) {
-      console.warn("[WAk Msg v20] Gwiazdka API blad:", err);
+      console.warn("[WAk Msg v21] Gwiazdka API blad:", err);
       return false;
     }
   }
@@ -1135,8 +1159,8 @@
       if (origTarget && origTarget !== msgEl && origTarget !== bubble && msgEl.contains(origTarget)) {
         dispatchHoverOn(origTarget);
       }
-      setTimeout(cb, 75);
-    }, 35);
+      setTimeout(cb, 45);
+    }, 20);
   }
 
   function getMetaText(node) {
@@ -1411,7 +1435,7 @@
                         dismissNativePopups();
                         setTimeout(() => runAttempt(attemptNum + 1), 110);
                       } else {
-                        console.log("[WAk Msg v20] Menu fail po 3 probach:", {
+                        console.log("[WAk Msg v21] Menu fail po 3 probach:", {
                           btn: meta,
                           mfCard: !!document.querySelector('[data-wak-mf-card="1"]'),
                           reactBar: !!findReactionBarElement()
@@ -1435,7 +1459,7 @@
               setTimeout(() => runAttempt(attemptNum + 1), 110);
             } else {
               const foundBtns = getRealButtonsInScope(scope).map(b => getMetaText(b));
-              console.log("[WAk Msg v20] Nie znaleziono v:", { btns: foundBtns });
+              console.log("[WAk Msg v21] Nie znaleziono v:", { btns: foundBtns });
               onOpened([]);
             }
           };
@@ -1476,7 +1500,7 @@
           unlockWaOp();
         }, 70);
         if (notFoundToast) showToast(notFoundToast);
-        console.log("[WAk Msg v20] Brak akcji w menu:", matchList, "dostepne:", items.map(i => i.txt));
+        console.log("[WAk Msg v21] Brak akcji w menu:", matchList, "dostepne:", items.map(i => i.txt));
         return;
       }
 
@@ -1667,7 +1691,7 @@
     const grid = makeEl("div", "grid");
 
     const scheduleDomAction = (m, ot, fn) => {
-      setTimeout(() => fn(m, ot), 140);
+      setTimeout(() => fn(m, ot), 65);
     };
 
     const actions = [
@@ -1830,7 +1854,7 @@
       badge.classList.remove("wak-srb-show", "wak-srb-ready");
     }
 
-    window.addEventListener(
+    addWinListener(
       "pointerdown",
       e => {
         if (e.isTrusted && !longPressFired && Date.now() > lastLiftTime + 45) {
@@ -1855,14 +1879,14 @@
       }
     };
 
-    window.addEventListener("pointerup", swallowGhost, true);
-    window.addEventListener("pointercancel", swallowGhost, true);
-    window.addEventListener("contextmenu", swallowGhost, true);
-    window.addEventListener("mousedown", swallowGhost, true);
-    window.addEventListener("mouseup", swallowGhost, true);
-    window.addEventListener("click", swallowGhost, true);
+    addWinListener("pointerup", swallowGhost, true);
+    addWinListener("pointercancel", swallowGhost, true);
+    addWinListener("contextmenu", swallowGhost, true);
+    addWinListener("mousedown", swallowGhost, true);
+    addWinListener("mouseup", swallowGhost, true);
+    addWinListener("click", swallowGhost, true);
 
-    window.addEventListener(
+    addWinListener(
       "touchstart",
       e => {
         if (!e.isTrusted) return;
@@ -1930,7 +1954,7 @@
       { passive: false, capture: true }
     );
 
-    window.addEventListener(
+    addWinListener(
       "touchmove",
       e => {
         if (!e.isTrusted || !activeMsg || e.touches.length !== 1) return;
@@ -1970,7 +1994,7 @@
       { passive: false, capture: true }
     );
 
-    window.addEventListener(
+    addWinListener(
       "touchend",
       e => {
         if (!e.isTrusted) return;
@@ -2021,7 +2045,7 @@
       { passive: false, capture: true }
     );
 
-    window.addEventListener(
+    addWinListener(
       "touchcancel",
       e => {
         if (!e.isTrusted) return;
@@ -2042,18 +2066,29 @@
   }
 
   function hookBackButton() {
-    if (window.__wakHandleBack && window.__wakHandleBack.__msgV20Wrapped) return;
+    if (window.__wakHandleBack && window.__wakHandleBack.__msgV21Wrapped) return;
     const prev = window.__wakHandleBack;
     const wrapped = function () {
-      if (sheetOpen) {
+      if (!instanceDestroyed && sheetOpen) {
         closeSheet(false);
         return true;
       }
       return typeof prev === "function" ? prev() : false;
     };
-    wrapped.__msgV20Wrapped = true;
+    wrapped.__msgV21Wrapped = true;
     window.__wakHandleBack = wrapped;
   }
+
+  window.__wakMsgActionsCleanup = () => {
+    instanceDestroyed = true;
+    try { closeSheet(true); } catch (_) {}
+    try { endStealth(); } catch (_) {}
+    if (abortCtrl) {
+      try { abortCtrl.abort(); } catch (_) {}
+    }
+    const oldStyle = document.getElementById(STYLE_ID);
+    if (oldStyle) oldStyle.remove();
+  };
 
   function start() {
     if (!document.body) {
@@ -2065,7 +2100,7 @@
     hookBackButton();
     setTimeout(resolveWaInternalApis, 2000);
     setTimeout(resolveWaInternalApis, 6000);
-    console.log("[WAk Msg Actions v20] Aktywny! (Fix Przekaz bez Escape + pewny swipe do odpowiedzi + zero migniec emotek)");
+    console.log("[WAk Msg Actions v21] Aktywny! (Zero duplikatow przy przeladowaniu + szybsze Przekaz/Usun)");
   }
 
   start();
