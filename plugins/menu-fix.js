@@ -1,17 +1,19 @@
 (() => {
-  if (window.__wakMenuFixV5) return;
+  if (window.__wakMenuFixV6) return;
+  window.__wakMenuFixV6 = true;
   window.__wakMenuFixV5 = true;
   window.__wakMenuFixV4 = true;
   window.__wakMenuFixV3 = true;
   window.__wakMenuFixV2 = true;
   window.__wakMenuFixV1 = true;
 
-  const STYLE_ID = "wak-menu-fix-v5-style";
+  const STYLE_ID = "wak-menu-fix-v6-style";
   [
     "wak-menu-fix-v1-style",
     "wak-menu-fix-v2-style",
     "wak-menu-fix-v3-style",
     "wak-menu-fix-v4-style",
+    "wak-menu-fix-v5-style",
     STYLE_ID
   ].forEach(id => {
     const old = document.getElementById(id);
@@ -250,6 +252,44 @@
     return false;
   }
 
+  // NOWOŚĆ v6: Pasek szybkich reakcji (👍 ❤️ 😂 😮 😢 🙏 +) NIE JEST rozwijanym menu tekstowym!
+  // Bez tej blokady menu-fix v5 chwytał pasek reakcji jako data-wak-mf-card="1" i wyrzucał go na górę/dół ekranu!
+  function isReactionBar(el) {
+    if (!el || !el.isConnected) return false;
+    if (el.hasAttribute && el.hasAttribute("data-wak-react-bar")) return true;
+    if (el.closest && el.closest('[data-wak-react-bar="1"]')) return true;
+
+    const r = el.getBoundingClientRect();
+    const isShortBar = r.height > 0 && r.height < 110;
+
+    if (el.querySelector) {
+      const hasQuickEmoji = !!el.querySelector(
+        'img[alt="👍"], img[alt="❤️"], img[alt="😂"], img[alt="😮"], img[alt="😢"], img[alt="🙏"], ' +
+        '[aria-label*="👍"], [aria-label*="❤️"], [aria-label*="kciuk" i]'
+      );
+      if (hasQuickEmoji && (isShortBar || el.querySelectorAll('img[alt]').length >= 4)) {
+        return true;
+      }
+    }
+
+    const cleanTxt = (el.textContent || "").replace(/[\s\u200B-\u200D\uFEFF]/g, "");
+    if (cleanTxt.includes("👍") && cleanTxt.includes("❤️") && cleanTxt.length < 32) {
+      return true;
+    }
+
+    // Jeśli wszystkie pozycje w kontenerze nie mają żadnego widocznego tekstu literowego (same ikonki/emotki), to nie jest to menu!
+    const items = getMenuItems(el);
+    if (items.length >= 4 && isShortBar) {
+      const anyWord = items.some(it => {
+        const t = (it.innerText || "").replace(/[\s\u200B-\u200D\uFEFF]/g, "");
+        return /[a-ząćęłńóśźż]{2,}/i.test(t);
+      });
+      if (!anyWord) return true;
+    }
+
+    return false;
+  }
+
   function isForbiddenZone(el) {
     if (!el || !el.closest) return true;
     if (el === document.body || el === document.documentElement || el.id === "app") return true;
@@ -259,6 +299,7 @@
       el.closest("#pane-side") ||
       el.closest("#main") ||
       el.closest('[data-wak-attach-menu="1"]') ||
+      el.closest('[data-wak-react-bar="1"]') ||
       el.closest('[data-animate-modal-popup="true"]') ||
       el.closest('[role="dialog"]') ||
       el.closest('[data-testid*="media-viewer"]') ||
@@ -318,7 +359,6 @@
     return false;
   }
 
-  // Zbierz unikalne pozycje menu (NIE mieszaj data-animate-dropdown-item z zagnieżdżonym role="menuitem"!)
   function getMenuItems(root) {
     if (!root || !root.querySelectorAll) return [];
     const lis = Array.from(root.querySelectorAll("li"));
@@ -356,15 +396,10 @@
     return false;
   }
 
-  // KLUCZOWA NAPRAWA v5:
-  // Zaczynamy od FAKTYCZNYCH pozycji menu (<li> / [data-animate-dropdown-item="true"] / [role="menuitem"]),
-  // wyznaczamy ich najciaśniejszego wspólnego przodka `listEl`, a dopiero stamtąd szukamy najbliższej wizualnej karty `cardEl`!
-  // Dzięki temu NIGDY nie łapiemy zewnętrznego wrappera Floating-UI / [role="application"] z position:absolute w środku!
   function resolveMenuFromNode(node) {
     if (!node || node.nodeType !== 1 || !node.isConnected) return null;
     if (isForbiddenZone(node)) return null;
 
-    // Znajdź rozsądny podkontener zawierający wszystkie pozycje tego dropdownu
     let scope = null;
     const item = node.matches && node.matches('li, [data-animate-dropdown-item="true"], [role="menuitem"]')
       ? node
@@ -385,7 +420,7 @@
     }
 
     if (!scope || isForbiddenZone(scope)) return null;
-    if (isRealMediaEditor(scope) || isEmojiPanel(scope)) return null;
+    if (isRealMediaEditor(scope) || isEmojiPanel(scope) || isReactionBar(scope)) return null;
     if (isDisallowedMenuText(scope) || hasLargeIllustrationOrHeading(scope)) return null;
 
     const items = getMenuItems(scope);
@@ -393,8 +428,8 @@
 
     const listEl = findLCA(items);
     if (!listEl || isForbiddenZone(listEl) || listEl === document.body || listEl.id === "app") return null;
+    if (isReactionBar(listEl)) return null;
 
-    // Wspnij się max 4 poziomy od `listEl` TYLKO do najbliższej karty z realnym tłem / cieniem (nie wyżej!)
     const vw = window.innerWidth || 384;
     const vh = getVh();
     let cardEl = listEl;
@@ -421,6 +456,8 @@
         break;
       }
     }
+
+    if (isReactionBar(cardEl)) return null;
 
     return { cardEl, listEl, items };
   }
@@ -477,7 +514,7 @@
 
   function cleanForeignMarksOnNode(el) {
     if (!el || el.nodeType !== 1 || isForbiddenZone(el)) return null;
-    if (isRealMediaEditor(el) || isEmojiPanel(el)) return null;
+    if (isRealMediaEditor(el) || isEmojiPanel(el) || isReactionBar(el)) return null;
 
     let reason = null;
     if (el.hasAttribute("data-wak-vsf-editor")) reason = "vsf-editor";
@@ -517,7 +554,6 @@
     if (!cardEl || !cardEl.isConnected || isForbiddenZone(cardEl)) return;
     let rescuedReason = null;
 
-    // 1. Karta i przodkowie do #app
     let cur = cardEl;
     for (let depth = 0; depth < 8 && cur && cur !== document.body && cur.id !== "app"; depth++, cur = cur.parentElement) {
       if (isForbiddenZone(cur)) break;
@@ -525,7 +561,6 @@
       if (r && !rescuedReason) rescuedReason = r;
     }
 
-    // 2. Wszyscy potomkowie wewnątrz karty (zabezpiecz przed v6.8 oznaczając notemoji i zdejmując obce style!)
     const allDesc = cardEl.querySelectorAll("*");
     for (const el of allDesc) {
       const r = cleanForeignMarksOnNode(el);
@@ -545,17 +580,14 @@
   }
 
   function markInternalHierarchy(cardEl, listEl, items) {
-    // Oznacz listę pozycji
     if (listEl.getAttribute("data-wak-mf-list") !== "1") listEl.setAttribute("data-wak-mf-list", "1");
 
-    // Oznacz KAŻDY pośredni kontener między `listEl` a `cardEl` (żeby żaden pośredni `position:absolute` ani `scale(0)` nie ciął listy!)
     let cur = listEl.parentElement;
     while (cur && cur !== cardEl && cardEl.contains(cur)) {
       if (cur.getAttribute("data-wak-mf-inner") !== "1") cur.setAttribute("data-wak-mf-inner", "1");
       cur = cur.parentElement;
     }
 
-    // Oznacz same pozycje menu i ewentualne bezpośrednie wrappery między `items` a `listEl`
     for (const it of items) {
       if (it.getAttribute("data-wak-mf-item") !== "1") it.setAttribute("data-wak-mf-item", "1");
       let p = it.parentElement;
@@ -597,7 +629,7 @@
   function cleanupClosedCards() {
     let anyOpen = false;
     Array.from(activeCards).forEach(card => {
-      if (!card || !card.isConnected || getMenuItems(card).length < 2) {
+      if (!card || !card.isConnected || getMenuItems(card).length < 2 || isReactionBar(card)) {
         releaseCard(card);
       } else {
         anyOpen = true;
@@ -616,13 +648,16 @@
 
   function positionCardInViewport(cardEl) {
     if (!cardEl || !cardEl.isConnected) return;
+    if (isReactionBar(cardEl)) {
+      releaseCard(cardEl);
+      return;
+    }
     const items = getMenuItems(cardEl);
     if (items.length < 2) {
       releaseCard(cardEl);
       return;
     }
 
-    // Sprawdź tło wyłącznie na samej karcie (nie na dziecku, które mogło zniknąć)
     if (!hasVisibleBg(cardEl)) {
       if (cardEl.getAttribute("data-wak-mf-fallbackbg") !== "1") cardEl.setAttribute("data-wak-mf-fallbackbg", "1");
     } else if (cardEl.hasAttribute("data-wak-mf-fallbackbg")) {
@@ -713,7 +748,7 @@
     if (isNew) {
       [25, 90, 200, 380].forEach(ms => {
         setTimeout(() => {
-          if (cardEl.isConnected && getMenuItems(cardEl).length >= 2) {
+          if (cardEl.isConnected && getMenuItems(cardEl).length >= 2 && !isReactionBar(cardEl)) {
             const freshItems = getMenuItems(cardEl);
             const freshList = findLCA(freshItems) || listEl;
             markInternalHierarchy(cardEl, freshList, freshItems);
@@ -732,7 +767,7 @@
   function repositionAllActive() {
     cleanupClosedCards();
     activeCards.forEach(c => {
-      if (c && c.isConnected && getMenuItems(c).length >= 2) {
+      if (c && c.isConnected && getMenuItems(c).length >= 2 && !isReactionBar(c)) {
         rescueFromForeignScripts(c);
         freeCardAncestors(c);
         positionCardInViewport(c);
@@ -786,34 +821,11 @@
     lastTriggerLabel = lbl;
 
     const low = lbl.toLowerCase();
-    if (low.includes("menu") || low.includes("more") || low.includes("więcej") || low.includes("down-context") || low.includes("chevron")) {
+    if (low.includes("menu") || low.includes("more") || low.includes("więcej") || low.includes("down-context") || low.includes("chevron") || low.includes("opcje")) {
       if (tapCheckTimer) clearTimeout(tapCheckTimer);
       tapCheckTimer = setTimeout(() => {
         tapCheckTimer = 0;
         scanAllOpenMenusSync();
-        const open = Array.from(activeCards).filter(c => c && c.isConnected && getMenuItems(c).length >= 2);
-        if (open.length > 0) {
-          const card = open[0];
-          const pr = card.getBoundingClientRect();
-          const items = getMenuItems(card);
-          const list = findLCA(items);
-          const lr = list ? list.getBoundingClientRect() : null;
-          const fi = items[0];
-          const fr = fi ? fi.getBoundingClientRect() : null;
-          const payload = {
-            btn: lbl || "?",
-            card: `${card.tagName} (${Math.round(pr.left)},${Math.round(pr.top)} ${Math.round(pr.width)}x${Math.round(pr.height)})`,
-            list: lr ? `${list.tagName} (${Math.round(lr.width)}x${Math.round(lr.height)})` : "none",
-            items: items.length,
-            firstItem: fi ? `${Math.round(fr.width)}x${Math.round(fr.height)} "${(fi.textContent || "").trim().slice(0, 22)}"` : "none",
-            sanitized: sanitizedCount,
-            rescued: `${rescuedCount} (${lastRescuedReason})`
-          };
-          if (pr.height < 100 || (fr && fr.height < 16)) {
-            payload.chain = buildChainDebug(fi || list || card);
-          }
-          console.log("[WAk Menu Fix v5] OK:", payload);
-        }
       }, 280);
     }
   }
@@ -822,7 +834,7 @@
   window.addEventListener("click", recordTriggerFromEvent, { capture: true, passive: true });
 
   function hookBack() {
-    if (window.__wakHandleBack && window.__wakHandleBack.__mfV5Wrapped) return;
+    if (window.__wakHandleBack && window.__wakHandleBack.__mfV6Wrapped) return;
     const prev = window.__wakHandleBack;
     const wrapped = function () {
       cleanupClosedCards();
@@ -834,7 +846,7 @@
       }
       return typeof prev === "function" ? prev() : false;
     };
-    wrapped.__mfV5Wrapped = true;
+    wrapped.__mfV6Wrapped = true;
     window.__wakHandleBack = wrapped;
   }
 
@@ -847,6 +859,10 @@
         if (!t || t.nodeType !== 1 || isForbiddenZone(t)) continue;
         const card = t.hasAttribute("data-wak-mf-card") ? t : (t.closest ? t.closest('[data-wak-mf-card="1"]') : null);
         if (card) {
+          if (isReactionBar(card)) {
+            releaseCard(card);
+            continue;
+          }
           sanitizeNodeAttributes(t);
           rescueFromForeignScripts(card);
           touched = true;
@@ -888,7 +904,7 @@
     const firstCard = Array.from(activeCards)[0];
     const fi = firstCard ? getMenuItems(firstCard)[0] : null;
     const info = {
-      ver: "MF-v5",
+      ver: "MF-v6",
       sanitizedCount,
       rescued: `${rescuedCount} (${lastRescuedReason})`,
       lastTrigger: lastTriggerLabel || "none",
@@ -916,7 +932,7 @@
       ]
     });
     scanAllOpenMenusSync();
-    console.log("[WAk Menu Fix v5] Aktywny!");
+    console.log("[WAk Menu Fix v6] Aktywny! (Ignoruje pasek szybkich reakcji)");
   }
 
   start();
