@@ -5,4 +5,5 @@
   { "name": "Mini Konsola", "file": "mini-console.js", "enabled": true },
   { "name": "Media & Emoji Fix", "file": "media-emoji-fix.js", "enabled": true },
   { "name": "Video Send Fix", "file": "video-send-fix.js", "enabled": true }
+  { "name": "Album Grid Fix", "file": "album-grid-fix.js", "enabled": true }
 ]
