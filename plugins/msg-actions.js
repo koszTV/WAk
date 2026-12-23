@@ -1,5 +1,6 @@
 (() => {
-  if (window.__wakMsgActionsV13) return;
+  if (window.__wakMsgActionsV14) return;
+  window.__wakMsgActionsV14 = true;
   window.__wakMsgActionsV13 = true;
   window.__wakMsgActionsV12 = true;
   window.__wakMsgActionsV11 = true;
@@ -14,13 +15,13 @@
   window.__wakMsgActionsV2 = true;
   window.__wakMsgActionsV1 = true;
 
-  const STYLE_ID = "wak-msg-actions-v13-style";
-  const LONG_PRESS_ARM_MS = 300;
+  const STYLE_ID = "wak-msg-actions-v14-style";
+  const LONG_PRESS_ARM_MS = 320;
   const MOVE_CANCEL_PX = 14;
   const SWIPE_START_PX = 14;
   const SWIPE_TRIGGER_PX = 36;
   const SWIPE_MAX_PX = 64;
-  const GHOST_BLOCK_MS = 220;
+  const GHOST_BLOCK_MS = 280;
 
   const MENU_ITEM_RE = /^(informacje o wiadomości|odpowiedz|odpowiedz prywatnie|kopiuj|zareaguj|przekaż|przypnij|odepnij|zapytaj meta ai|oznacz gwiazdką|usuń gwiazdkę|usuń|edytuj|wybierz|pobierz|zgłoś|zapisz jako naklejkę|message info|reply|reply privately|copy|react|forward|pin|unpin|star|unstar|delete|edit|select|download|report)$/i;
   const MENU_WORDS_RE = /(odpowiedz|kopiuj|przekaż|przypnij|usuń|edytuj|oznacz gwiazdką|reply|copy|forward|delete)/i;
@@ -48,7 +49,6 @@
         box-shadow: 0 0 0 2px rgba(0, 230, 118, 0.45) !important;
         border-radius: 10px !important;
       }
-      /* Ochrona paska reakcji (emotki) — stosowana WYLACZNIE na portalu reakcji poza #main */
       [data-wak-react-bar="1"] {
         z-index: 9950 !important;
         opacity: 1 !important;
@@ -206,7 +206,6 @@
     return unique.size >= 2;
   }
 
-  // Zlicza ile z szybkich emotek reakcji siedzi w kontenerze (BEZ szukania po slowie "zareaguj"!)
   function countQuickReactionEmojis(el) {
     if (!el) return 0;
     const quickEmojis = ["👍", "❤️", "❤", "😂", "😮", "😢", "🙏"];
@@ -224,10 +223,6 @@
     return hits;
   }
 
-  // KRYTYCZNA NAPRAWA v13:
-  // 1) ZERO szukania po slowie "zareaguj" (ktore lapalo dymki wiadomosci i menu kontekstowe!)
-  // 2) Twardy zakaz dotykania czegokolwiek wewnatrz #main, #side, [data-id], [role="row"] lub zawierajacego slowa menu!
-  // 3) Musi miec co najmniej 3 szybkie emotki (👍 ❤️ 😂 😮 😢 🙏) oraz brak tekstu menu!
   function findReactionBarElement() {
     const seeds = document.querySelectorAll(
       'img[alt="👍"], img[alt="❤️"], img[alt="❤"], img[alt="😂"], ' +
@@ -278,8 +273,21 @@
   }
 
   let lastReactBar = null;
+  let reactBarSeenAt = 0;
   let lastMsgRectForReact = null;
+  let lastMsgRectAt = 0;
+  let lastHoveredMsg = null;
   let menuOpInFlight = false;
+
+  function recordMsgRect(msgEl) {
+    if (!msgEl || !msgEl.isConnected) return;
+    const bubble = getBubbleElement(msgEl) || msgEl;
+    const r = bubble.getBoundingClientRect();
+    if (r.width > 10 && r.height > 10) {
+      lastMsgRectForReact = { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height };
+      lastMsgRectAt = Date.now();
+    }
+  }
 
   function clearReactionBarMarks() {
     document.querySelectorAll('[data-wak-react-bar="1"]').forEach(el => {
@@ -293,6 +301,7 @@
       el.removeAttribute("data-wak-react-anc-break");
     });
     lastReactBar = null;
+    reactBarSeenAt = 0;
   }
 
   function keepReactionBarVisibleAndClickable() {
@@ -302,7 +311,6 @@
       return;
     }
 
-    // Podwojne zabezpieczenie: nigdy nie przypinaj niczego z czatu ani menu
     if (
       bar.closest("#main, #side, .wak-workspace, [data-wak-mf-card='1']") ||
       bar.querySelector("#main, #side, .message-in, .message-out")
@@ -311,10 +319,11 @@
       return;
     }
 
-    if (lastReactBar && lastReactBar !== bar) {
-      clearReactionBarMarks();
+    if (lastReactBar !== bar) {
+      if (lastReactBar) clearReactionBarMarks();
+      lastReactBar = bar;
+      reactBarSeenAt = Date.now();
     }
-    lastReactBar = bar;
 
     if (bar.getAttribute("data-wak-mef-notemoji") !== "1") bar.setAttribute("data-wak-mef-notemoji", "1");
     if (bar.getAttribute("data-wak-react-bar") !== "1") bar.setAttribute("data-wak-react-bar", "1");
@@ -336,11 +345,14 @@
       p = p.parentElement;
     }
 
+    // Daj Floating-UI 130ms na dokonczenie animacji wejscia zanim ocenimy, czy pasek uciekl poza ekran!
+    if (Date.now() - reactBarSeenAt < 130) return;
+
     const r = bar.getBoundingClientRect();
     const vw = window.innerWidth || 384;
     const vh = window.visualViewport ? Math.round(window.visualViewport.height) : (window.innerHeight || 750);
 
-    if (r.top < 62 || r.bottom > vh - 68 || r.left < 6 || r.right > vw - 6) {
+    if (r.top < 54 || r.bottom > vh - 60 || r.left < 4 || r.right > vw - 4) {
       for (const a of ancs) {
         if (a.getAttribute("data-wak-react-anc-break") !== "1") {
           a.setAttribute("data-wak-react-anc-break", "1");
@@ -349,11 +361,18 @@
       const w = Math.min(vw - 16, Math.max(200, Math.round(r.width || 290)));
       const h = Math.max(44, Math.round(r.height || 52));
       const safeLeft = Math.max(8, Math.min(vw - w - 8, Math.round((vw - w) / 2)));
+
+      // Uzyj TYLKO swiezej pozycji dotknietej wiadomosci (< 4s), nigdy starego Pepe sprzed 15s!
       let targetTop = 76;
-      if (lastMsgRectForReact && lastMsgRectForReact.top > 120 && lastMsgRectForReact.top < vh - 120) {
-        targetTop = Math.round(lastMsgRectForReact.top - h - 8);
+      const freshRect = lastMsgRectForReact && Date.now() - lastMsgRectAt < 4000 ? lastMsgRectForReact : null;
+      if (freshRect) {
+        if (freshRect.top > 125) {
+          targetTop = Math.round(freshRect.top - h - 10);
+        } else {
+          targetTop = Math.round(freshRect.bottom + 10);
+        }
       }
-      const safeTop = Math.max(70, Math.min(vh - h - 76, targetTop));
+      const safeTop = Math.max(66, Math.min(vh - h - 76, targetTop));
       bar.style.setProperty("--wak-rb-left", `${safeLeft}px`);
       bar.style.setProperty("--wak-rb-top", `${safeTop}px`);
       if (bar.getAttribute("data-wak-react-fixed") !== "1") {
@@ -443,15 +462,17 @@
   }
 
   function dispatchLeaveOn(el) {
-    if (!el) return;
+    if (!el || !el.isConnected) return;
     try {
+      el.dispatchEvent(new PointerEvent("pointerout", { bubbles: true, cancelable: true, view: window }));
+      el.dispatchEvent(new PointerEvent("pointerleave", { bubbles: false, cancelable: true, view: window }));
       el.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, cancelable: true, view: window }));
       el.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false, cancelable: true, view: window }));
     } catch (_) {}
   }
 
   function dispatchHoverOn(el) {
-    if (!el) return;
+    if (!el || !el.isConnected) return;
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
     const cx = Math.round(rect.left + rect.width / 2);
@@ -466,20 +487,42 @@
     } catch (_) {}
   }
 
-  function hoverMessage(msgEl, origTarget, resetFirst) {
+  function clearHoverOnMessage(msgEl) {
+    if (!msgEl || !msgEl.isConnected) return;
     const scope = getSingleMessageScope(msgEl);
     const bubble = getBubbleElement(msgEl);
-    if (resetFirst) {
-      if (scope) dispatchLeaveOn(scope);
-      dispatchLeaveOn(msgEl);
-      if (bubble && bubble !== msgEl) dispatchLeaveOn(bubble);
+    if (scope && scope !== msgEl) dispatchLeaveOn(scope);
+    dispatchLeaveOn(msgEl);
+    if (bubble && bubble !== msgEl) dispatchLeaveOn(bubble);
+  }
+
+  function hoverMessage(msgEl, origTarget, resetFirst) {
+    if (lastHoveredMsg && lastHoveredMsg !== msgEl) {
+      clearHoverOnMessage(lastHoveredMsg);
     }
+    if (resetFirst) {
+      clearHoverOnMessage(msgEl);
+    }
+    lastHoveredMsg = msgEl;
+    const scope = getSingleMessageScope(msgEl);
+    const bubble = getBubbleElement(msgEl);
     if (scope && scope !== msgEl) dispatchHoverOn(scope);
     dispatchHoverOn(msgEl);
     if (bubble && bubble !== msgEl) dispatchHoverOn(bubble);
     if (origTarget && origTarget !== msgEl && origTarget !== bubble && msgEl.contains(origTarget)) {
       dispatchHoverOn(origTarget);
     }
+  }
+
+  // Anuluje natywny timer przytrzymania WhatsApp Web (zeby przy trzymaniu palca NIE wyskakiwal sam pasek emotek!)
+  function cancelNativeTouchHold(target) {
+    if (!target || !target.isConnected) return;
+    try {
+      target.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true, cancelable: false, pointerType: "touch", view: window }));
+    } catch (_) {}
+    try {
+      target.dispatchEvent(new Event("touchcancel", { bubbles: true, cancelable: false }));
+    } catch (_) {}
   }
 
   function getMetaText(el) {
@@ -578,27 +621,6 @@
     }
   }
 
-  function fireMouseDownOnly(el) {
-    if (!el) return false;
-    try {
-      const r = el.getBoundingClientRect();
-      const opts = {
-        bubbles: true,
-        cancelable: true,
-        button: 0,
-        buttons: 1,
-        clientX: Math.round(r.left + r.width / 2),
-        clientY: Math.round(r.top + r.height / 2),
-        view: window
-      };
-      el.dispatchEvent(new MouseEvent("mousedown", opts));
-      el.dispatchEvent(new MouseEvent("mouseup", { ...opts, buttons: 0 }));
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
   function dispatchSyntheticContextMenu(msgEl, origTarget) {
     const target =
       (origTarget && msgEl.contains(origTarget) ? origTarget : null) ||
@@ -645,8 +667,7 @@
   function openMessageMenu(msgEl, origTarget, onMenuOpened) {
     if (!msgEl || menuOpInFlight) return;
 
-    const bubble = getBubbleElement(msgEl) || msgEl;
-    lastMsgRectForReact = bubble.getBoundingClientRect();
+    recordMsgRect(msgEl);
 
     if (isContextMenuOpen()) {
       if (typeof onMenuOpened === "function") onMenuOpened();
@@ -659,75 +680,85 @@
       if (typeof onMenuOpened === "function") onMenuOpened();
     };
 
-    try {
-      const sel = window.getSelection && window.getSelection();
-      if (sel && sel.rangeCount > 0) sel.removeAllRanges();
-    } catch (_) {}
+    const runOpenSequence = () => {
+      try {
+        const sel = window.getSelection && window.getSelection();
+        if (sel && sel.rangeCount > 0) sel.removeAllRanges();
+      } catch (_) {}
 
-    const scope = getSingleMessageScope(msgEl);
-    const preHoverSet = new Set(getRealButtonsInScope(scope));
+      const scope = getSingleMessageScope(msgEl);
+      const preHoverSet = new Set(getRealButtonsInScope(scope));
 
-    let existingBtn = findContextMenuButton(msgEl, preHoverSet, false);
-    if (!existingBtn) {
+      // KLUCZOWA NAPRAWA v14: ZAWSZE resetuj hover i najedz na swiezo (nigdy nie pomijaj hovera przy existingBtn!)
       hoverMessage(msgEl, origTarget, true);
-    }
 
-    let tries = 0;
-    const poll = () => {
-      tries++;
-      if (isContextMenuOpen()) {
-        done();
-        return;
-      }
+      let tries = 0;
+      const poll = () => {
+        tries++;
+        if (isContextMenuOpen()) {
+          done();
+          return;
+        }
 
-      const btn = existingBtn || findContextMenuButton(msgEl, preHoverSet, tries >= 3);
-      existingBtn = null;
+        const btn = findContextMenuButton(msgEl, preHoverSet, tries >= 3);
+        if (btn) {
+          const meta = getMetaText(btn);
+          fireClickOnly(btn);
 
-      if (btn) {
-        const meta = getMetaText(btn);
-        fireClickOnly(btn);
+          waitForMenu(260, items => {
+            if (items.length >= 2) {
+              console.log("[WAk Msg v14] Menu OK (click):", {
+                btn: meta,
+                items: items.length,
+                sample: items.slice(0, 3).map(i => i.txt)
+              });
+              done();
+              return;
+            }
 
-        waitForMenu(280, items => {
-          if (items.length >= 2) {
-            console.log("[WAk Msg v13] Menu OK (click):", {
-              btn: meta,
+            // Fallback: syntetyczny prawy klik (contextmenu) zamiast nieskutecznego mousedown!
+            dispatchSyntheticContextMenu(msgEl, origTarget);
+            waitForMenu(240, items2 => {
+              console.log("[WAk Msg v14] Fallback contextmenu:", {
+                btn: meta,
+                items: items2.length,
+                sample: items2.slice(0, 3).map(i => i.txt)
+              });
+              done();
+            });
+          });
+          return;
+        }
+
+        if (tries < 6) {
+          hoverMessage(msgEl, origTarget, false);
+          setTimeout(poll, 45);
+        } else {
+          dispatchSyntheticContextMenu(msgEl, origTarget);
+          waitForMenu(240, items => {
+            console.log("[WAk Msg v14] Brak v -> contextmenu:", {
               items: items.length,
               sample: items.slice(0, 3).map(i => i.txt)
             });
             done();
-            return;
-          }
-
-          fireMouseDownOnly(btn);
-
-          waitForMenu(220, items2 => {
-            console.log("[WAk Msg v13] Menu po mousedown:", {
-              btn: meta,
-              items: items2.length,
-              sample: items2.slice(0, 3).map(i => i.txt)
-            });
-            done();
           });
-        });
-        return;
-      }
+        }
+      };
 
-      if (tries < 6) {
-        hoverMessage(msgEl, origTarget, false);
-        setTimeout(poll, 45);
-      } else {
-        dispatchSyntheticContextMenu(msgEl, origTarget);
-        waitForMenu(220, items => {
-          console.log("[WAk Msg v13] Fallback contextmenu:", {
-            items: items.length,
-            sample: items.slice(0, 3).map(i => i.txt)
-          });
-          done();
-        });
-      }
+      setTimeout(poll, 55);
     };
 
-    setTimeout(poll, existingBtn ? 10 : 45);
+    // Jesli wisi stary pasek reakcji, najpierw zamknij go Escape i dopiero otworz menu!
+    if (findReactionBarElement()) {
+      try {
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true })
+        );
+      } catch (_) {}
+      setTimeout(runOpenSequence, 90);
+    } else {
+      runOpenSequence();
+    }
   }
 
   function triggerReplyOnMessage(msgEl, origTarget) {
@@ -746,24 +777,20 @@
             if (isContextMenuOpen()) {
               fireClickOnly(replyHit.row);
             }
-            setTimeout(() => {
-              if (!isContextMenuOpen() && findReactionBarElement()) {
-                try {
-                  document.dispatchEvent(
-                    new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true })
-                  );
-                } catch (_) {}
-              }
-            }, 80);
+            // ZERO wysylania Escape po kliknieciu Odpowiedz (Escape kasowal cytowanie przy otwieraniu klawiatury!)
             const input = document.querySelector('#main footer div[contenteditable="true"]');
-            if (input) setTimeout(() => input.focus(), 60);
+            if (input && document.activeElement !== input) {
+              setTimeout(() => {
+                if (document.activeElement !== input) input.focus();
+              }, 80);
+            }
           }, 85);
           return;
         }
         if (tries < 6) {
           setTimeout(pickReply, 50);
         } else {
-          console.log("[WAk Msg v13] Swipe: brak Odpowiedz", { items: items.map(i => i.txt) });
+          console.log("[WAk Msg v14] Swipe: brak Odpowiedz", { items: items.map(i => i.txt) });
         }
       };
       pickReply();
@@ -851,7 +878,8 @@
     window.addEventListener(
       "touchstart",
       e => {
-        if (e.isTrusted && Date.now() > lastLiftTime + 40) {
+        if (!e.isTrusted) return;
+        if (Date.now() > lastLiftTime + 40) {
           blockGhostUntil = 0;
         }
         if (e.touches.length !== 1) {
@@ -866,6 +894,9 @@
         const msg = findMessageContainer(e.target);
         if (!msg) return;
 
+        // Zawsze zapisuj swieza pozycje dotknietej wiadomosci (zeby pasek emotek nigdy nie latal na starego Pepe!)
+        recordMsgRect(msg);
+
         // Zostaw w spokoju bezposrednie tapniecie w buzke reakcji ☺ poza dymkiem
         const clickedBtn = e.target.closest && e.target.closest('button, [role="button"]');
         if (clickedBtn) {
@@ -873,7 +904,6 @@
           const bubble = getBubbleElement(msg) || msg;
           const isOut = msg.classList.contains("message-out") || !!(scope && scope.querySelector(".message-out"));
           if (isReactionButton(clickedBtn, bubble.getBoundingClientRect(), isOut)) {
-            lastMsgRectForReact = bubble.getBoundingClientRect();
             return;
           }
         }
@@ -890,8 +920,10 @@
         clearArmTimer();
         armTimer = setTimeout(() => {
           if (!activeMsg || swiping) return;
+          const heldMsg = activeMsg;
+          const heldTarget = activeOrigTarget;
           longPressArmed = true;
-          blockGhostUntil = Date.now() + 3000;
+          blockGhostUntil = Date.now() + 10000;
           if (activeBubble) {
             activeBubble.classList.add("wak-lp-armed-bubble");
           }
@@ -900,7 +932,14 @@
               navigator.vibrate(20);
             } catch (_) {}
           }
-          hoverMessage(activeMsg, activeOrigTarget, true);
+          // 1) Natychmiast ubij natywny timer przytrzymania WhatsAppa (zero wyskakujacych emotek podczas trzymania!)
+          cancelNativeTouchHold(heldTarget);
+          // 2) Otworz pelne menu OD RAZU (po 35ms), zeby uzytkownik widzial menu zanim pusci palec!
+          setTimeout(() => {
+            if (!longPressArmed) return;
+            console.log("[WAk Msg v14] Przytrzymanie -> otwieram menu od razu");
+            openMessageMenu(heldMsg, heldTarget);
+          }, 35);
         }, LONG_PRESS_ARM_MS);
       },
       { passive: true, capture: true }
@@ -909,7 +948,7 @@
     window.addEventListener(
       "touchmove",
       e => {
-        if (!activeMsg || e.touches.length !== 1) return;
+        if (!e.isTrusted || !activeMsg || e.touches.length !== 1) return;
         if (longPressArmed) return;
 
         const dx = e.touches[0].clientX - startX;
@@ -950,6 +989,7 @@
     window.addEventListener(
       "touchend",
       e => {
+        if (!e.isTrusted) return;
         clearArmTimer();
 
         if (longPressArmed) {
@@ -970,13 +1010,14 @@
           swiping = false;
           swipeDist = 0;
 
+          // Zapasowo: jesli uzytkownik puscil blyskawicznie zanim menu zdazylo wystartowac, otworz raz po 120ms
           if (msg) {
             setTimeout(() => {
-              if (!isContextMenuOpen()) {
-                console.log("[WAk Msg v13] Puszczenie po przytrzymaniu -> otwieram menu");
+              if (!menuOpInFlight && !isContextMenuOpen() && !findReactionBarElement()) {
+                console.log("[WAk Msg v14] Zapasowe otwarcie po szybkim puszczeniu");
                 openMessageMenu(msg, origTarget);
               }
-            }, 115);
+            }, 130);
           }
           return;
         }
@@ -1012,7 +1053,9 @@
 
     window.addEventListener(
       "touchcancel",
-      () => {
+      e => {
+        // Ignoruj nasz wlasny syntetyczny touchcancel, ktory anuluje tylko natywny timer WhatsAppa!
+        if (!e.isTrusted) return;
         clearArmTimer();
         clearArmedVisual();
         resetSwipeVisual(false);
@@ -1053,7 +1096,7 @@
     injectStyles();
     setupTouchHandlers();
     startReactionBarWatcher();
-    console.log("[WAk Msg Actions v13] Aktywny! (Naprawiony detektor paska reakcji — zero porywania dymkow i menu)");
+    console.log("[WAk Msg Actions v14] Aktywny! (Reset hover + cancel native hold + bez Escape po Odpowiedz)");
   }
 
   start();
