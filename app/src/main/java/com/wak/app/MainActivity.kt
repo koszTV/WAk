@@ -259,6 +259,19 @@ class MainActivity : AppCompatActivity() {
                           window.chrome = {};
                         }
                       } catch (_) {}
+                      try {
+                        if (typeof window.SharedArrayBuffer === 'undefined' && typeof WebAssembly !== 'undefined') {
+                          const mem = new WebAssembly.Memory({ initial: 1, maximum: 2, shared: true });
+                          const RealSAB = mem && mem.buffer ? mem.buffer.constructor : null;
+                          if (RealSAB && RealSAB.name === 'SharedArrayBuffer') {
+                            Object.defineProperty(window, 'SharedArrayBuffer', {
+                              value: RealSAB,
+                              writable: true,
+                              configurable: true
+                            });
+                          }
+                        }
+                      } catch (_) {}
                     })();
                 """.trimIndent()
                 WebViewCompat.addDocumentStartJavaScript(wv, spoofJs, setOf("https://web.whatsapp.com"))
