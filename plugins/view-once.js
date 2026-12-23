@@ -1,17 +1,18 @@
 (() => {
-  if (window.__wakViewOnceV2) return;
+  if (window.__wakViewOnceV3) return;
 
   if (typeof window.__wakViewOnceCleanup === "function") {
     try { window.__wakViewOnceCleanup(); } catch (_) {}
   } else if (window.__wakViewOnceV1) {
-    console.log("[WAk ViewOnce v2] Wykryto stara wersje v1 w pamieci — zrestartuj WAk.");
+    console.log("[WAk ViewOnce v3] Wykryto stara wersje w pamieci — zrestartuj WAk.");
     return;
   }
 
+  window.__wakViewOnceV3 = true;
   window.__wakViewOnceV2 = true;
   window.__wakViewOnceV1 = true;
 
-  const STYLE_ID = "wak-view-once-v2-style";
+  const STYLE_ID = "wak-view-once-v3-style";
   const VIEWER_HOST_ID = "wak-vo-viewer-host";
   const TOAST_ID = "wak-vo-toast";
   const STORAGE_KEY = "wak_view_once_unlocked_v1";
@@ -24,8 +25,8 @@
   // =========================================================================
   // 1. PAMIEC ODBLOKOWANYCH WIADOMOSCI
   // =========================================================================
-  const unlockedMap = new Map(); // idStr -> { ts, type, mime }
-  const blobCache = new Map();   // idStr -> { blob, url, mime, ext }
+  const unlockedMap = new Map();
+  const blobCache = new Map();
 
   function loadStoredIds() {
     try {
@@ -115,8 +116,15 @@
   }
 
   function injectGlobalStyles() {
-    const old = document.getElementById(STYLE_ID);
-    if (old) old.remove();
+    [
+      "wak-view-once-v1-style",
+      "wak-view-once-v2-style",
+      STYLE_ID
+    ].forEach(id => {
+      const old = document.getElementById(id);
+      if (old) old.remove();
+    });
+
     const style = document.createElement("style");
     style.id = STYLE_ID;
     style.textContent = `
@@ -348,9 +356,12 @@
     downloadManager: null,
     downloadMediaAction: null,
     decodeHooks: [],
-    protoHooks: [],
+    parserHooks: [],
+    failedHooks: [],
     hookedAdd: false,
     hookedEvent: false,
+    decodeCalls: 0,
+    parserCalls: 0,
     protoHits: 0,
     unlockedCount: 0,
     loggedSummary: false
@@ -366,11 +377,12 @@
 
   function patchExportFn(mod, key, wrapperFactory) {
     if (!mod || (typeof mod !== "object" && typeof mod !== "function")) return false;
-    const orig = mod[key];
-    if (typeof orig !== "function" || orig.__wakVoV2Hooked) return false;
+    let orig;
+    try { orig = mod[key]; } catch (_) { return false; }
+    if (typeof orig !== "function" || orig.__wakVoV3Hooked) return false;
 
     const wrapped = wrapperFactory(orig);
-    wrapped.__wakVoV2Hooked = true;
+    wrapped.__wakVoV3Hooked = true;
 
     try {
       mod[key] = wrapped;
@@ -393,12 +405,11 @@
     return false;
   }
 
-  // Rozpakowuje ViewOnce w obiekcie protobuf (zarowno bezposrednim Message, jak i WebMessageInfo.message)
+  // Rozpakowuje ViewOnce w obiekcie protobuf (takze wewnatrz ephemeralMessage, deviceSentMessage, WebMessageInfo)
   function unwrapProtoInPlace(obj, depth) {
-    if (!obj || typeof obj !== "object" || depth > 2) return false;
+    if (!obj || typeof obj !== "object" || depth > 4) return false;
     let changed = false;
 
-    // 1. Wrapper viewOnceMessage / viewOnceMessageV2 / viewOnceMessageV2Extension
     for (let i = 0; i < 3; i++) {
       const box = obj.viewOnceMessageV2 || obj.viewOnceMessage || obj.viewOnceMessageV2Extension;
       if (box && box.message && typeof box.message === "object") {
@@ -421,7 +432,6 @@
       }
     }
 
-    // 2. Flaga viewOnce wewnatrz mediaMessage
     const mediaKeys = ["imageMessage", "videoMessage", "audioMessage", "documentMessage", "ptvMessage"];
     for (const mk of mediaKeys) {
       const sub = obj[mk];
@@ -433,12 +443,12 @@
       }
     }
 
-    // 3. Zestawione w WebMessageInfo { key, message } albo ephemeralMessage { message }
-    if (obj.message && typeof obj.message === "object") {
-      if (unwrapProtoInPlace(obj.message, depth + 1)) changed = true;
-    }
-    if (obj.ephemeralMessage && obj.ephemeralMessage.message && typeof obj.ephemeralMessage.message === "object") {
-      if (unwrapProtoInPlace(obj.ephemeralMessage.message, depth + 1)) changed = true;
+    const wrappers = ["message", "ephemeralMessage", "deviceSentMessage", "documentWithCaptionMessage", "editedMessage"];
+    for (const wk of wrappers) {
+      const child = obj[wk];
+      if (child && typeof child === "object") {
+        if (unwrapProtoInPlace(child, depth + 1)) changed = true;
+      }
     }
 
     return changed;
@@ -451,21 +461,6 @@
       msg.directPath ||
       msg.deprecatedMms3Url ||
       (msg.mediaData && msg.mediaData.mediaBlob)
-    );
-  }
-
-  function isViewOnceModel(msg) {
-    if (!msg || typeof msg !== "object") return false;
-    return !!(
-      msg.isViewOnce ||
-      msg.__x_isViewOnce ||
-      msg.viewOnce ||
-      msg.__x_viewOnce ||
-      msg.isViewOnceOpened ||
-      msg.__x_isViewOnceOpened ||
-      msg.type === "view_once" ||
-      msg.subtype === "view_once" ||
-      msg.__wakWasViewOnce
     );
   }
 
@@ -529,94 +524,98 @@
   }
 
   // =========================================================================
-  // 4. HAKI NA PROTOBUF DECODE (UNIWERSALNY!) + PARSER + MSGCOLLECTION
+  // 4. UNIWERSALNE PODPINANIE PO EKSPORTACH (NIEZALEZNE OD NAZW MODULOW!)
   // =========================================================================
-  function hookDecodeProtobuf(map) {
+  const DECODE_FN_RE = /^decodeProtobuf/i;
+  const PARSER_FN_RE = /^(parseMsgProto|parseE2EMessageProto|processDecryptedMessageProto|processDecryptedProto|decodeMsgProto|parseWebMessageInfo|parseIncomingMsgProto)$/i;
+
+  function scanAllLoadedExportsForHooks(map) {
     const names = Object.keys(map);
-    const cands = names.filter(n =>
-      /decodeprotobuf|protobuflib|decodeproto/i.test(n) &&
-      !/view|component|modal|icon|svg|style|css|test|mock/i.test(n)
-    );
 
-    for (const name of cands) {
-      const mod = safeExport(map, name);
-      if (!mod || typeof mod !== "object") continue;
+    for (const name of names) {
+      // Skanujemy TYLKO juz zaladowane moduly (bez wywolywania window.require na losowych modulach!)
+      const entry = map[name];
+      const mod = entry && entry.exports;
+      if (!mod || (typeof mod !== "object" && typeof mod !== "function")) continue;
 
-      for (const key of Object.keys(mod)) {
-        if (!/^decodeProtobuf/i.test(key)) continue;
-        const ok = patchExportFn(mod, key, orig => function (...args) {
-          const out = orig.apply(this, args);
-          if (!instanceDestroyed && out && typeof out === "object") {
+      let keys;
+      try { keys = Object.keys(mod); } catch (_) { continue; }
+      if (keys.length === 0 || keys.length > 120) continue;
+
+      for (const key of keys) {
+        if (DECODE_FN_RE.test(key)) {
+          const fullName = `${name}.${key}`;
+          if (waState.decodeHooks.includes(fullName)) continue;
+          const ok = patchExportFn(mod, key, orig => function (...args) {
+            waState.decodeCalls++;
+            const out = orig.apply(this, args);
+            if (!instanceDestroyed && out && typeof out === "object") {
+              try {
+                if (unwrapProtoInPlace(out, 0)) {
+                  waState.protoHits++;
+                  const maybeId = (out.key && out.key.id) || "";
+                  if (maybeId) rememberUnlocked(maybeId, "", "");
+                  console.log("[WAk ViewOnce v3] HIT decodeProtobuf!", {
+                    mod: fullName,
+                    id: maybeId || "live",
+                    keys: Object.keys(out).slice(0, 8)
+                  });
+                  showToast("👁️ Przechwycono „Wyświetl raz” — odblokowane!");
+                }
+              } catch (_) {}
+            }
+            return out;
+          });
+          if (ok) waState.decodeHooks.push(fullName);
+          else if (!waState.failedHooks.includes(fullName)) waState.failedHooks.push(fullName);
+        } else if (PARSER_FN_RE.test(key)) {
+          const fullName = `${name}.${key}`;
+          if (waState.parserHooks.includes(fullName)) continue;
+          const ok = patchExportFn(mod, key, orig => function (...args) {
+            waState.parserCalls++;
+            let detectedVO = false;
             try {
-              if (unwrapProtoInPlace(out, 0)) {
-                waState.protoHits++;
-                const maybeId = (out.key && out.key.id) || "";
-                if (maybeId) rememberUnlocked(maybeId, "", "");
-                console.log("[WAk ViewOnce v2] Przechwycono ViewOnce w decodeProtobuf!", {
-                  mod: name + "." + key,
-                  id: maybeId || "live",
-                  hasImg: !!(out.imageMessage || (out.message && out.message.imageMessage)),
-                  hasVid: !!(out.videoMessage || (out.message && out.message.videoMessage)),
-                  hasAud: !!(out.audioMessage || (out.message && out.message.audioMessage))
-                });
-                showToast("👁️ Przechwycono „Wyświetl raz” — odblokowane!");
+              if (!instanceDestroyed && args.length > 0 && args[0] && typeof args[0] === "object") {
+                if (unwrapProtoInPlace(args[0], 0)) {
+                  detectedVO = true;
+                  waState.protoHits++;
+                }
               }
             } catch (_) {}
-          }
-          return out;
-        });
-        if (ok) waState.decodeHooks.push(name + "." + key);
+
+            const out = orig.apply(this, args);
+
+            if (!instanceDestroyed && out && typeof out === "object") {
+              try {
+                if (detectedVO || out.isViewOnce || out.viewOnce) {
+                  const idStr = getMsgIdStr(out) || (args[1] && getMsgIdStr(args[1])) || "";
+                  if (idStr) rememberUnlocked(idStr, out.type || "", out.mimetype || "");
+                  out.isViewOnce = false;
+                  out.viewOnce = false;
+                  out.__wakWasViewOnce = true;
+                  console.log("[WAk ViewOnce v3] HIT parser!", { mod: fullName, id: idStr, type: out.type });
+                  showToast("👁️ Przechwycono „Wyświetl raz” — odblokowane!");
+                }
+              } catch (_) {}
+            }
+            return out;
+          });
+          if (ok) waState.parserHooks.push(fullName);
+          else if (!waState.failedHooks.includes(fullName)) waState.failedHooks.push(fullName);
+        }
       }
     }
   }
 
-  function hookProtoParsers(map) {
+  // Dodatkowo docelowo podciagnij znane moduly (bezpiecznie, bo nazwa jest precyzyjna)
+  function forceLoadKnownProtoModules(map) {
     const names = Object.keys(map);
-    const cands = names.filter(n =>
-      /parsemsgproto|msgprotoparser|e2eproto|decryptmsg|incomingmsg|viewonce/i.test(n) &&
-      !/view|component|modal|icon|svg|style|css|test|mock|reaction|poll|call|status|banner|tooltip|nux/i.test(n)
+    const targeted = names.filter(n =>
+      /^(WAWebDecodeProtobuf|WAWebProtobufRuntime|WAWebParseMsgProto|WAWebMsgProtoParser|WAWebE2EProtoParser|WAWebProcessDecryptedProto|WAWebDownloadManager)$/i.test(n) ||
+      (/parsemsgproto|decodeprotobuf/i.test(n) && !/test|mock|view|component|style/i.test(n))
     );
-
-    for (const name of cands) {
-      const mod = safeExport(map, name);
-      if (!mod || typeof mod !== "object") continue;
-
-      const fnKeys = Object.keys(mod).filter(k =>
-        /^(parseMsgProto|parseE2EMessageProto|processDecryptedMessageProto|decodeMsgProto|parseWebMessageInfo)$/i.test(k)
-      );
-
-      for (const key of fnKeys) {
-        const ok = patchExportFn(mod, key, orig => function (...args) {
-          let detectedVO = false;
-          try {
-            if (!instanceDestroyed && args.length > 0 && args[0] && typeof args[0] === "object") {
-              if (unwrapProtoInPlace(args[0], 0)) {
-                detectedVO = true;
-                waState.protoHits++;
-              }
-            }
-          } catch (_) {}
-
-          const out = orig.apply(this, args);
-
-          if (!instanceDestroyed && out && typeof out === "object") {
-            try {
-              if (detectedVO || out.isViewOnce || out.viewOnce) {
-                const idStr = getMsgIdStr(out) || (args[1] && getMsgIdStr(args[1])) || "";
-                if (idStr) rememberUnlocked(idStr, out.type || "", out.mimetype || "");
-                out.isViewOnce = false;
-                out.viewOnce = false;
-                out.__wakWasViewOnce = true;
-                if (detectedVO) {
-                  console.log("[WAk ViewOnce v2] Odblokowano w parserze:", name + "." + key, idStr);
-                }
-              }
-            } catch (_) {}
-          }
-          return out;
-        });
-        if (ok) waState.protoHooks.push(name + "." + key);
-      }
+    for (const name of targeted) {
+      safeExport(map, name);
     }
   }
 
@@ -693,7 +692,22 @@
       waState.hookedEvent = true;
       col.on("add", model => {
         if (instanceDestroyed) return;
-        try { stripViewOnceFlags(model, true); } catch (_) {}
+        try {
+          if (model && (model.type === "view_once" || model.subtype === "view_once" || model.isViewOnce || model.type === "ciphertext")) {
+            console.log("[WAk ViewOnce v3] Nowy model w MsgCol:", {
+              id: getMsgIdStr(model),
+              type: model.type,
+              subtype: model.subtype,
+              isVO: !!(model.isViewOnce || model.__x_isViewOnce),
+              hasKey: !!model.mediaKey,
+              hasPath: !!model.directPath,
+              decodeCalls: waState.decodeCalls,
+              parserCalls: waState.parserCalls,
+              protoHits: waState.protoHits
+            });
+          }
+          stripViewOnceFlags(model, true);
+        } catch (_) {}
       });
     }
   }
@@ -724,25 +738,25 @@
     const map = dbg && (dbg.modulesMap || dbg.modules);
     if (!map || typeof map !== "object") return false;
 
-    hookDecodeProtobuf(map);
-    hookProtoParsers(map);
+    forceLoadKnownProtoModules(map);
+    scanAllLoadedExportsForHooks(map);
     hookMsgCollection(map);
     resolveDownloadTools(map);
     scanExistingMessages();
 
-    if (!waState.loggedSummary && (waState.msgCollection || waState.decodeHooks.length > 0)) {
+    if (!waState.loggedSummary && (waState.msgCollection || waState.decodeHooks.length > 0 || waState.parserHooks.length > 0)) {
       waState.loggedSummary = true;
-      // Wypisz tez nazwy modulow zwiazanych z viewOnce/parseMsg dla ewentualnej diagnostyki
-      const voMods = Object.keys(map)
-        .filter(k => /viewonce|parsemsgproto/i.test(k) && !/icon|svg|style|css/i.test(k))
-        .slice(0, 8);
-      console.log("[WAk ViewOnce v2] Podpieto haki:", {
+      const protoHints = Object.keys(map)
+        .filter(k => /parsemsg|e2eproto|viewonce|decodeproto/i.test(k) && !/icon|svg|style|css|test|mock|nux|tooltip/i.test(k))
+        .slice(0, 10);
+      console.log("[WAk ViewOnce v3] Haki:", {
         decode: waState.decodeHooks,
-        proto: waState.protoHooks,
+        parser: waState.parserHooks,
+        failed: waState.failedHooks,
         msgCol: !!waState.msgCollection,
         addHook: waState.hookedAdd,
         dlMgr: !!waState.downloadManager,
-        voMods
+        hints: protoHints
       });
     }
     return !!waState.msgCollection;
@@ -876,7 +890,7 @@
           if (res) return res;
         }
       } catch (err) {
-        if (!silent) console.warn("[WAk ViewOnce v2] downloadAndMaybeDecrypt err:", err);
+        if (!silent) console.warn("[WAk ViewOnce v3] downloadAndMaybeDecrypt err:", err);
       }
     }
 
@@ -905,7 +919,7 @@
       setTimeout(() => a.remove(), 400);
       showToast(`⬇ Pobieranie: ${filename}`);
     } catch (err) {
-      console.warn("[WAk ViewOnce v2] Download err:", err);
+      console.warn("[WAk ViewOnce v3] Download err:", err);
       showToast("Nie udało się zapisać pliku");
     }
   }
@@ -930,8 +944,7 @@
       return;
     }
 
-    // Zaloguj dokladny stan modelu w konsoli przy probie otwarcia
-    console.log("[WAk ViewOnce v2] Otwieram model:", {
+    console.log("[WAk ViewOnce v3] Otwieram model:", {
       id: getMsgIdStr(msg),
       type: msg.type,
       subtype: msg.subtype,
@@ -939,7 +952,11 @@
       hasKey: !!msg.mediaKey,
       hasPath: !!msg.directPath,
       hasBlob: !!extractBlobFromMediaData(msg),
-      bodyLen: typeof msg.body === "string" ? msg.body.length : 0
+      decodeCalls: waState.decodeCalls,
+      parserCalls: waState.parserCalls,
+      protoHits: waState.protoHits,
+      decodeHooks: waState.decodeHooks.length,
+      parserHooks: waState.parserHooks.length
     });
 
     closeViewer();
@@ -996,15 +1013,16 @@
     while (stage.firstChild) stage.firstChild.remove();
 
     if (!entry) {
-      stage.appendChild(
-        makeEl(
-          "div",
-          "loading",
-          hasMediaKeys(msg)
-            ? "Nie udało się pobrać pliku z serwera WhatsApp (plik mógł już wygasnąć)."
-            : "Ta wiadomość przyszła przed włączeniem View Once Unlocker — WhatsApp Web zdążył już wyrzucić jej klucz przed zapisaniem. Nowe zdjęcia/filmy „Wyświetl raz” (wysłane od teraz) otworzą się normalnie!"
-        )
+      const diagLine = `type=${msg.type || "?"} | key=${!!msg.mediaKey} | hooks=${waState.decodeHooks.length}/${waState.parserHooks.length} | calls=${waState.decodeCalls}/${waState.parserCalls} | hits=${waState.protoHits}`;
+      const infoBox = makeEl(
+        "div",
+        "loading",
+        hasMediaKeys(msg)
+          ? `Nie udało się pobrać pliku z serwera WhatsApp.\n(${diagLine})`
+          : `Brak klucza mediaKey w tej wiadomości — WhatsApp wysłał samą zaślepkę albo odrzucił plik przed naszym hakiem.\n(${diagLine})`
       );
+      infoBox.style.whiteSpace = "pre-line";
+      stage.appendChild(infoBox);
       return;
     }
 
@@ -1040,7 +1058,7 @@
   }
 
   // =========================================================================
-  // 7. ZNACZNIK NA DYMKU W CZACIE (OBSLUGUJE TEZ ZABLOKOWANE PLACEHOLDERY!)
+  // 7. ZNACZNIK NA DYMKU W CZACIE
   // =========================================================================
   function getMsgModelByDomEl(rowEl) {
     if (!rowEl) return null;
@@ -1078,8 +1096,6 @@
     return null;
   }
 
-  const loggedPlaceholderIds = new Set();
-
   function scanDomForViewOnceBadges() {
     if (instanceDestroyed) return;
     const main = document.getElementById("main");
@@ -1101,24 +1117,11 @@
         if (hasVoIcon || PLACEHOLDER_RE.test(txt)) {
           isPlaceholder = true;
           msg = getMsgModelByDomEl(node);
-          if (msg) {
-            if (!loggedPlaceholderIds.has(dataId)) {
-              loggedPlaceholderIds.add(dataId);
-              console.log("[WAk ViewOnce v2] Wykryto dymek ViewOnce:", {
-                id: dataId,
-                type: msg.type,
-                subtype: msg.subtype,
-                isVO: !!(msg.isViewOnce || msg.__x_isViewOnce),
-                hasKey: !!msg.mediaKey,
-                hasPath: !!msg.directPath
-              });
-            }
-            if (hasMediaKeys(msg)) {
-              stripViewOnceFlags(msg, false);
-              rememberUnlocked(dataId, msg.type || "", msg.mimetype || "");
-              isUnlocked = true;
-              isPlaceholder = false;
-            }
+          if (msg && hasMediaKeys(msg)) {
+            stripViewOnceFlags(msg, false);
+            rememberUnlocked(dataId, msg.type || "", msg.mimetype || "");
+            isUnlocked = true;
+            isPlaceholder = false;
           }
         }
       }
@@ -1136,7 +1139,7 @@
       const pill = makeEl(
         "button",
         hasKeys ? "wak-vo-pill" : "wak-vo-pill wak-vo-warn",
-        hasKeys ? "👁️ Wyświetl raz • Otwórz / Pobierz" : "👁️ Wysłane przed włączeniem (sprawdź)"
+        hasKeys ? "👁️ Wyświetl raz • Otwórz / Pobierz" : "👁️ Brak klucza (sprawdź info)"
       );
       pill.type = "button";
       pill.setAttribute("data-wak-mef-notemoji", "1");
@@ -1170,7 +1173,7 @@
   // 8. OBSLUGA PRZYCISKU WSTECZ + CYKL ZYCIA
   // =========================================================================
   function hookBackButton() {
-    if (window.__wakHandleBack && window.__wakHandleBack.__voV2Wrapped) return;
+    if (window.__wakHandleBack && window.__wakHandleBack.__voV3Wrapped) return;
     const prev = window.__wakHandleBack;
     const wrapped = function () {
       if (!instanceDestroyed && viewerHost && viewerHost.isConnected) {
@@ -1179,30 +1182,13 @@
       }
       return typeof prev === "function" ? prev() : false;
     };
-    wrapped.__voV2Wrapped = true;
+    wrapped.__voV3Wrapped = true;
     window.__wakHandleBack = wrapped;
   }
 
   let bodyObs = null;
   let retryTimer = 0;
   let periodicTimer = 0;
-
-  window.__wakViewOnceDiag = () => {
-    const info = {
-      ver: "VO-v2",
-      decodeHooks: waState.decodeHooks,
-      protoHooks: waState.protoHooks,
-      msgCol: !!waState.msgCollection,
-      addHook: waState.hookedAdd,
-      dlMgr: !!waState.downloadManager,
-      protoHits: waState.protoHits,
-      unlockedSession: waState.unlockedCount,
-      storedTotal: unlockedMap.size,
-      cachedBlobs: blobCache.size
-    };
-    console.log("[WAk ViewOnce Diag]", info);
-    return info;
-  };
 
   window.__wakViewOnceCleanup = () => {
     instanceDestroyed = true;
@@ -1242,7 +1228,7 @@
     retryTimer = setInterval(() => {
       tries++;
       const ok = initInternalHooks();
-      if ((ok && waState.decodeHooks.length > 0) || tries >= 25) {
+      if ((ok && (waState.decodeHooks.length > 0 || waState.parserHooks.length > 0)) || tries >= 25) {
         clearInterval(retryTimer);
         retryTimer = 0;
       }
@@ -1260,7 +1246,7 @@
       scheduleDomBadgeScan();
     }, 2500);
 
-    console.log("[WAk ViewOnce v2] Aktywny! (Przechwytywanie decodeProtobuf + podglad i pobieranie 'Wyswietl raz')");
+    console.log("[WAk ViewOnce v3] Aktywny! (Skan wszystkich eksportow decodeProtobuf/parser + pelna diagnostyka w podgladzie)");
   }
 
   start();
