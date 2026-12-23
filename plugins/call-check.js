@@ -1,85 +1,91 @@
 (() => {
-  if (window.__wakCallCheckV1) return;
+  if (window.__wakCallCheckV2) return;
+  window.__wakCallCheckV2 = true;
   window.__wakCallCheckV1 = true;
 
-  let envLogged = false;
-  let lastChatSig = "";
+  let ran = false;
 
-  async function logEnvironment() {
-    if (envLogged) return;
-    envLogged = true;
+  async function runCheck() {
+    if (ran) return;
+    ran = true;
 
-    let uaDataStr = "brak";
+    let uaData = "brak";
+    let uaHigh = "brak";
     try {
       const uad = navigator.userAgentData;
       if (uad) {
-        const brands = (uad.brands || []).map(b => `${b.brand}/${b.version}`).join(", ");
-        uaDataStr = `platform=${uad.platform}, mobile=${uad.mobile}, brands=[${brands}]`;
+        const b = (uad.brands || []).map(x => `${x.brand}/${x.version}`).join(",");
+        uaData = `plat=${uad.platform},mob=${uad.mobile},b=[${b}]`;
+        if (typeof uad.getHighEntropyValues === "function") {
+          const he = await uad.getHighEntropyValues(["platform", "platformVersion", "model", "mobile", "uaFullVersion"]);
+          uaHigh = `plat=${he.platform}/${he.platformVersion},mob=${he.mobile},mod=${he.model || "-"},ver=${he.uaFullVersion || "-"}`;
+        }
       }
     } catch (e) {
-      uaDataStr = "err:" + e.message;
+      uaData = "err:" + e.message;
     }
 
-    let devicesInfo = "brak mediaDevices";
+    let devices = "brak";
     try {
       if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
-        const devs = await navigator.mediaDevices.enumerateDevices();
-        const ai = devs.filter(d => d.kind === "audioinput").length;
-        const vi = devs.filter(d => d.kind === "videoinput").length;
-        const ao = devs.filter(d => d.kind === "audiooutput").length;
-        const labeled = devs.filter(d => d.label && d.label.length > 0).length;
-        devicesInfo = `mic=${ai}, cam=${vi}, spk=${ao}, z_nazwami=${labeled}`;
+        const list = await navigator.mediaDevices.enumerateDevices();
+        const a = list.filter(d => d.kind === "audioinput").length;
+        const v = list.filter(d => d.kind === "videoinput").length;
+        const o = list.filter(d => d.kind === "audiooutput").length;
+        devices = `mic=${a},cam=${v},spk=${o}`;
       }
     } catch (e) {
-      devicesInfo = "err:" + e.message;
+      devices = "err:" + e.message;
     }
 
-    let permsInfo = "brak permissions API";
+    let codecs = "brak";
     try {
-      if (navigator.permissions && navigator.permissions.query) {
-        const m = await navigator.permissions.query({ name: "microphone" }).then(r => r.state).catch(e => "err");
-        const c = await navigator.permissions.query({ name: "camera" }).then(r => r.state).catch(e => "err");
-        permsInfo = `mic=${m}, cam=${c}`;
+      if (window.RTCRtpSender && typeof RTCRtpSender.getCapabilities === "function") {
+        const ac = (RTCRtpSender.getCapabilities("audio")?.codecs || []).map(c => c.mimeType.replace("audio/", ""));
+        const vc = (RTCRtpSender.getCapabilities("video")?.codecs || []).map(c => c.mimeType.replace("video/", ""));
+        codecs = `A[${Array.from(new Set(ac)).slice(0, 6).join(",")}] V[${Array.from(new Set(vc)).slice(0, 6).join(",")}]`;
       }
     } catch (e) {
-      permsInfo = "err:" + e.message;
+      codecs = "err:" + e.message;
     }
 
-    console.log("[WAk Call Check] SRODOWISKO:", {
+    let sw = "brak";
+    try {
+      if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        sw = `cnt=${regs.length},ctrl=${!!navigator.serviceWorker.controller}`;
+      }
+    } catch (_) {}
+
+    const report = {
+      v: "CC-v2",
       ua: navigator.userAgent,
-      platform: navigator.platform,
-      touchPoints: navigator.maxTouchPoints,
-      uaData: uaDataStr,
-      hasRTC: !!window.RTCPeerConnection,
-      hasGetUserMedia: !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia),
-      devices: devicesInfo,
-      perms: permsInfo,
-      secure: window.isSecureContext
-    });
-  }
+      plat: navigator.platform,
+      uaData,
+      uaHigh,
+      touch: `${navigator.maxTouchPoints}|ontouch=${"ontouchstart" in window}|coarse=${window.matchMedia ? window.matchMedia("(pointer: coarse)").matches : "?"}`,
+      vp: `${window.innerWidth}x${window.innerHeight}|scr=${screen.width}x${screen.height}`,
+      chrome: typeof window.chrome,
+      secure: !!window.isSecureContext,
+      coi: !!window.crossOriginIsolated,
+      sab: typeof SharedArrayBuffer !== "undefined",
+      wasm: typeof WebAssembly === "object",
+      rtc: typeof RTCPeerConnection !== "undefined",
+      gum: !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia),
+      gdm: !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia),
+      encStreams: !!(window.RTCRtpSender && RTCRtpSender.prototype && "createEncodedStreams" in RTCRtpSender.prototype),
+      scriptTx: typeof window.RTCRtpScriptTransform !== "undefined",
+      audioWorklet: !!(window.AudioContext && AudioContext.prototype && "audioWorklet" in AudioContext.prototype),
+      setSinkId: !!(window.HTMLMediaElement && HTMLMediaElement.prototype && "setSinkId" in HTMLMediaElement.prototype),
+      webCodecs: typeof window.VideoEncoder !== "undefined" && typeof window.VideoDecoder !== "undefined",
+      trackProc: typeof window.MediaStreamTrackProcessor !== "undefined",
+      notif: typeof Notification !== "undefined" ? Notification.permission : "brak",
+      devices,
+      codecs,
+      sw
+    };
 
-  function inspectHeaderButtons(reason) {
-    const header = document.querySelector("#main header");
-    if (!header) return;
-
-    const btns = Array.from(header.querySelectorAll('button, [role="button"]'));
-    const report = btns.map(b => {
-      const cs = getComputedStyle(b);
-      const icon = b.querySelector("[data-icon]")?.getAttribute("data-icon") || "";
-      const aria = b.getAttribute("aria-label") || "";
-      const title = b.getAttribute("title") || b.parentElement?.getAttribute("title") || "";
-      const dis = b.disabled ? "disabled" : "";
-      const adis = b.getAttribute("aria-disabled") || "";
-      const tab = b.getAttribute("tabindex") || "";
-      const txt = (b.textContent || "").replace(/\s+/g, " ").trim().slice(0, 25);
-      return `${aria || title || icon || txt || "?"} [icon=${icon}, dis=${dis || adis || "nie"}, op=${cs.opacity}, pe=${cs.pointerEvents}, tab=${tab}, title="${title}"]`;
-    });
-
-    const sig = report.join(" | ");
-    if (reason === "auto" && sig === lastChatSig) return;
-    lastChatSig = sig;
-
-    console.log(`[WAk Call Check] PRZYCISKI W CZACIE (${reason}):`, report);
+    console.log("[WAk Call Check v2] RAPORT:", JSON.stringify(report));
   }
 
   function start() {
@@ -87,23 +93,8 @@
       setTimeout(start, 100);
       return;
     }
-    setTimeout(logEnvironment, 1200);
-
-    const obs = new MutationObserver(() => {
-      if (document.querySelector("#main header")) {
-        setTimeout(() => inspectHeaderButtons("auto"), 400);
-      }
-    });
-    obs.observe(document.body, { childList: true, subtree: true });
-
-    window.addEventListener("click", e => {
-      const t = e.target;
-      if (t && t.closest && t.closest("#main header")) {
-        setTimeout(() => inspectHeaderButtons("klik"), 120);
-      }
-    }, true);
-
-    console.log("[WAk Call Check v1] Aktywny!");
+    setTimeout(runCheck, 1500);
+    console.log("[WAk Call Check v2] Aktywny!");
   }
 
   start();
