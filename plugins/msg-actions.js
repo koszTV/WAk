@@ -1,5 +1,6 @@
 (() => {
-  if (window.__wakMsgActionsV12) return;
+  if (window.__wakMsgActionsV13) return;
+  window.__wakMsgActionsV13 = true;
   window.__wakMsgActionsV12 = true;
   window.__wakMsgActionsV11 = true;
   window.__wakMsgActionsV10 = true;
@@ -13,7 +14,7 @@
   window.__wakMsgActionsV2 = true;
   window.__wakMsgActionsV1 = true;
 
-  const STYLE_ID = "wak-msg-actions-v12-style";
+  const STYLE_ID = "wak-msg-actions-v13-style";
   const LONG_PRESS_ARM_MS = 300;
   const MOVE_CANCEL_PX = 14;
   const SWIPE_START_PX = 14;
@@ -22,6 +23,7 @@
   const GHOST_BLOCK_MS = 220;
 
   const MENU_ITEM_RE = /^(informacje o wiadomości|odpowiedz|odpowiedz prywatnie|kopiuj|zareaguj|przekaż|przypnij|odepnij|zapytaj meta ai|oznacz gwiazdką|usuń gwiazdkę|usuń|edytuj|wybierz|pobierz|zgłoś|zapisz jako naklejkę|message info|reply|reply privately|copy|react|forward|pin|unpin|star|unstar|delete|edit|select|download|report)$/i;
+  const MENU_WORDS_RE = /(odpowiedz|kopiuj|przekaż|przypnij|usuń|edytuj|oznacz gwiazdką|reply|copy|forward|delete)/i;
 
   function injectStyles() {
     const old = document.getElementById(STYLE_ID);
@@ -46,7 +48,7 @@
         box-shadow: 0 0 0 2px rgba(0, 230, 118, 0.45) !important;
         border-radius: 10px !important;
       }
-      /* Ochrona paska reakcji (emotki) przed ucieczka pod zegar/naglowek lub pod menu */
+      /* Ochrona paska reakcji (emotki) — stosowana WYLACZNIE na portalu reakcji poza #main */
       [data-wak-react-bar="1"] {
         z-index: 9950 !important;
         opacity: 1 !important;
@@ -180,7 +182,7 @@
     for (const el of nodes) {
       if (
         el.closest(
-          "#pane-side, #side, #main header, #main footer, .message-in, .message-out, #wak-con-panel, [data-wak-react-bar='1']"
+          "#pane-side, #side, #main header, #main footer, .message-in, .message-out, #wak-con-panel"
         )
       ) {
         continue;
@@ -204,33 +206,69 @@
     return unique.size >= 2;
   }
 
+  // Zlicza ile z szybkich emotek reakcji siedzi w kontenerze (BEZ szukania po slowie "zareaguj"!)
+  function countQuickReactionEmojis(el) {
+    if (!el) return 0;
+    const quickEmojis = ["👍", "❤️", "❤", "😂", "😮", "😢", "🙏"];
+    let hits = 0;
+    const rawTxt = el.textContent || "";
+    const imgs = Array.from(el.querySelectorAll("img[alt]")).map(im => im.getAttribute("alt") || "");
+    const arias = Array.from(el.querySelectorAll("button, [role='button'], span[data-emoji]")).map(
+      b => (b.getAttribute("aria-label") || "") + " " + (b.getAttribute("data-emoji") || "")
+    );
+    const joinedMeta = imgs.join(" ") + " " + arias.join(" ") + " " + rawTxt;
+
+    for (const em of quickEmojis) {
+      if (joinedMeta.includes(em)) hits++;
+    }
+    return hits;
+  }
+
+  // KRYTYCZNA NAPRAWA v13:
+  // 1) ZERO szukania po slowie "zareaguj" (ktore lapalo dymki wiadomosci i menu kontekstowe!)
+  // 2) Twardy zakaz dotykania czegokolwiek wewnatrz #main, #side, [data-id], [role="row"] lub zawierajacego slowa menu!
+  // 3) Musi miec co najmniej 3 szybkie emotki (👍 ❤️ 😂 😮 😢 🙏) oraz brak tekstu menu!
   function findReactionBarElement() {
     const seeds = document.querySelectorAll(
-      'img[alt="👍"], img[alt="❤️"], img[alt="❤"], img[alt="😂"], img[alt="😮"], img[alt="😢"], img[alt="🙏"], ' +
+      'img[alt="👍"], img[alt="❤️"], img[alt="❤"], img[alt="😂"], ' +
       'span[data-emoji="👍"], span[data-emoji="❤️"], span[data-emoji="😂"], ' +
       'button[aria-label*="👍"], [role="button"][aria-label*="👍"], ' +
       'button[aria-label*="❤️"], [role="button"][aria-label*="❤️"], ' +
-      'button[aria-label*="❤"], [role="button"][aria-label*="❤"], ' +
-      'button[aria-label*="kciuk" i], [role="button"][aria-label*="kciuk" i], ' +
-      'button[aria-label*="zareaguj" i], [role="button"][aria-label*="zareaguj" i]'
+      'button[aria-label*="❤"], [role="button"][aria-label*="❤"]'
     );
 
     for (const seed of seeds) {
       if (
         seed.closest(
-          '#side, #pane-side, .message-in, .message-out, [data-wak-emoji-panel="1"], [data-wak-mf-card="1"], #wak-con-panel'
+          '#main, #side, #pane-side, .wak-workspace, [data-id], [role="row"], .message-in, .message-out, [data-wak-emoji-panel="1"], [data-wak-mf-card="1"], #wak-con-panel'
         )
       ) {
         continue;
       }
+
       let cur = seed.parentElement;
       for (let i = 0; i < 6 && cur && cur !== document.body && cur.id !== "app"; i++, cur = cur.parentElement) {
-        if (cur.id === "main" || cur.id === "side" || cur.querySelector("#main, #side")) break;
+        if (
+          cur.id === "main" ||
+          cur.id === "side" ||
+          cur.classList.contains("wak-workspace") ||
+          cur.hasAttribute("data-id") ||
+          cur.getAttribute("role") === "row" ||
+          cur.hasAttribute("data-wak-mf-card") ||
+          cur.querySelector("#main, #side, .wak-workspace, .message-in, .message-out, [data-id]")
+        ) {
+          break;
+        }
+
         const r = cur.getBoundingClientRect();
-        if (r.width >= 140 && r.width <= 440 && r.height >= 28 && r.height <= 96) {
+        if (r.width >= 150 && r.width <= 440 && r.height >= 28 && r.height <= 96) {
           const btns = cur.querySelectorAll('button, [role="button"], [role="menuitem"]');
-          if (btns.length >= 4 && btns.length <= 12) {
-            return cur;
+          if (btns.length >= 4 && btns.length <= 10) {
+            const visibleTxt = getCleanLabel(cur);
+            if (MENU_WORDS_RE.test(visibleTxt)) continue;
+            if (countQuickReactionEmojis(cur) >= 3) {
+              return cur;
+            }
           }
         }
       }
@@ -264,6 +302,15 @@
       return;
     }
 
+    // Podwojne zabezpieczenie: nigdy nie przypinaj niczego z czatu ani menu
+    if (
+      bar.closest("#main, #side, .wak-workspace, [data-wak-mf-card='1']") ||
+      bar.querySelector("#main, #side, .message-in, .message-out")
+    ) {
+      if (lastReactBar) clearReactionBarMarks();
+      return;
+    }
+
     if (lastReactBar && lastReactBar !== bar) {
       clearReactionBarMarks();
     }
@@ -275,7 +322,14 @@
     const ancs = [];
     let p = bar.parentElement;
     while (p && p !== document.body && p.id !== "app") {
-      if (p.id === "main" || p.id === "side" || p.querySelector("#main, #side")) break;
+      if (
+        p.id === "main" ||
+        p.id === "side" ||
+        p.classList.contains("wak-workspace") ||
+        p.querySelector("#main, #side, .wak-workspace")
+      ) {
+        break;
+      }
       if (p.getAttribute("data-wak-mef-notemoji") !== "1") p.setAttribute("data-wak-mef-notemoji", "1");
       if (p.getAttribute("data-wak-react-anc") !== "1") p.setAttribute("data-wak-react-anc", "1");
       ancs.push(p);
@@ -286,7 +340,6 @@
     const vw = window.innerWidth || 384;
     const vh = window.visualViewport ? Math.round(window.visualViewport.height) : (window.innerHeight || 750);
 
-    // Jesli pasek reakcji uciekl pod zegar/naglowek (<62px) albo poza ekran, zlam transform przodkow i ustaw go na ekranie!
     if (r.top < 62 || r.bottom > vh - 68 || r.left < 6 || r.right > vw - 6) {
       for (const a of ancs) {
         if (a.getAttribute("data-wak-react-anc-break") !== "1") {
@@ -584,9 +637,9 @@
         onResult([]);
         return;
       }
-      setTimeout(check, 40);
+      setTimeout(check, 35);
     };
-    setTimeout(check, 45);
+    setTimeout(check, 40);
   }
 
   function openMessageMenu(msgEl, origTarget, onMenuOpened) {
@@ -634,9 +687,9 @@
         const meta = getMetaText(btn);
         fireClickOnly(btn);
 
-        waitForMenu(220, items => {
+        waitForMenu(280, items => {
           if (items.length >= 2) {
-            console.log("[WAk Msg v12] Menu OK (click):", {
+            console.log("[WAk Msg v13] Menu OK (click):", {
               btn: meta,
               items: items.length,
               sample: items.slice(0, 3).map(i => i.txt)
@@ -647,8 +700,8 @@
 
           fireMouseDownOnly(btn);
 
-          waitForMenu(200, items2 => {
-            console.log("[WAk Msg v12] Menu po mousedown:", {
+          waitForMenu(220, items2 => {
+            console.log("[WAk Msg v13] Menu po mousedown:", {
               btn: meta,
               items: items2.length,
               sample: items2.slice(0, 3).map(i => i.txt)
@@ -664,8 +717,8 @@
         setTimeout(poll, 45);
       } else {
         dispatchSyntheticContextMenu(msgEl, origTarget);
-        waitForMenu(200, items => {
-          console.log("[WAk Msg v12] Fallback contextmenu:", {
+        waitForMenu(220, items => {
+          console.log("[WAk Msg v13] Fallback contextmenu:", {
             items: items.length,
             sample: items.slice(0, 3).map(i => i.txt)
           });
@@ -693,7 +746,6 @@
             if (isContextMenuOpen()) {
               fireClickOnly(replyHit.row);
             }
-            // Jesli po szybkim Odpowiedz zostal samotny pasek reakcji u gory, zamknij go czysto
             setTimeout(() => {
               if (!isContextMenuOpen() && findReactionBarElement()) {
                 try {
@@ -711,7 +763,7 @@
         if (tries < 6) {
           setTimeout(pickReply, 50);
         } else {
-          console.log("[WAk Msg v12] Swipe: brak Odpowiedz", { items: items.map(i => i.txt) });
+          console.log("[WAk Msg v13] Swipe: brak Odpowiedz", { items: items.map(i => i.txt) });
         }
       };
       pickReply();
@@ -848,8 +900,6 @@
               navigator.vibrate(20);
             } catch (_) {}
           }
-          // KLUCZOWE v12: NIE otwieramy menu dopoki palec lezy na ekranie (bo oderwanie palca je zamyka!).
-          // Tylko cicho przygotowujemy hover (strzalke v), a otwieramy 110ms PO puszczeniu palca!
           hoverMessage(activeMsg, activeOrigTarget, true);
         }, LONG_PRESS_ARM_MS);
       },
@@ -920,11 +970,10 @@
           swiping = false;
           swipeDist = 0;
 
-          // Otwieramy JEDEN RAZ, 115ms PO oderwaniu palca — palca juz nie ma, wiec nic nie zamknie menu!
           if (msg) {
             setTimeout(() => {
               if (!isContextMenuOpen()) {
-                console.log("[WAk Msg v12] Puszczenie po przytrzymaniu -> otwieram menu");
+                console.log("[WAk Msg v13] Puszczenie po przytrzymaniu -> otwieram menu");
                 openMessageMenu(msg, origTarget);
               }
             }, 115);
@@ -938,7 +987,6 @@
         const origTarget = activeOrigTarget;
         const didTriggerReply = swiping && swipeDist >= SWIPE_TRIGGER_PX;
 
-        // Przy udanym swipie natychmiast zeruj transform (bez 180ms opoznienia, zeby popup nie skakal na (0,24)!)
         resetSwipeVisual(didTriggerReply);
         activeMsg = null;
         activeBubble = null;
@@ -1005,7 +1053,7 @@
     injectStyles();
     setupTouchHandlers();
     startReactionBarWatcher();
-    console.log("[WAk Msg Actions v12] Aktywny! (Otwieranie PO puszczeniu palca + czysty swipe bez skaczacych emotek)");
+    console.log("[WAk Msg Actions v13] Aktywny! (Naprawiony detektor paska reakcji — zero porywania dymkow i menu)");
   }
 
   start();
