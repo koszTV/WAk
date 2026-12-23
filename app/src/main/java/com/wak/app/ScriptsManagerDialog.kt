@@ -152,8 +152,7 @@ class ScriptsManagerDialog(
             val scripts = store.loadAll()
             if (scripts.isEmpty()) {
                 listContainer.addView(TextView(context).apply {
-                    text = "Brak własnych skryptów.
-Kliknij „+ Dodaj skrypt” albo „Importuj paczkę”, żeby wgrać zestaw od znajomego."
+                    text = "Brak własnych skryptów.\nKliknij „+ Dodaj skrypt” albo „Importuj paczkę”, żeby wgrać zestaw od znajomego."
                     setTextColor(Color.parseColor("#94A3B8"))
                     textSize = 12.5f
                     setPadding(dp(6), dp(8), dp(6), dp(12))
