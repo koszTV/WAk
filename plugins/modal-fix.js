@@ -1,8 +1,19 @@
 (() => {
-  if (window.__wakModalFixV1) return;
+  if (window.__wakModalFixV2) return;
+  window.__wakModalFixV2 = true;
   window.__wakModalFixV1 = true;
 
-  const STYLE_ID = "wak-modal-fix-v1-style";
+  const STYLE_ID = "wak-modal-fix-v2-style";
+  const RESCUE_BAR_ID = "wak-mod-rescue-send";
+
+  [
+    "wak-modal-fix-v1-style",
+    STYLE_ID
+  ].forEach(id => {
+    const old = document.getElementById(id);
+    if (old) old.remove();
+  });
+
   const PICKER_TITLE_RE = /(przekaż wiadomość|przekaż|forward message|forward to|wybierz czat|wybierz kontakt|wybierz odbiorc|dodaj członków|dodaj uczestników|nowa grupa|nowa społeczność|zaproś do grupy|select chat|select contact|add members|add participants|new group|share to|wyślij kontakty|send contacts)/i;
   const MEDIA_EDITOR_RE = /(dodaj opis|dodaj podpis|add a caption|brak dostępnego podglądu|no preview available)/i;
   const SEND_WORD_RE = /(wyślij|send)/gi;
@@ -17,19 +28,19 @@
 
   const FOREIGN_EDITOR_ATTRS = [
     "data-wak-mef-editor", "data-wak-media-editor", "data-wak-vsf-editor",
-    "data-wak-mef-anc", "data-wak-vsf-anc", "data-wak-mef-edcol", "data-wak-mef-edhide"
+    "data-wak-mef-anc", "data-wak-vsf-anc", "data-wak-mef-edcol", "data-wak-mef-edhide",
+    "data-wak-mef-spacer", "data-wak-mef-passthrough", "data-wak-mef-close"
   ];
 
   const FOREIGN_INLINE_PROPS = [
     "position", "inset", "left", "top", "right", "bottom",
     "width", "max-width", "min-width", "height", "max-height", "min-height",
-    "transform", "translate", "scale", "opacity", "visibility", "pointer-events", "z-index"
+    "transform", "translate", "scale", "opacity", "visibility", "pointer-events", "z-index", "display"
   ];
 
   // =========================================================================
   // 1. CHIRURGICZNA BLOKADA AUTO-FOKUSA W NOWO OTWARTYCH MODALACH
-  //    (zeby przy otwarciu "Przekaz wiadomosc do" nie wyskakiwala od razu klawiatura!
-  //     Tapniecie w pole "Wyszukaj..." natychmiast ja odblokowuje.)
+  //    (nie wyskakuje klawiatura przy wejsciu w "Przekaz", ale tapniecie w "Wyszukaj" ja wlacza)
   // =========================================================================
   const prevFocus = HTMLElement.prototype.focus;
   let blockModalAutoFocusUntil = 0;
@@ -59,7 +70,7 @@
     const style = document.createElement("style");
     style.id = STYLE_ID;
     style.textContent = `
-      /* Gdy otwarty jest modal WhatsAppa, #main NIGDY nie moze sie skurczyc do polowy ekranu! */
+      /* #main nigdy nie kurczy sie pod otwartym modalem */
       html.wak-v62.wak-mod-open .wak-workspace,
       html.wak-v62.wak-mod-open #main,
       html.wak-v62.wak-mef-on.wak-mode-chat.wak-mod-open .wak-workspace,
@@ -68,14 +79,14 @@
         max-height: 100% !important;
       }
 
-      /* Ukryj dolna nawigacje i FAB-y pod otwartym pelnoekranowym pickerem (zostawiamy konsole >_) */
+      /* Ukryj dolna nawigacje i FAB-y pod pelnoekranowym pickerem */
       html.wak-v62.wak-mod-picker-open #wak-bottom-nav,
       html.wak-v62.wak-mod-picker-open #wak-fabs-wrap,
       html.wak-v62.wak-mod-picker-open #wak-calls-fab {
         display: none !important;
       }
 
-      /* Zlam zawierajacy blok przodkow modalu (transform / overflow / niski z-index) */
+      /* Zlam zawierajacy blok przodkow modalu */
       html.wak-v62.wak-mod-on [data-wak-mod-anc="1"] {
         transform: none !important;
         translate: none !important;
@@ -88,7 +99,7 @@
         z-index: 9910 !important;
       }
 
-      /* Tlo modalu (backdrop) — zawsze pelne 100vw x realna wysokosc okna (z klawiatura lub bez) */
+      /* Tlo modalu */
       html.wak-v62.wak-mod-on [data-wak-mod-backdrop="1"] {
         position: fixed !important;
         inset: 0 !important;
@@ -114,7 +125,7 @@
         pointer-events: auto !important;
       }
 
-      /* TYP 1: Pelny modal z lista kontaktow ("Przekaz wiadomosc do", "Dodaj czlonkow" itp.) */
+      /* TYP 1: Pelny modal z lista kontaktow ("Przekaz wiadomosc do", "Dodaj czlonkow") */
       html.wak-v62.wak-mod-on [data-wak-mod-popup="1"][data-wak-mod-type="picker"] {
         position: relative !important;
         inset: auto !important;
@@ -141,23 +152,24 @@
         z-index: 9925 !important;
       }
 
-      /* Posredni kontener flex wewnatrz pickera — musi rozciagac sie na pelna wysokosc karty */
+      /* Lancuch kontenerow flex wewnatrz pickera — scisle dopasowany do wysokosci karty (ZERO wypychania stopki!) */
       html.wak-v62.wak-mod-on [data-wak-mod-popup="1"][data-wak-mod-type="picker"] [data-wak-mod-flex="1"] {
         display: flex !important;
         flex-direction: column !important;
-        flex: 1 1 auto !important;
+        flex: 1 1 0% !important;
         min-height: 0 !important;
         width: 100% !important;
         max-width: 100% !important;
-        height: auto !important;
-        max-height: none !important;
+        height: 100% !important;
+        max-height: 100% !important;
+        overflow: hidden !important;
         box-sizing: border-box !important;
       }
 
-      /* Przewijana lista kontaktow wewnatrz pickera — ZAWSZE widoczna i przewijalna palcem */
+      /* Przewijana lista kontaktow (BEZ naglowka i BEZ stopki!) */
       html.wak-v62.wak-mod-on [data-wak-mod-popup="1"][data-wak-mod-type="picker"] [data-wak-mod-scroll="1"] {
-        flex: 1 1 auto !important;
-        min-height: 120px !important;
+        flex: 1 1 0% !important;
+        min-height: 0 !important;
         height: auto !important;
         max-height: none !important;
         width: 100% !important;
@@ -171,15 +183,54 @@
         box-sizing: border-box !important;
       }
 
-      /* Naglowek, pasek wyszukiwania i dolny pasek z przyciskiem Wyslij nie moga sie zgniatac */
+      /* Przypiete paski (naglowek, wyszukiwarka) — nigdy nie uciekaja przy scrollowaniu! */
       html.wak-v62.wak-mod-on [data-wak-mod-popup="1"][data-wak-mod-type="picker"] [data-wak-mod-bar="1"] {
+        flex: 0 0 auto !important;
         flex-shrink: 0 !important;
         width: 100% !important;
         max-width: 100% !important;
         box-sizing: border-box !important;
       }
 
-      /* TYP 2: Kompaktowe okna potwierdzen ("Usunac wiadomosc?", "Przypnij wiadomosc" itp.) */
+      /* Stopka z wybranymi odbiorcami i zielonym przyciskiem Wyslij — ZAWSZE na dole, w 100% widoczna i klikalna! */
+      html.wak-v62.wak-mod-on [data-wak-mod-popup="1"][data-wak-mod-type="picker"] [data-wak-mod-footer="1"] {
+        position: relative !important;
+        inset: auto !important;
+        left: auto !important;
+        right: auto !important;
+        top: auto !important;
+        bottom: auto !important;
+        flex: 0 0 auto !important;
+        flex-shrink: 0 !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        min-height: 58px !important;
+        height: auto !important;
+        transform: none !important;
+        translate: none !important;
+        opacity: 1 !important;
+        visibility: visible !important;
+        pointer-events: auto !important;
+        overflow: visible !important;
+        box-sizing: border-box !important;
+        z-index: 9935 !important;
+      }
+
+      html.wak-v62.wak-mod-on [data-wak-mod-popup="1"][data-wak-mod-type="picker"] [data-wak-mod-footer="1"] * {
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+      }
+
+      html.wak-v62.wak-mod-on [data-wak-mod-sendbtn="1"] {
+        flex-shrink: 0 !important;
+        opacity: 1 !important;
+        visibility: visible !important;
+        pointer-events: auto !important;
+        z-index: 9940 !important;
+      }
+
+      /* TYP 2: Kompaktowe okna potwierdzen ("Usunac wiadomosc?", "Przypnij") */
       html.wak-v62.wak-mod-on [data-wak-mod-popup="1"][data-wak-mod-type="dialog"] {
         position: relative !important;
         inset: auto !important;
@@ -204,6 +255,54 @@
         pointer-events: auto !important;
         z-index: 9925 !important;
       }
+
+      /* Awaryjny pasek Wyslij — pokazuje sie TYLKO jesli natywny przycisk Wyslij jest schowany poza ekranem */
+      #${RESCUE_BAR_ID} {
+        position: fixed !important;
+        left: 16px !important;
+        right: 16px !important;
+        bottom: 16px !important;
+        z-index: 99985 !important;
+        background: #202c33 !important;
+        border: 1px solid #2f3f48 !important;
+        border-radius: 16px !important;
+        padding: 10px 12px 10px 16px !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        gap: 10px !important;
+        box-shadow: 0 8px 26px rgba(0, 0, 0, 0.65) !important;
+        font-family: system-ui, -apple-system, sans-serif !important;
+        box-sizing: border-box !important;
+      }
+      #${RESCUE_BAR_ID} .wak-rs-names {
+        color: #e9edef !important;
+        font-size: 14px !important;
+        font-weight: 500 !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        flex: 1 1 auto !important;
+        min-width: 0 !important;
+      }
+      #${RESCUE_BAR_ID} .wak-rs-btn {
+        background: #00a884 !important;
+        color: #111b21 !important;
+        border: none !important;
+        border-radius: 999px !important;
+        padding: 10px 18px !important;
+        font-size: 14px !important;
+        font-weight: 700 !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 6px !important;
+        flex: 0 0 auto !important;
+        cursor: pointer !important;
+      }
+      #${RESCUE_BAR_ID} .wak-rs-btn:active {
+        background: #06cf9c !important;
+        transform: scale(0.97) !important;
+      }
     `;
     document.head.appendChild(style);
     document.documentElement.classList.add("wak-mod-on");
@@ -225,6 +324,10 @@
     return h;
   }
 
+  function stripZeroWidth(str) {
+    return (str || "").replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
+  }
+
   function isRealMediaEditor(el) {
     if (!el || !el.isConnected) return false;
     if (el.querySelector('video, canvas, [data-icon*="crop"], [data-icon*="rotate"], [data-icon*="undo"], [data-icon*="redo"], [data-icon*="pencil"], [data-icon*="draw"]')) {
@@ -237,11 +340,8 @@
   function isPickerModal(popup) {
     if (!popup || !popup.isConnected) return false;
     if (popup.getAttribute("data-wak-mod-type") === "picker") return true;
-
     const txt = (popup.textContent || "").slice(0, 600);
     if (PICKER_TITLE_RE.test(txt)) return true;
-
-    // Kazdy modal z polem wyszukiwania lub lista kontaktow/checkboxow jest pickerem!
     if (popup.querySelector('input[type="text"], input[type="search"], [contenteditable="true"], [role="textbox"]')) {
       return true;
     }
@@ -249,6 +349,72 @@
       return true;
     }
     return false;
+  }
+
+  function isSendButtonEl(el) {
+    if (!el || el.nodeType !== 1 || !el.isConnected) return false;
+    if (el.closest(`#${RESCUE_BAR_ID}, #main, #side, #wak-con-panel, #wak-msg-sheet-host`)) return false;
+    if (el.closest('[role="listitem"], [role="row"]')) return false;
+
+    const aria = stripZeroWidth(el.getAttribute("aria-label")).toLowerCase();
+    const title = stripZeroWidth(el.getAttribute("title")).toLowerCase();
+    const lbl = aria || title;
+    if (lbl === "wyślij" || lbl === "send" || lbl.startsWith("wyślij ") || lbl.startsWith("send ")) {
+      return true;
+    }
+    if (el.querySelector('[data-icon*="send" i], [data-wak-mod-orig-icon*="send" i]')) {
+      return true;
+    }
+    const svgTitle = el.querySelector("svg title");
+    if (svgTitle) {
+      const st = stripZeroWidth(svgTitle.textContent).toLowerCase();
+      if (/send|przekaż|forward|paper-plane/.test(st)) return true;
+    }
+    return false;
+  }
+
+  function findSendButtonInModal(popup, backdrop) {
+    const scopes = [popup, backdrop].filter(Boolean);
+    for (const scope of scopes) {
+      const btns = scope.querySelectorAll('button, [role="button"]');
+      for (const btn of btns) {
+        if (isSendButtonEl(btn)) return btn;
+      }
+      // Szukaj tez bezposrednio po ikonie/SVG title
+      const icons = scope.querySelectorAll('[data-icon*="send" i], [data-wak-mod-orig-icon*="send" i], svg title');
+      for (const ic of icons) {
+        if (ic.tagName.toLowerCase() === "title") {
+          const st = stripZeroWidth(ic.textContent).toLowerCase();
+          if (!/send|wds-ic-send/.test(st)) continue;
+        }
+        const btn = ic.closest('button, [role="button"], div[tabindex="0"]');
+        if (btn && !btn.closest('[role="listitem"], [role="row"]')) return btn;
+      }
+    }
+
+    // Zapasowo: jesli WhatsApp wyrenderowal przycisk Wyslij w osobnym portalu poza backdropem
+    const globalBtns = document.querySelectorAll('button, [role="button"]');
+    for (const btn of globalBtns) {
+      if (isSendButtonEl(btn)) return btn;
+    }
+    return null;
+  }
+
+  function getCheckedCountAndNames(popup) {
+    if (!popup || !popup.isConnected) return { count: 0, names: [] };
+    const checked = Array.from(
+      popup.querySelectorAll('input[type="checkbox"]:checked, [role="checkbox"][aria-checked="true"], [aria-checked="true"]')
+    );
+    const names = [];
+    for (const ch of checked) {
+      const row = ch.closest('[role="listitem"], [role="row"], [role="button"], div');
+      if (row) {
+        const titleEl = row.querySelector('span[title], span[dir="auto"]');
+        const nm = titleEl ? (titleEl.getAttribute("title") || titleEl.textContent || "").trim() : "";
+        if (nm && !names.includes(nm)) names.push(nm);
+      }
+    }
+    return { count: checked.length, names };
   }
 
   function stripForeignInterference(node) {
@@ -262,32 +428,32 @@
       node.setAttribute("data-wak-emoji-closing", "1");
     }
 
-    if (node.classList.contains("wak-emoji-panel") || node.classList.contains("wak-modal-fit") || node.classList.contains("wak-pane-hide")) {
+    if (
+      node.classList.contains("wak-emoji-panel") ||
+      node.classList.contains("wak-modal-fit") ||
+      node.classList.contains("wak-pane-hide")
+    ) {
       node.classList.remove("wak-emoji-panel", "wak-modal-fit", "wak-pane-hide");
       touched = true;
     }
 
-    let hadEmojiMark = false;
+    let hadForeign = false;
     for (const attr of V68_EMOJI_ATTRS) {
       if (node.hasAttribute(attr)) {
         node.removeAttribute(attr);
-        hadEmojiMark = true;
+        hadForeign = true;
         touched = true;
       }
     }
-
-    let hadEditorMark = false;
     for (const attr of FOREIGN_EDITOR_ATTRS) {
       if (node.hasAttribute(attr)) {
         node.removeAttribute(attr);
-        hadEditorMark = true;
+        hadForeign = true;
         touched = true;
       }
     }
 
-    // Czyscimy inline style TYLKO na elementach, ktore faktycznie skazily v6.8 lub media-emoji-fix
-    // (dzieki temu NIGDY nie psujemy translateY() wirtualnej listy kontaktow WhatsAppa!)
-    if (hadEmojiMark || hadEditorMark) {
+    if (hadForeign) {
       for (const prop of FOREIGN_INLINE_PROPS) {
         if (node.style.getPropertyValue(prop)) {
           node.style.removeProperty(prop);
@@ -298,10 +464,9 @@
     return touched;
   }
 
-  // Chroni przycisk "Wyslij" w modalu "Przekaz wiadomosc do" przed przejeciem przez media-emoji-fix.js jako edytor mediow!
   function shieldSendButtonsFromMediaEditor(popup) {
     if (!popup || !popup.isConnected) return;
-    const targets = popup.querySelectorAll('[data-icon*="send"], button[aria-label], [role="button"][aria-label], [title]');
+    const targets = popup.querySelectorAll('[data-icon*="send" i], button[aria-label], [role="button"][aria-label], [title]');
     for (const el of targets) {
       const icon = el.getAttribute("data-icon");
       if (icon && /send/i.test(icon)) {
@@ -320,40 +485,41 @@
     }
   }
 
+  function containsHeaderOrSearch(el) {
+    if (!el || !el.querySelector) return false;
+    return !!el.querySelector('header, input[type="text"], input[type="search"], [contenteditable="true"], [role="textbox"]');
+  }
+
+  // KLUCZOWA NAPRAWA v2: NIGDY nie zwracaj kontenera, ktory zawiera <header> lub pole wyszukiwania!
+  // Dzieki temu naglowek "Przekaz wiadomosc do" i stopka z przyciskiem Wyslij sa ZAWSZE przypiete!
   function findScrollableListContainer(popup) {
     if (!popup || !popup.isConnected) return null;
 
-    // 1. Najpierw szukaj elementu z jawna lista kontaktow (grid / list / listbox / checkboxy)
     const listSeed =
       popup.querySelector('[role="grid"], [role="listbox"], [role="list"]') ||
       popup.querySelector('[role="checkbox"], input[type="checkbox"]');
 
     if (listSeed) {
       let cur = listSeed;
+      let highestSafe = null;
       while (cur && cur !== popup && popup.contains(cur)) {
+        if (containsHeaderOrSearch(cur)) break;
+        highestSafe = cur;
         const cs = getComputedStyle(cur);
         if (cs.overflowY === "auto" || cs.overflowY === "scroll") {
           return cur;
         }
         cur = cur.parentElement;
       }
-      // Jesli sam element jeszcze nie ma overflowY, wez jego bezposredni kontener ponizej popupu
-      let c2 = listSeed;
-      while (c2 && c2.parentElement && c2.parentElement !== popup) {
-        if (c2.querySelector("header, input, [contenteditable='true']")) break;
-        c2 = c2.parentElement;
-      }
-      if (c2 && c2 !== popup && !c2.querySelector("header, input, [contenteditable='true']")) {
-        return c2;
-      }
+      if (highestSafe) return highestSafe;
     }
 
-    // 2. Zapasowo: dowolny kontener ze scrollowaniem pionowym, ktory nie zawiera naglowka ani pola wyszukiwania
     const divs = popup.querySelectorAll("div");
     let best = null;
     let bestScore = -1;
     for (const d of divs) {
-      if (d.querySelector('header, input, [contenteditable="true"], [role="textbox"]')) continue;
+      if (containsHeaderOrSearch(d)) continue;
+      if (d.hasAttribute("data-wak-mod-footer") || d.querySelector('[data-wak-mod-sendbtn="1"]')) continue;
       const cs = getComputedStyle(d);
       const isScrollable = cs.overflowY === "auto" || cs.overflowY === "scroll" || d.scrollHeight > d.clientHeight + 20;
       if (!isScrollable) continue;
@@ -367,47 +533,196 @@
     return best;
   }
 
-  function layoutPickerInternals(popup) {
+  function findFooterContainerFromSendBtn(sendBtn, popup, scrollEl) {
+    if (!sendBtn || !popup || !popup.contains(sendBtn)) return null;
+    let cur = sendBtn;
+    let best = sendBtn.parentElement && popup.contains(sendBtn.parentElement) ? sendBtn.parentElement : sendBtn;
+    while (cur && cur !== popup && popup.contains(cur)) {
+      if (containsHeaderOrSearch(cur)) break;
+      if (scrollEl && (cur === scrollEl || cur.contains(scrollEl))) break;
+      if (cur.querySelector('[role="checkbox"], input[type="checkbox"], [role="list"], [role="grid"]')) break;
+      best = cur;
+      cur = cur.parentElement;
+    }
+    return best;
+  }
+
+  function removeRescueBar() {
+    const bar = document.getElementById(RESCUE_BAR_ID);
+    if (bar) bar.remove();
+  }
+
+  function isElementVisiblyOnScreen(el) {
+    if (!el || !el.isConnected) return false;
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) < 0.15) return false;
+    const r = el.getBoundingClientRect();
+    const vw = window.innerWidth || 360;
+    const vh = getVh();
+    return (
+      r.width >= 24 &&
+      r.height >= 24 &&
+      r.left >= -4 &&
+      r.right <= vw + 4 &&
+      r.top >= 40 &&
+      r.bottom <= vh + 4
+    );
+  }
+
+  function syncRescueSendBar(sendBtn, checkedInfo) {
+    if (!checkedInfo || checkedInfo.count === 0) {
+      removeRescueBar();
+      return;
+    }
+
+    // Jesli natywny przycisk Wyslij jest normalnie widoczny na ekranie -> nie pokazuj naszego paska awaryjnego!
+    if (sendBtn && isElementVisiblyOnScreen(sendBtn)) {
+      removeRescueBar();
+      return;
+    }
+
+    if (!sendBtn) {
+      removeRescueBar();
+      return;
+    }
+
+    let bar = document.getElementById(RESCUE_BAR_ID);
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = RESCUE_BAR_ID;
+      bar.setAttribute("data-wak-mef-notemoji", "1");
+      bar.setAttribute("data-wak-emoji-closing", "1");
+
+      const namesEl = document.createElement("div");
+      namesEl.className = "wak-rs-names";
+      bar.appendChild(namesEl);
+
+      const btnEl = document.createElement("button");
+      btnEl.type = "button";
+      btnEl.className = "wak-rs-btn";
+      btnEl.textContent = "Wyślij ➤";
+      bar.appendChild(btnEl);
+
+      document.body.appendChild(bar);
+    }
+
+    const namesEl = bar.querySelector(".wak-rs-names");
+    const btnEl = bar.querySelector(".wak-rs-btn");
+    if (namesEl) {
+      namesEl.textContent =
+        checkedInfo.names.length > 0
+          ? checkedInfo.names.join(", ")
+          : `Wybrano: ${checkedInfo.count}`;
+    }
+    if (btnEl) {
+      btnEl.onclick = ev => {
+        ev.stopPropagation();
+        const liveBtn = findSendButtonInModal(activePopup, activeBackdrop) || sendBtn;
+        if (liveBtn && liveBtn.isConnected) {
+          try {
+            liveBtn.click();
+          } catch (_) {}
+          removeRescueBar();
+          setTimeout(scheduleSync, 150);
+        }
+      };
+    }
+  }
+
+  let lastLoggedCheckedCount = -1;
+
+  function layoutPickerInternals(popup, backdrop) {
     if (!popup || !popup.isConnected) return;
 
+    // Wyczysc stare oznaczenia scroll/bar/footer, jesli kiedys trafily na kontener z naglowkiem
+    popup.querySelectorAll('[data-wak-mod-scroll="1"]').forEach(el => {
+      if (containsHeaderOrSearch(el)) {
+        el.removeAttribute("data-wak-mod-scroll");
+      }
+    });
+
     const scrollEl = findScrollableListContainer(popup);
+
+    // 1. Zabezpiecz przycisk Wyslij i jego stopke (jesli juz sa w DOM)
+    const sendBtn = findSendButtonInModal(popup, backdrop);
+    let footerEl = null;
+    if (sendBtn) {
+      if (sendBtn.getAttribute("data-wak-mod-sendbtn") !== "1") {
+        sendBtn.setAttribute("data-wak-mod-sendbtn", "1");
+      }
+      footerEl = findFooterContainerFromSendBtn(sendBtn, popup, scrollEl);
+      if (footerEl) {
+        if (footerEl.getAttribute("data-wak-mod-footer") !== "1") {
+          footerEl.setAttribute("data-wak-mod-footer", "1");
+        }
+        footerEl.removeAttribute("data-wak-mod-scroll");
+      }
+    }
+
+    // 2. Zbuduj czysty pionowy flex: naglowek (bar) + wyszukiwarka (bar) + lista (scroll flex:1) + stopka (footer)
     if (!scrollEl) {
-      // Nawet gdy trwa jeszcze ladowanie (spinner C), rozciagnij glownego wrappera na 100% wysokosci
       if (popup.children.length === 1) {
         const onlyChild = popup.firstElementChild;
         if (onlyChild && onlyChild.nodeType === 1) {
           onlyChild.setAttribute("data-wak-mod-flex", "1");
         }
       }
-      return;
-    }
-
-    if (scrollEl.getAttribute("data-wak-mod-scroll") !== "1") {
-      scrollEl.setAttribute("data-wak-mod-scroll", "1");
-    }
-
-    // Oznacz lancuch flex od scrollEl w gore az do popup, a rodzenstwo (naglowek / search / dolny pasek Wyslij) oznacz jako flex-shrink: 0
-    let cur = scrollEl;
-    while (cur && cur !== popup && popup.contains(cur)) {
-      const parent = cur.parentElement;
-      if (!parent || !popup.contains(parent)) break;
-      if (parent !== popup && parent.getAttribute("data-wak-mod-flex") !== "1") {
-        parent.setAttribute("data-wak-mod-flex", "1");
+    } else {
+      if (scrollEl.getAttribute("data-wak-mod-scroll") !== "1") {
+        scrollEl.setAttribute("data-wak-mod-scroll", "1");
       }
-      for (const sib of Array.from(parent.children)) {
-        if (sib === cur || sib.nodeType !== 1) continue;
-        if (sib.getAttribute("data-wak-mod-bar") !== "1") {
-          sib.setAttribute("data-wak-mod-bar", "1");
+      scrollEl.removeAttribute("data-wak-mod-bar");
+      scrollEl.removeAttribute("data-wak-mod-flex");
+
+      let cur = scrollEl;
+      while (cur && cur !== popup && popup.contains(cur)) {
+        const parent = cur.parentElement;
+        if (!parent || !popup.contains(parent)) break;
+        if (parent !== popup) {
+          if (parent.getAttribute("data-wak-mod-flex") !== "1") {
+            parent.setAttribute("data-wak-mod-flex", "1");
+          }
+          parent.removeAttribute("data-wak-mod-scroll");
+          parent.removeAttribute("data-wak-mod-bar");
         }
+        for (const sib of Array.from(parent.children)) {
+          if (sib === cur || sib.nodeType !== 1) continue;
+          if (sib.getAttribute("data-wak-mod-footer") === "1") continue;
+          if (footerEl && (sib === footerEl || sib.contains(footerEl))) {
+            sib.setAttribute("data-wak-mod-footer", "1");
+            continue;
+          }
+          if (sib.getAttribute("data-wak-mod-bar") !== "1") {
+            sib.setAttribute("data-wak-mod-bar", "1");
+          }
+        }
+        cur = parent;
       }
-      cur = parent;
+    }
+
+    // 3. Sprawdz, czy po zaznaczeniu kontaktu przycisk Wyslij jest widoczny; jak nie — pokaz pasek awaryjny!
+    const checkedInfo = getCheckedCountAndNames(popup);
+    syncRescueSendBar(sendBtn, checkedInfo);
+
+    if (checkedInfo.count !== lastLoggedCheckedCount && checkedInfo.count > 0) {
+      lastLoggedCheckedCount = checkedInfo.count;
+      const sr = sendBtn ? sendBtn.getBoundingClientRect() : null;
+      const fr = footerEl ? footerEl.getBoundingClientRect() : null;
+      console.log("[WAk Modal Fix v2] Wybrano odbiorce:", {
+        count: checkedInfo.count,
+        sendBtn: sr ? `${Math.round(sr.left)},${Math.round(sr.top)} ${Math.round(sr.width)}x${Math.round(sr.height)}` : "BRAK",
+        footer: fr ? `${Math.round(fr.top)}..${Math.round(fr.bottom)} (${Math.round(fr.width)}x${Math.round(fr.height)})` : "BRAK",
+        rescueShown: !!document.getElementById(RESCUE_BAR_ID)
+      });
+    } else if (checkedInfo.count === 0) {
+      lastLoggedCheckedCount = 0;
     }
   }
 
   function findActiveModal() {
     const popups = Array.from(document.querySelectorAll('[data-animate-modal-popup="true"]')).filter(p => {
       if (!p.isConnected) return false;
-      if (p.closest("#wak-msg-sheet-host, #wak-con-panel")) return false;
+      if (p.closest(`#wak-msg-sheet-host, #wak-con-panel, #${RESCUE_BAR_ID}`)) return false;
       if (isRealMediaEditor(p)) return false;
       const cs = getComputedStyle(p);
       return cs.display !== "none";
@@ -418,7 +733,7 @@
     if (!popup) {
       const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).filter(d => {
         if (!d.isConnected) return false;
-        if (d.closest("#main, #side, #pane-side, #wak-con-panel, #wak-msg-sheet-host, [data-wak-react-bar='1']")) return false;
+        if (d.closest(`#main, #side, #pane-side, #wak-con-panel, #wak-msg-sheet-host, #${RESCUE_BAR_ID}, [data-wak-react-bar="1"]`)) return false;
         if (isRealMediaEditor(d)) return false;
         const cs = getComputedStyle(d);
         if (cs.display === "none") return false;
@@ -435,7 +750,6 @@
       popup.closest('[data-animate-modal-backdrop="true"]') ||
       (popup.parentElement && popup.parentElement !== document.body && popup.parentElement.id !== "app" ? popup.parentElement : null);
 
-    // Jesli bezposredni rodzic jest wewnatrz wiekszego overlayu (np. position:fixed; inset:0), podnies backdrop o 1 poziom
     if (backdrop && backdrop.parentElement && backdrop.parentElement !== document.body && backdrop.parentElement.id !== "app") {
       const pcs = getComputedStyle(backdrop.parentElement);
       const pr = backdrop.parentElement.getBoundingClientRect();
@@ -472,12 +786,15 @@
       clearTimeout(resizePingTimer);
       resizePingTimer = 0;
     }
+    removeRescueBar();
+    lastLoggedCheckedCount = -1;
 
     document.documentElement.classList.remove("wak-mod-open", "wak-mod-picker-open");
 
     [
       "data-wak-mod-popup", "data-wak-mod-type", "data-wak-mod-backdrop",
-      "data-wak-mod-anc", "data-wak-mod-flex", "data-wak-mod-scroll", "data-wak-mod-bar"
+      "data-wak-mod-anc", "data-wak-mod-flex", "data-wak-mod-scroll",
+      "data-wak-mod-bar", "data-wak-mod-footer", "data-wak-mod-sendbtn"
     ].forEach(attr => {
       document.querySelectorAll(`[${attr}]`).forEach(el => el.removeAttribute(attr));
     });
@@ -499,7 +816,6 @@
       stripForeignInterference(el);
     }
 
-    // Przodkowie do #app (zatrzymaj przed #main / #side / .wak-workspace)
     let p = root.parentElement;
     while (p && p !== document.body && p !== document.documentElement && p.id !== "app") {
       if (p.classList.contains("wak-workspace") || p.querySelector("#main, #side, .wak-workspace")) break;
@@ -510,7 +826,6 @@
       p = p.parentElement;
     }
 
-    // Jesli v6.8 albo media-emoji-fix mylnie wlaczyl wak-emoji-open przez ten modal -> natychmiast zdejmij!
     const hasRealEmojiPanel = !!document.querySelector(
       '[data-wak-emoji-panel="1"]:not([data-wak-mef-notemoji="1"]):not([data-wak-emoji-closing="1"])'
     );
@@ -520,7 +835,7 @@
     document.documentElement.classList.remove("wak-mef-editor-open", "wak-vsf-open");
   }
 
-  function attachModalGuard(root, popup) {
+  function attachModalGuard(root) {
     if (activeModalObserver) {
       activeModalObserver.disconnect();
       activeModalObserver = null;
@@ -540,7 +855,7 @@
         document.documentElement.classList.toggle("wak-mod-picker-open", type === "picker");
         if (type === "picker") {
           shieldSendButtonsFromMediaEditor(activePopup);
-          layoutPickerInternals(activePopup);
+          layoutPickerInternals(activePopup, activeBackdrop);
         }
       } finally {
         busy = false;
@@ -552,9 +867,10 @@
       subtree: true,
       attributes: true,
       attributeFilter: [
-        "class", "style", "data-icon", "aria-label",
+        "class", "style", "data-icon", "aria-label", "aria-checked", "checked",
         "data-wak-emoji-panel", "data-wak-emoji-body", "data-wak-emoji-shell",
-        "data-wak-emoji-stage", "data-wak-mef-prepin", "data-wak-mef-editor", "data-wak-media-editor"
+        "data-wak-emoji-stage", "data-wak-mef-prepin", "data-wak-mef-editor",
+        "data-wak-media-editor", "data-wak-vsf-editor", "data-wak-mef-edhide", "data-wak-mef-spacer"
       ]
     });
   }
@@ -578,7 +894,6 @@
       activePopup = popup;
       activeBackdrop = backdrop;
 
-      // Zablokuj automatyczne wyskoczenie klawiatury na polu wyszukiwania przez pierwsze 1100ms
       allowedModalFocusEl = null;
       blockModalAutoFocusUntil = Date.now() + 1100;
       const act = document.activeElement;
@@ -586,7 +901,7 @@
         try { act.blur(); } catch (_) {}
       }
 
-      attachModalGuard(backdrop || popup, popup);
+      attachModalGuard(backdrop || popup);
     }
 
     const type = isPickerModal(popup) ? "picker" : "dialog";
@@ -608,27 +923,28 @@
 
     if (type === "picker") {
       shieldSendButtonsFromMediaEditor(popup);
-      layoutPickerInternals(popup);
+      layoutPickerInternals(popup, backdrop);
     }
 
     if (isNew) {
-      console.log("[WAk Modal Fix v1] Zabezpieczono modal:", {
+      console.log("[WAk Modal Fix v2] Zabezpieczono modal:", {
         type,
         vh: getVh(),
         title: (popup.textContent || "").trim().slice(0, 36)
       });
-      // Po ustawieniu poprawnej wysokosci pickera odswiez wirtualna liste kontaktow
       if (resizePingTimer) clearTimeout(resizePingTimer);
       resizePingTimer = setTimeout(() => {
         if (!activePopup || !activePopup.isConnected) return;
         immunizeWholeModalTree(activeBackdrop, activePopup);
         if (activePopup.getAttribute("data-wak-mod-type") === "picker") {
-          layoutPickerInternals(activePopup);
+          shieldSendButtonsFromMediaEditor(activePopup);
+          layoutPickerInternals(activePopup, activeBackdrop);
           triggerVirtualizerResize();
         }
         setTimeout(() => {
           if (activePopup && activePopup.isConnected && activePopup.getAttribute("data-wak-mod-type") === "picker") {
-            layoutPickerInternals(activePopup);
+            shieldSendButtonsFromMediaEditor(activePopup);
+            layoutPickerInternals(activePopup, activeBackdrop);
             triggerVirtualizerResize();
           }
         }, 220);
@@ -644,12 +960,11 @@
       try {
         syncActiveModal();
       } catch (e) {
-        console.error("[WAk Modal Fix v1]", e);
+        console.error("[WAk Modal Fix v2]", e);
       }
     });
   }
 
-  // Swiadome tapniecie uzytkownika w pole wyszukiwania wewnatrz modalu od razu pozwala na fokus i klawiature
   window.addEventListener(
     "touchstart",
     e => {
@@ -663,13 +978,23 @@
     { capture: true, passive: true }
   );
 
+  // Po kazdym kliknieciu w checkbox od razu sprawdz stopke i przycisk Wyslij
+  window.addEventListener(
+    "click",
+    e => {
+      if (!activePopup || !e.target || !activePopup.contains(e.target)) return;
+      [30, 120, 260].forEach(ms => setTimeout(scheduleSync, ms));
+    },
+    true
+  );
+
   window.addEventListener("resize", scheduleSync, true);
   if (window.visualViewport) {
     window.visualViewport.addEventListener("resize", scheduleSync, true);
   }
 
   function hookBackButton() {
-    if (window.__wakHandleBack && window.__wakHandleBack.__modalFixV1Wrapped) return;
+    if (window.__wakHandleBack && window.__wakHandleBack.__modalFixV2Wrapped) return;
     const prev = window.__wakHandleBack;
     const wrapped = function () {
       if (activePopup && activePopup.isConnected) {
@@ -689,7 +1014,7 @@
       }
       return typeof prev === "function" ? prev() : false;
     };
-    wrapped.__modalFixV1Wrapped = true;
+    wrapped.__modalFixV2Wrapped = true;
     window.__wakHandleBack = wrapped;
   }
 
@@ -707,7 +1032,7 @@
 
     setInterval(syncActiveModal, 350);
     syncActiveModal();
-    console.log("[WAk Modal Fix v1] Aktywny! (Chroni Przekaz/modale przed v6.8 i media-emoji-fix + blokada auto-klawiatury)");
+    console.log("[WAk Modal Fix v2] Aktywny! (Przypiety naglowek + widoczny przycisk Wyslij w Przekaz)");
   }
 
   start();
