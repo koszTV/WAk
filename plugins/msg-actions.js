@@ -1,5 +1,6 @@
 (() => {
-  if (window.__wakMsgActionsV7) return;
+  if (window.__wakMsgActionsV8) return;
+  window.__wakMsgActionsV8 = true;
   window.__wakMsgActionsV7 = true;
   window.__wakMsgActionsV6 = true;
   window.__wakMsgActionsV5 = true;
@@ -8,15 +9,15 @@
   window.__wakMsgActionsV2 = true;
   window.__wakMsgActionsV1 = true;
 
-  const STYLE_ID = "wak-msg-actions-v7-style";
+  const STYLE_ID = "wak-msg-actions-v8-style";
   const LONG_PRESS_ARM_MS = 320;
   const MOVE_CANCEL_PX = 14;
   const SWIPE_START_PX = 16;
   const SWIPE_TRIGGER_PX = 42;
   const SWIPE_MAX_PX = 68;
-  const GHOST_BLOCK_MS = 550;
+  const GHOST_BLOCK_MS = 480;
 
-  const MENU_ITEM_RE = /^(informacje o wiadomości|odpowiedz|kopiuj|zareaguj|przekaż|przypnij|odepnij|zapytaj meta ai|oznacz gwiazdką|usuń gwiazdkę|usuń|edytuj|wybierz|pobierz|zgłoś|message info|reply|copy|react|forward|pin|unpin|star|unstar|delete|edit|select|download|report)$/i;
+  const MENU_ITEM_RE = /^(informacje o wiadomości|odpowiedz|odpowiedz prywatnie|kopiuj|zareaguj|przekaż|przypnij|odepnij|zapytaj meta ai|oznacz gwiazdką|usuń gwiazdkę|usuń|edytuj|wybierz|pobierz|zgłoś|zapisz jako naklejkę|message info|reply|reply privately|copy|react|forward|pin|unpin|star|unstar|delete|edit|select|download|report)$/i;
 
   function injectStyles() {
     const old = document.getElementById(STYLE_ID);
@@ -35,10 +36,10 @@
       .wak-swipe-anim {
         transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
       }
+      /* BEZ transform: scale(...) — transform psuje pozycjonowanie paska reakcji i menu! */
       .wak-lp-armed-bubble {
         box-shadow: inset 0 0 0 2px #00e676, 0 0 0 2px rgba(0, 230, 118, 0.75) !important;
-        transform: scale(0.975) !important;
-        transition: transform 0.1s ease, box-shadow 0.1s ease !important;
+        transition: box-shadow 0.1s ease !important;
       }
       #wak-swipe-reply-badge {
         position: fixed;
@@ -82,7 +83,6 @@
     return b;
   }
 
-  // innerText pomija <svg><title>ic-reply</title></svg>, ktore psulo textContent w v5/v6!
   function getCleanVisibleText(el) {
     if (!el) return "";
     let txt = "";
@@ -95,27 +95,43 @@
     return txt.replace(/\s+/g, " ");
   }
 
+  function getMatchedMenuLabel(el) {
+    if (!el) return "";
+    const txt = getCleanVisibleText(el);
+    if (txt && txt.length <= 42 && MENU_ITEM_RE.test(txt)) return txt.toLowerCase();
+    const aria = (el.getAttribute && el.getAttribute("aria-label") || "").trim();
+    if (aria && aria.length <= 42 && MENU_ITEM_RE.test(aria)) return aria.toLowerCase();
+    return "";
+  }
+
+  // Uniwersalne szukanie pozycji menu (dziala na <li>, <div role="button">, <button>, portalach bez role="application")
   function findVisibleMenuItems() {
+    const rawMatches = [];
+    const nodes = document.querySelectorAll(
+      'button, [role="button"], [role="menuitem"], [data-animate-dropdown-item="true"], li, div[tabindex="0"]'
+    );
+
+    for (const el of nodes) {
+      if (el.closest("#pane-side, #main header, #main footer, .message-in, .message-out")) continue;
+      const label = getMatchedMenuLabel(el);
+      if (!label) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 40 && r.height > 18 && r.width < 380 && r.height < 90) {
+        rawMatches.push({ el, txt: label });
+      }
+    }
+
+    // Wybierz NAJGLEBSZY klikalny element (np. wewnetrzny div[role="button"] zamiast zewnetrznego <li>!)
     const out = [];
     const seen = new Set();
-    const nodes = document.querySelectorAll(
-      '[role="menuitem"], [data-animate-dropdown-item="true"], ul li, [role="application"] li, [role="application"] [role="button"]'
-    );
-    for (const el of nodes) {
-      if (el.closest("#main header, #main footer, #pane-side")) continue;
-      const clickTarget = el.closest('[role="menuitem"], [role="button"], li') || el;
-      if (seen.has(clickTarget)) continue;
-
-      const txt = getCleanVisibleText(clickTarget);
-      const aria = (clickTarget.getAttribute("aria-label") || "").trim();
-      const matched = MENU_ITEM_RE.test(txt) ? txt : (MENU_ITEM_RE.test(aria) ? aria : "");
-      if (!matched) continue;
-
-      const r = clickTarget.getBoundingClientRect();
-      if (r.width > 40 && r.height > 18 && r.width < 360 && r.height < 84) {
-        seen.add(clickTarget);
-        out.push({ el: clickTarget, txt: matched.toLowerCase() });
-      }
+    for (const item of rawMatches) {
+      const hasInnerMatch = rawMatches.some(
+        other => other.el !== item.el && other.txt === item.txt && item.el.contains(other.el)
+      );
+      if (hasInnerMatch) continue;
+      if (seen.has(item.el)) continue;
+      seen.add(item.el);
+      out.push(item);
     }
     return out;
   }
@@ -126,28 +142,39 @@
     return unique.size >= 2;
   }
 
-  function hasReactionBarOpen() {
-    const candidates = document.querySelectorAll('[role="dialog"], [role="toolbar"], div');
+  function findReactionBarElement() {
+    const candidates = document.querySelectorAll('[role="dialog"], [role="toolbar"], [role="menu"], div');
     for (const el of candidates) {
-      if (el.children.length > 10) continue;
+      if (el.closest("#pane-side, #main header, #main footer, .message-in, .message-out")) continue;
+      if (el.children.length > 12) continue;
       const txt = el.textContent || "";
-      if (txt.length > 32) continue;
+      if (txt.length > 40) continue;
       if (txt.includes("👍") && txt.includes("❤️") && txt.includes("😂")) {
         const r = el.getBoundingClientRect();
-        if (r.width > 120 && r.width < 420 && r.height > 20 && r.height < 90) {
-          return true;
+        if (r.width > 120 && r.width < 430 && r.height > 20 && r.height < 95) {
+          return el;
         }
       }
     }
-    return false;
+    return null;
   }
 
-  function dismissStrayReactionBar() {
-    try {
-      document.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true })
-      );
-    } catch (_) {}
+  function isInsideMenuOrReaction(target) {
+    if (!target || !target.closest) return false;
+    if (
+      target.closest(
+        '[role="menu"], [role="menuitem"], [role="listbox"], [data-animate-dropdown-item="true"]'
+      )
+    ) {
+      return true;
+    }
+    const items = findVisibleMenuItems();
+    for (const it of items) {
+      if (it.el === target || it.el.contains(target)) return true;
+    }
+    const rBar = findReactionBarElement();
+    if (rBar && (rBar === target || rBar.contains(target))) return true;
+    return false;
   }
 
   function findMessageContainer(target) {
@@ -332,6 +359,16 @@
     return null;
   }
 
+  function pureClick(el) {
+    if (!el) return false;
+    try {
+      el.click();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   function mouseClick(el) {
     if (!el) return false;
     try {
@@ -383,66 +420,63 @@
     if (!msgEl) return;
 
     if (isContextMenuOpen()) {
-      console.log("[WAk Msg v7] Menu juz otwarte, zostawiam w spokoju.");
+      console.log("[WAk Msg v8] Menu juz otwarte:", findVisibleMenuItems().length);
       if (typeof onMenuOpened === "function") onMenuOpened();
       return;
     }
 
-    const runFlow = () => {
-      try {
-        const sel = window.getSelection && window.getSelection();
-        if (sel && sel.rangeCount > 0) sel.removeAllRanges();
-      } catch (_) {}
+    try {
+      const sel = window.getSelection && window.getSelection();
+      if (sel && sel.rangeCount > 0) sel.removeAllRanges();
+    } catch (_) {}
 
-      // 1) Najpierw syntetyczny prawy klik (contextmenu) — otwiera pelne menu bez celowania w v
-      dispatchSyntheticContextMenu(msgEl, origTarget);
+    // 1) Najpierw prawy klik (contextmenu) — otwiera menu + pasek reakcji razem
+    dispatchSyntheticContextMenu(msgEl, origTarget);
 
-      setTimeout(() => {
+    setTimeout(() => {
+      const itemsAfterCtx = findVisibleMenuItems();
+      if (itemsAfterCtx.length >= 2) {
+        console.log("[WAk Msg v8] Otwarte przez contextmenu! Pozycji:", itemsAfterCtx.length);
+        if (typeof onMenuOpened === "function") onMenuOpened();
+        return;
+      }
+
+      // 2) Fallback: hover + klik w strzalke v
+      const scope = getSingleMessageScope(msgEl);
+      const preHoverSet = new Set(getClickableCandidates(scope));
+      hoverMessage(msgEl, origTarget);
+
+      let tries = 0;
+      const poll = () => {
+        tries++;
         if (isContextMenuOpen()) {
-          console.log("[WAk Msg v7] Otwarte przez contextmenu!", { items: findVisibleMenuItems().length });
           if (typeof onMenuOpened === "function") onMenuOpened();
           return;
         }
-
-        // 2) Fallback: hover + klik w strzalke v (sekwencja z v1/v2)
-        const scope = getSingleMessageScope(msgEl);
-        const preHoverSet = new Set(getClickableCandidates(scope));
-        hoverMessage(msgEl, origTarget);
-
-        let tries = 0;
-        const poll = () => {
-          tries++;
-          if (isContextMenuOpen()) {
+        const btn = findContextMenuButton(msgEl, preHoverSet);
+        if (btn) {
+          mouseClick(btn);
+          setTimeout(() => {
+            const items = findVisibleMenuItems();
+            const rBar = findReactionBarElement();
+            console.log("[WAk Msg v8] Po kliknieciu v:", {
+              items: items.length,
+              reactionBar: rBar ? Math.round(rBar.getBoundingClientRect().top) : null,
+              tries
+            });
             if (typeof onMenuOpened === "function") onMenuOpened();
-            return;
-          }
-          const btn = findContextMenuButton(msgEl, preHoverSet);
-          if (btn) {
-            mouseClick(btn);
-            setTimeout(() => {
-              const items = findVisibleMenuItems();
-              console.log("[WAk Msg v7] Otwarte przez strzalke v:", { open: items.length >= 2, items: items.length, tries });
-              if (typeof onMenuOpened === "function") onMenuOpened();
-            }, 90);
-            return;
-          }
-          if (tries < 6) {
-            hoverMessage(msgEl, origTarget);
-            setTimeout(poll, 45);
-          } else {
-            console.log("[WAk Msg v7] Nie udalo sie otworzyc menu.");
-          }
-        };
-        setTimeout(poll, 45);
-      }, 85);
-    };
-
-    if (hasReactionBarOpen() && !isContextMenuOpen()) {
-      dismissStrayReactionBar();
-      setTimeout(runFlow, 60);
-    } else {
-      runFlow();
-    }
+          }, 120);
+          return;
+        }
+        if (tries < 6) {
+          hoverMessage(msgEl, origTarget);
+          setTimeout(poll, 45);
+        } else {
+          console.log("[WAk Msg v8] Nie znaleziono strzalki v");
+        }
+      };
+      setTimeout(poll, 50);
+    }, 130);
   }
 
   function triggerReplyOnMessage(msgEl, origTarget) {
@@ -454,13 +488,21 @@
         const items = findVisibleMenuItems();
         const replyHit = items.find(i => i.txt === "odpowiedz" || i.txt === "reply");
         if (replyHit) {
-          mouseClick(replyHit.el);
-          const input = document.querySelector('#main footer div[contenteditable="true"]');
-          if (input) setTimeout(() => input.focus(), 60);
+          // Najpierw czysty click() na najglebszym przycisku (bez mousedown na <li>!)
+          pureClick(replyHit.el);
+          setTimeout(() => {
+            if (isContextMenuOpen()) {
+              mouseClick(replyHit.el);
+            }
+            const input = document.querySelector('#main footer div[contenteditable="true"]');
+            if (input) setTimeout(() => input.focus(), 60);
+          }, 80);
           return;
         }
         if (tries < 6) {
-          setTimeout(pickReply, 50);
+          setTimeout(pickReply, 55);
+        } else {
+          console.log("[WAk Msg v8] Swipe: brak pozycji Odpowiedz (items:", items.length, ")");
         }
       };
       pickReply();
@@ -504,20 +546,24 @@
       badge.classList.remove("wak-srb-show", "wak-srb-ready");
     }
 
-    // Swiadomy NOWY dotyk po oderwaniu palca (np. klik w Kopiuj / Usun) od razu odblokowuje zdarzenia
+    // Swiadomy NOWY dotyk konczy blokade po poprzednim oderwaniu palca
     window.addEventListener(
       "pointerdown",
       e => {
-        if (e.isTrusted && !longPressArmed && Date.now() > lastLiftTime + 60) {
+        if (e.isTrusted && !longPressArmed && Date.now() > lastLiftTime + 45) {
           blockGhostUntil = 0;
         }
       },
       true
     );
 
-    // KRYTYCZNA POPRAWKA v7: blokujemy TAKZE pointerup i pointercancel w oknie blockGhostUntil!
     const swallowLiftEvents = e => {
       if (!e.isTrusted) return;
+      // NIGDY nie blokuj klikniecia w otwarte menu ani w pasek emotek!
+      if (!longPressArmed && isInsideMenuOrReaction(e.target)) {
+        blockGhostUntil = 0;
+        return;
+      }
       if (longPressArmed || Date.now() < blockGhostUntil) {
         e.preventDefault();
         e.stopPropagation();
@@ -535,7 +581,7 @@
     window.addEventListener(
       "touchstart",
       e => {
-        if (e.isTrusted && Date.now() > lastLiftTime + 60) {
+        if (e.isTrusted && Date.now() > lastLiftTime + 45) {
           blockGhostUntil = 0;
         }
         if (e.touches.length !== 1) {
@@ -543,10 +589,22 @@
           clearArmedVisual();
           return;
         }
-        if (isContextMenuOpen()) return;
+        // Jesli menu lub pasek emotek jest otwarty (albo klikasz buzke reakcji), nie przejmuj dotyku!
+        if (isContextMenuOpen() || findReactionBarElement() || isInsideMenuOrReaction(e.target)) {
+          return;
+        }
 
         const msg = findMessageContainer(e.target);
         if (!msg) return;
+
+        // Nie przejmuj bezposredniego tapniecia w buzke reakcji lub strzalke v
+        const clickedBtn = e.target.closest && e.target.closest('button, [role="button"]');
+        if (clickedBtn && msg.contains(clickedBtn)) {
+          const r = clickedBtn.getBoundingClientRect();
+          if (r.width <= 48 && r.height <= 48 && clickedBtn.querySelector("svg")) {
+            return;
+          }
+        }
 
         activeMsg = msg;
         activeBubble = getBubbleElement(msg) || msg;
@@ -561,7 +619,7 @@
         armTimer = setTimeout(() => {
           if (!activeMsg || swiping) return;
           longPressArmed = true;
-          blockGhostUntil = Date.now() + 3000;
+          blockGhostUntil = Date.now() + 2500;
           if (activeBubble) {
             activeBubble.classList.add("wak-lp-armed-bubble");
           }
@@ -601,7 +659,6 @@
         }
 
         if (swiping) {
-          // Zablokuj pionowe bujanie czatu w trakcie poziomego swipe'a
           if (e.cancelable) e.preventDefault();
           swipeDist = Math.min(Math.max(0, dx - SWIPE_START_PX), SWIPE_MAX_PX);
           activeMsg.style.transform = `translate3d(${swipeDist}px, 0, 0)`;
@@ -622,8 +679,9 @@
       e => {
         clearArmTimer();
 
-        // Jesli przytrzymanie sie uzbroilo ALBO menu zdazylo sie juz otworzyc w trakcie trzymania:
         const menuAlreadyOpen = activeMsg && isContextMenuOpen();
+        const reactionAlreadyOpen = activeMsg && !!findReactionBarElement();
+
         if (longPressArmed || menuAlreadyOpen) {
           const msg = activeMsg;
           const origTarget = activeOrigTarget;
@@ -642,14 +700,17 @@
           swiping = false;
           swipeDist = 0;
 
-          if (menuAlreadyOpen) {
-            console.log("[WAk Msg v7] Menu juz otwarte przy puszczeniu palca — chronie przed zamknieciem!");
+          if (menuAlreadyOpen || reactionAlreadyOpen) {
+            console.log("[WAk Msg v8] Popup juz otwarty przy puszczeniu palca — zostawiam go!", {
+              menu: menuAlreadyOpen,
+              reaction: reactionAlreadyOpen
+            });
           } else if (msg) {
             setTimeout(() => {
-              if (!isContextMenuOpen()) {
+              if (!isContextMenuOpen() && !findReactionBarElement()) {
                 openMessageMenu(msg, origTarget);
               }
-            }, 80);
+            }, 85);
           }
           return;
         }
@@ -711,7 +772,7 @@
     }
     injectStyles();
     setupTouchHandlers();
-    console.log("[WAk Msg Actions v7] Aktywny! (Fix pointerup + innerText menu + stabilny swipe)");
+    console.log("[WAk Msg Actions v8] Aktywny! (Uniwersalne wykrywanie menu + bez zabijania paska emotek)");
   }
 
   start();
