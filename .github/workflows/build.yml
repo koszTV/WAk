@@ -7,6 +7,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -14,6 +17,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -26,21 +31,34 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Validate plugin pack
+      - name: Validate plugin pack and signing safeguards
         run: |
           node scripts/validate-plugins.mjs
           node scripts/test-anti-clutter.mjs
           node scripts/test-mobile-ui.mjs
           node scripts/test-call-diagnostics.mjs
+          bash scripts/test-signing.sh
 
-      - name: Test and build Debug APK
-        run: gradle testDebugUnitTest assembleDebug --stacktrace
+      - name: Test and build unsigned Release APK
+        run: gradle testDebugUnitTest assembleRelease --stacktrace
 
-      - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/WAk-v1.1.2.apk
+      # PR code never receives signing secrets and can never publish an APK.
+      # Explicit manual builds on the reviewed WAk feature branch are supported
+      # until the owner merges it; future production builds should use main.
+      - name: Sign release with persistent WAk key
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/wak-hub-v1.1'))
+        env:
+          WAK_SIGNING_BUNDLE: ${{ secrets.WAK_SIGNING_BUNDLE }}
+          WAK_SIGNING_CERT_SHA256: ${{ vars.WAK_SIGNING_CERT_SHA256 }}
+        run: |
+          version="$(sed -nE 's/^[[:space:]]*versionName = "([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' app/build.gradle.kts)"
+          test -n "$version"
+          bash scripts/sign-release.sh app/build/outputs/apk/release/app-release-unsigned.apk "dist/WAk-v${version}.apk"
 
-      - name: Upload WAk APK
+      - name: Upload signed WAk APK
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/wak-hub-v1.1'))
         uses: actions/upload-artifact@v4
         with:
           name: WAk-apk
-          path: app/build/outputs/apk/debug/WAk-v1.1.2.apk
+          path: dist/WAk-v*.apk
+          if-no-files-found: error

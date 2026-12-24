@@ -33,6 +33,28 @@ Using custom scripts or modified clients may violate WhatsApp’s Terms of Servi
 
 - JavaScript bridge – exposes window.WAk for scripts to interact with the native app.
 
+## Stable Android APK signing (one-time setup)
+
+Legacy GitHub debug builds may have different ephemeral signatures. Android cannot install a differently signed APK over an existing app. An existing APK contains the public certificate, not the private signing key. If the original private key cannot be recovered, the first consistently signed build requires a one-time migration: back up user scripts and other settings where possible, then uninstall the old APK only after the new signed artifact is ready. This will normally require pairing WhatsApp again.
+
+On Linux, with Java `keytool` and Python 3 available, run the reviewed script locally:
+
+```bash
+bash scripts/setup-signing.sh
+```
+
+This creates (or reuses) a PKCS#12 key and its private bundle under `${XDG_DATA_HOME:-$HOME/.local/share}/wak-signing`. Keep a secure offline backup of the entire directory; the private bundle contains the password and key. Never send or commit it. The script refuses incomplete existing copies.
+
+If GitHub CLI is installed and authenticated as the repository owner, run:
+
+```bash
+bash scripts/setup-signing.sh --upload
+```
+
+The script pins the public certificate fingerprint in repository Actions variable `WAK_SIGNING_CERT_SHA256`, uploads the private JSON as encrypted Actions secret `WAK_SIGNING_BUNDLE`, and dispatches the build on `feature/wak-hub-v1.1`. It never overwrites an existing secret or conflicting fingerprint. If using the GitHub UI instead, add the public value from `certificate.sha256` under Settings → Secrets and variables → Actions → Variables, and copy the complete contents of `bundle.json` into a new repository secret named `WAK_SIGNING_BUNDLE`. Then run the "Build WAk APK" workflow on the feature branch from Actions. Do not copy secret values into issues, chats, logs or Git commits.
+
+Pull requests build and test without signing credentials or installable artifacts. Only explicit trusted branch builds and pushes on main/master sign using the private bundle, and the delivery script verifies the finished APK's certificate against the pinned fingerprint. If credentials are missing or the certificate is inconsistent, delivery fails instead of producing an incompatible APK. Future APKs must keep the same applicationId and signing certificate and use a non-decreasing versionCode; increment it for each new release.
+
 ## WAk 1.1.2 — Call Diagnostics
 
 Open a one-to-one chat, then tap the penguin → **WAk Call Diagnostics**. The report checks actual WebView provider/version, advertised Chrome identity, WebRTC (local offer only; no ICE or network call), codecs and recognized native call controls. **Test mikrofonu** and **Test kamery** require explicit confirmation; they stop the returned tracks immediately and make no recording. The report uses fixed fields and statuses, not chat text, device IDs, labels, raw exceptions, SDP or contact details. It stays local until you copy it.
@@ -59,5 +81,5 @@ The updater checks file consistency and the cached SHA-256 fingerprint, not inde
 
 # How to install
 
-- Latest build are avaliable under Actions tab, just click the newest commit and .apk file is avaliable under Artifacts section
+- Signed installable builds are available under Actions → successful trusted build → Artifacts → WAk-apk. Pull-request runs are validation only.
 - Stable builds are avaliable in Releases tab
