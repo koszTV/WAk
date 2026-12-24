@@ -32,5 +32,12 @@
     "description": "Zachowuje usunięte wiadomości, zdjęcia/głosówki oraz treść przed edycją",
     "optional": true,
     "enabled": false
+  },
+  {
+    "name": "Czysty WhatsApp 🧹",
+    "file": "anti-clutter.js",
+    "description": "Ukrywa Meta AI, zakładki Kanały i Społeczności oraz zbędne banery",
+    "optional": true,
+    "enabled": false
   }
 ]
