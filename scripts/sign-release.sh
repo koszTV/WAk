@@ -43,17 +43,44 @@ PY
 # Avoid inheriting the encrypted bundle into child processes. Password files are private
 # and removed with the temporary directory, including on failure.
 unset WAK_SIGNING_BUNDLE
+# Verify the real certificate in the keystore before signing, not just the
+# bundle's metadata. Both fingerprints are public, never print key material.
+expected="$(cat "$tmp/pin")"
+keytool -exportcert -storetype PKCS12 -keystore "$tmp/wak.p12" \
+  -alias "$(cat "$tmp/alias")" -storepass:file "$tmp/store.pass" \
+  -file "$tmp/cert.der"
+key_cert="$(sha256sum "$tmp/cert.der" | cut -d ' ' -f1)"
+if [[ "$key_cert" != "$expected" ]]; then
+  printf 'Keystore certificate mismatch. Expected: %s; actual: %s\n' "$expected" "$key_cert" >&2
+  exit 1
+fi
+printf 'Keystore certificate verified: %s\n' "$key_cert"
 "$aligner" -f -p 4 "$input" "$tmp/aligned.apk"
 "$signer" sign --ks "$tmp/wak.p12" --ks-key-alias "$(cat "$tmp/alias")" \
   --ks-pass "file:$tmp/store.pass" --key-pass "file:$tmp/key.pass" \
   --out "$tmp/signed.apk" "$tmp/aligned.apk"
 "$signer" verify --verbose --print-certs "$tmp/signed.apk" > "$tmp/verify.txt"
-actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$tmp/verify.txt" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
-count="$(grep -Ec '^Signer #[0-9]+ certificate SHA-256 digest:' "$tmp/verify.txt" || true)"
-expected="$(cat "$tmp/pin")"
-[[ "$count" == 1 && "$actual" == "$expected" ]] || {
-  echo "Certificate mismatch. Refusing to publish an incompatible APK." >&2; exit 1;
-}
+# Accept formatting differences between Android build-tools versions, while
+# requiring exactly one signer with the pinned SHA-256 certificate digest.
+actual="$(python3 - "$tmp/verify.txt" "$expected" <<'PYVERIFY'
+import pathlib, re, sys
+report = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+expected = sys.argv[2]
+matches = re.findall(
+    r"^\s*Signer\s+#(\d+)\s+certificate\s+SHA-?256\s+digest\s*:\s*([^\r\n]+)",
+    report, re.IGNORECASE | re.MULTILINE
+)
+digests = [(number, re.sub(r"[:\s]", "", value).lower()) for number, value in matches]
+if digests != [("1", expected)]:
+    print("APK certificate verification failed; expected SHA-256: " + expected, file=sys.stderr)
+    for number, digest in digests:
+        if re.fullmatch(r"[a-f0-9]{64}", digest):
+            print(f"Signer #{number} certificate SHA-256: {digest}", file=sys.stderr)
+    print(f"Recognized signer digest records: {len(digests)}", file=sys.stderr)
+    sys.exit(1)
+print(expected)
+PYVERIFY
+)"
 mkdir -p "$(dirname "$output")"
 mv -- "$tmp/signed.apk" "$output"
 printf 'APK signature verified. Certificate SHA-256: %s\n' "$actual"

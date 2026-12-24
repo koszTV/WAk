@@ -35,7 +35,10 @@ if [[ "$1" == "sign" ]]; then
   while [[ "$1" != "--out" ]]; do shift; done
   cp "$3" "$2"
 elif [[ "$1" == "verify" ]]; then
-  printf 'Signer #1 certificate SHA-256 digest: %s\n' "${TEST_CERT}"
+  printf '  Signer #1 certificate SHA-256 digest: %s\n' "${TEST_CERT}"
+  if [[ "${TEST_EXTRA_SIGNER:-}" == 1 ]]; then
+    printf 'Signer #2 certificate SHA-256 digest: %s\n' "${TEST_CERT}"
+  fi
 else
   exit 1
 fi
@@ -48,10 +51,17 @@ WAK_SIGNING_BUNDLE="$(cat "$dir/bundle.json")"
 export TEST_CERT="$pin"
 bash "$root/scripts/sign-release.sh" "$tmp/unsigned.apk" "$tmp/good.apk" > "$tmp/sign.log"
 test -f "$tmp/good.apk"
+formatted="$(printf '%s' "$pin" | sed 's/../&:/g; s/:$//' | tr '[:lower:]' '[:upper:]')"
+TEST_CERT="$formatted" bash "$root/scripts/sign-release.sh" "$tmp/unsigned.apk" "$tmp/formatted.apk" >/dev/null
+test -f "$tmp/formatted.apk"
+if TEST_EXTRA_SIGNER=1 bash "$root/scripts/sign-release.sh" "$tmp/unsigned.apk" "$tmp/two-signers.apk" >/dev/null 2>&1; then exit 1; fi
 wrong="$(printf '%064d' 0)"
 if WAK_SIGNING_CERT_SHA256="$wrong" bash "$root/scripts/sign-release.sh" "$tmp/unsigned.apk" "$tmp/bad-pin.apk" >/dev/null 2>&1; then exit 1; fi
 if TEST_CERT="$wrong" bash "$root/scripts/sign-release.sh" "$tmp/unsigned.apk" "$tmp/bad-cert.apk" >/dev/null 2>&1; then exit 1; fi
 if WAK_SIGNING_BUNDLE="" bash "$root/scripts/sign-release.sh" "$tmp/unsigned.apk" "$tmp/no-key.apk" >/dev/null 2>&1; then exit 1; fi
-[[ ! -e "$tmp/bad-pin.apk" && ! -e "$tmp/bad-cert.apk" && ! -e "$tmp/no-key.apk" ]]
+# A bundle can claim an incorrect pin while containing a different actual key.
+forged="$(python3 -c 'import json,sys; b=json.load(sys.stdin); b["certificateSha256"]=sys.argv[1]; print(json.dumps(b))' "$wrong" < "$dir/bundle.json")"
+if WAK_SIGNING_BUNDLE="$forged" WAK_SIGNING_CERT_SHA256="$wrong" TEST_CERT="$wrong" bash "$root/scripts/sign-release.sh" "$tmp/unsigned.apk" "$tmp/forged.apk" >/dev/null 2>&1; then exit 1; fi
+[[ ! -e "$tmp/forged.apk" && ! -e "$tmp/two-signers.apk" && ! -e "$tmp/bad-pin.apk" && ! -e "$tmp/bad-cert.apk" && ! -e "$tmp/no-key.apk" ]]
 unset WAK_SIGNING_BUNDLE
-echo "Signing safeguards: persistent local key, incomplete-key refusal, missing secret, wrong pin and mismatched signer all verified."
+echo "Signing safeguards: persistent local key, incomplete-key refusal, missing secret, wrong pin, actual keystore mismatch, digest formatting and extra signers all verified."
