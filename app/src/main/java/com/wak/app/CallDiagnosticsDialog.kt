@@ -29,6 +29,7 @@ internal data class CallDiagnosticsPage(
     val clean: Boolean,
     val cleanRequested: Boolean,
     val safe: Boolean,
+    val compatibility: CallIsolationStatus,
     val pluginCount: Int,
     val customCount: Int,
     val packFingerprint: String
@@ -38,7 +39,8 @@ internal class CallDiagnosticsDialog(
     private val activity: MainActivity,
     private val webView: WebView,
     private val page: () -> CallDiagnosticsPage,
-    private val switchClean: (Boolean) -> Unit
+    private val switchClean: (Boolean) -> Unit,
+    private val switchCompatibility: (Boolean) -> Unit
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private var dialog: AlertDialog? = null
@@ -81,7 +83,24 @@ internal class CallDiagnosticsDialog(
         addAction("Odśwież diagnostykę") { run("passive") }
         addAction("Test mikrofonu") { confirmCapture("audio") }
         addAction("Test kamery") { confirmCapture("video") }
-        addAction(if (page().cleanRequested) "Przywróć zwykły tryb" else "Porównaj bez skryptów") {
+        val compatibility = page().compatibility
+        if (compatibility == CallIsolationStatus.ACTIVE ||
+            compatibility == CallIsolationStatus.OFF || compatibility == CallIsolationStatus.FAILED) {
+            val enable = compatibility != CallIsolationStatus.ACTIVE
+            addAction(if (enable) "Włącz tryb zgodności połączeń" else "Wyłącz tryb zgodności połączeń") {
+                MaterialAlertDialogBuilder(activity)
+                    .setTitle(if (enable) "Eksperymentalne połączenia" else "Przywrócić zwykły tryb?")
+                    .setMessage(if (enable)
+                        "Android pozwoli stronie web.whatsapp.com korzystać z funkcji pamięci współdzielonej, jeśli sama je włączy. Wymaga to ograniczenia izolacji procesu WebView, co zwiększa ryzyko odczytu danych przez złośliwe treści w tym procesie. Na czas próby wyłączymy wszystkie dodatki, własne skrypty i most WAk. Nie zmieniamy logowania ani ustawień. Połączenia mogą nadal nie działać. Używaj tylko do krótkiej próby."
+                    else "Przywrócimy pełne zabezpieczenie WebView i dodatki bez usuwania danych. Strona przeładuje się.")
+                    .setNegativeButton("Anuluj", null)
+                    .setPositiveButton(if (enable) "Rozumiem, przetestuj" else "Przywróć") { _, _ ->
+                        dialog?.dismiss()
+                        switchCompatibility(enable)
+                    }.show()
+            }
+        }
+        if (compatibility != CallIsolationStatus.ACTIVE) addAction(if (page().cleanRequested) "Przywróć zwykły tryb" else "Porównaj bez skryptów") {
             val enable = !page().cleanRequested
             MaterialAlertDialogBuilder(activity)
                 .setTitle(if (enable) "Przełączyć tryb testowy?" else "Przywrócić dodatki?")
@@ -285,14 +304,15 @@ internal class CallDiagnosticsDialog(
         val providerVersion = provider?.versionName?.takeIf { it.matches(Regex("[0-9.]{1,40}")) } ?: "nieznana"
         val displayedMajor = Regex("Chrome/(\\d{1,4})\\.").find(webView.settings.userAgentString.orEmpty())?.groupValues?.get(1) ?: "?"
         fun permission(p: String) = if (ContextCompat.checkSelfPermission(activity, p) == PackageManager.PERMISSION_GRANTED) "przyznano" else "brak"
-        appendLine("WAk Call Diagnostics v1 · APK 1.1.2")
+        appendLine("WAk Call Diagnostics v2 · APK 1.1.3")
         appendLine("Android API: ${Build.VERSION.SDK_INT}")
         appendLine("WebView: $providerName $providerVersion")
         appendLine("Deklarowany Chrome: $displayedMajor")
         appendLine("Android mikrofon: ${permission(Manifest.permission.RECORD_AUDIO)}")
         appendLine("Android kamera: ${permission(Manifest.permission.CAMERA)}")
         appendLine("Strona gotowa: ${if (snap.ready) "tak" else "nie"}")
-        appendLine("Tryb: ${if (snap.clean) "porównawczy bez paczki" else if (snap.safe) "awaryjny" else "normalny"}")
+        appendLine("Tryb: ${if (snap.compatibility == CallIsolationStatus.ACTIVE) "zgodność bez skryptów" else if (snap.clean) "porównawczy bez paczki" else if (snap.safe) "awaryjny" else "normalny"}")
+        appendLine("API zgodności WebView: ${snap.compatibility.label}")
         appendLine("Paczka (skrót): ${snap.packFingerprint}")
         appendLine("Skrypty przekazane do wykonania: ${snap.pluginCount} z paczki, ${snap.customCount} własnych")
     }
@@ -305,7 +325,7 @@ internal class CallDiagnosticsDialog(
         private val BUTTON_STATES = setOf("disabled", "hidden", "pointer-blocked", "offscreen",
             "available", "covered-wak", "covered-other", "no-hit")
         private val CAPABILITIES = listOf("secure", "mediaDevices", "getUserMedia", "enumerateDevices", "rtc",
-            "audioContext", "mediaRecorder", "wasm", "worker", "sharedArrayBuffer", "isolated")
+            "audioContext", "mediaRecorder", "wasm", "worker", "sharedArrayBuffer", "isolated", "sharedMemoryWorks", "wasmSharedMemory")
         private val PLATFORMS = setOf("Windows", "Android", "Mac", "Linux", "iOS", "other", "unknown")
         internal fun safeStatus(s: String) = s.takeIf { it in STATUSES } ?: "unknown"
 

@@ -16,6 +16,24 @@
     worker: present(window.Worker), sharedArrayBuffer: typeof SharedArrayBuffer === "function",
     isolated: window.crossOriginIsolated === true
   };
+  // Check real allocation and atomic access, not only the presence of a global.
+  // Never send buffers, contents or exceptions outside this local report.
+  cap.sharedMemoryWorks = false;
+  cap.wasmSharedMemory = false;
+  try {
+    if (cap.sharedArrayBuffer) {
+      const shared = new SharedArrayBuffer(4);
+      const word = new Int32Array(shared);
+      Atomics.store(word, 0, 7);
+      cap.sharedMemoryWorks = Atomics.load(word, 0) === 7;
+    }
+  } catch (_) {}
+  try {
+    if (cap.wasm) {
+      const memory = new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true });
+      cap.wasmSharedMemory = Object.prototype.toString.call(memory.buffer) === "[object SharedArrayBuffer]";
+    }
+  } catch (_) {}
   function chromeMajor(ua) {
     const m = /(?:Chrome|Chromium)\/(\d{1,4})\./.exec(typeof ua === "string" ? ua : "");
     return m ? Number(m[1]) : 0;

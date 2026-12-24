@@ -56,6 +56,10 @@ class MainActivity : AppCompatActivity() {
     private var pageGeneration = 0L
     private var injectedGeneration = -1L
     private var callDiagnostics: CallDiagnosticsDialog? = null
+    private lateinit var callIsolation: CallIsolationExperiment
+    private val callCompatibilityActive get() = callIsolation.status == CallIsolationStatus.ACTIVE
+    private val callCompatibilityBlocked get() = callIsolation.status == CallIsolationStatus.BLOCKED
+    private val callCompatibilityRestricted get() = callCompatibilityActive || callCompatibilityBlocked
     // Session-local comparison switch. Never edits plugin preferences or the saved pack.
     private var comparisonCleanRequested = false
     private var comparisonCleanActive = false
@@ -159,6 +163,18 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Color.parseColor("#090D1A"))
         }
 
+        // The opt-in is consumed once, in memory, by the newly created Activity.
+        // No change to pairing, WebView profile, persisted plugin settings or cookies.
+        val requestedMode = pendingCallCompatibility.also { pendingCallCompatibility = null }
+        val supportsIsolationApi = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) &&
+            WebViewFeature.isFeatureSupported(WebViewFeature.CROSS_ORIGIN_ISOLATED_ALLOWLIST)
+        callIsolation = CallIsolationExperiment(if (supportsIsolationApi) object : CallIsolationProfile {
+            override fun read(): Set<String> = WebViewCompat.getProfile(webView).getCrossOriginIsolatedAllowlist()
+            override fun write(origins: Set<String>) {
+                WebViewCompat.getProfile(webView).setCrossOriginIsolatedAllowlist(origins)
+            }
+        } else null)
+        callIsolation.configure(requestedMode == true)
         configureWebView(webView)
         root.addView(webView)
 
@@ -180,10 +196,24 @@ class MainActivity : AppCompatActivity() {
         setupBackNavigation()
         startKeepAliveService()
 
-        if (savedInstanceState != null) {
-            webView.restoreState(savedInstanceState)
+        if (callCompatibilityBlocked) {
+            Toast.makeText(this, "Nie udało się przywrócić zabezpieczenia WebView. Uruchom WAk ponownie.", Toast.LENGTH_LONG).show()
+            finish()
         } else {
-            webView.loadUrl(WA_URL)
+            // Starting the experiment or restoring normal mode always creates a fresh
+            // document before any site scripts run; never enable on an existing page.
+            if (savedInstanceState != null && requestedMode == null && !savedInstanceState.getBoolean("wak.call.compatibility")) {
+                webView.restoreState(savedInstanceState)
+            } else {
+                webView.loadUrl(WA_URL)
+            }
+            if (requestedMode == true) {
+                Toast.makeText(this, if (callCompatibilityActive)
+                    "Tryb zgodności aktywny. Otwórz czat i sprawdź słuchawkę."
+                    else "Nie włączono trybu zgodności: ${callIsolation.status.label}", Toast.LENGTH_LONG).show()
+            } else if (requestedMode == false) {
+                Toast.makeText(this, "Przywrócono zwykły tryb WAk.", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -318,10 +348,11 @@ class MainActivity : AppCompatActivity() {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
-            allowFileAccess = true
-            allowContentAccess = true
+            allowFileAccess = !callCompatibilityRestricted
+            allowContentAccess = !callCompatibilityRestricted
             mediaPlaybackRequiresUserGesture = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            mixedContentMode = if (callCompatibilityRestricted) WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                else WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             useWideViewPort = true
             loadWithOverviewMode = false
             setSupportZoom(false)
@@ -333,11 +364,16 @@ class MainActivity : AppCompatActivity() {
 
         applyDesktopBrowserIdentity(wv)
 
-        wv.addJavascriptInterface(WakBridge(), "WAk")
+        // No native JS bridge is exposed in the relaxed isolation experiment.
+        if (!callCompatibilityRestricted) wv.addJavascriptInterface(WakBridge(), "WAk")
 
         wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val uri = request?.url ?: return false
+                if (callCompatibilityBlocked) return true
+                // The experimental renderer may only navigate its main frame to the
+                // exact trusted site. Do not keep other sites in the same context.
+                if (callCompatibilityActive && !isWhatsAppOrigin(uri.toString())) return true
                 val host = uri.host.orEmpty().lowercase()
                 if (uri.scheme == "https" && (host == "whatsapp.com" || host.endsWith(".whatsapp.com") ||
                         host == "whatsapp.net" || host.endsWith(".whatsapp.net"))) {
@@ -353,6 +389,10 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
+                if (callCompatibilityRestricted && !isWhatsAppOrigin(url)) {
+                    view?.stopLoading()
+                    return
+                }
                 pageGeneration++
                 documentPluginCount = 0
                 documentCustomCount = 0
@@ -365,11 +405,11 @@ class MainActivity : AppCompatActivity() {
                 super.onPageFinished(view, url)
                 if (isWhatsAppOrigin(url) && isWhatsAppOrigin(wv.url) && injectedGeneration != pageGeneration) {
                     injectedGeneration = pageGeneration
-                    comparisonCleanActive = comparisonCleanRequested
+                    comparisonCleanActive = comparisonCleanRequested || callCompatibilityActive
                     documentSafeMode = !comparisonCleanActive && scriptStore.isSafeMode()
                     documentPackFingerprint = activePack.fingerprint.take(12)
                     if (!comparisonCleanActive) injectPlugins()
-                    wakFeatures.onPageFinished()
+                    if (!callCompatibilityActive) wakFeatures.onPageFinished()
                 }
             }
         }
@@ -407,7 +447,11 @@ class MainActivity : AppCompatActivity() {
             override fun onPermissionRequest(request: PermissionRequest?) {
                 val req = request ?: return
                 runOnUiThread {
-                    if (!isWhatsAppOrigin(req.origin.toString())) {
+                    if (!isWhatsAppOrigin(req.origin.toString()) ||
+                        (callCompatibilityRestricted && (!callCompatibilityActive || !isWhatsAppOrigin(wv.url) ||
+                            req.resources.isEmpty() || req.resources.any {
+                                it != PermissionRequest.RESOURCE_AUDIO_CAPTURE && it != PermissionRequest.RESOURCE_VIDEO_CAPTURE
+                            }))) {
                         req.deny()
                         return@runOnUiThread
                     }
@@ -627,10 +671,16 @@ class MainActivity : AppCompatActivity() {
                     clean = comparisonCleanActive,
                     cleanRequested = comparisonCleanRequested,
                     safe = documentSafeMode,
+                    compatibility = callIsolation.status,
                     pluginCount = documentPluginCount,
                     customCount = documentCustomCount,
                     packFingerprint = documentPackFingerprint.ifBlank { activePack.fingerprint.take(12) }
                 )
+            },
+            switchCompatibility = { enable ->
+                // Recreate rather than changing isolation on a live document containing scripts.
+                pendingCallCompatibility = enable
+                recreate()
             },
             switchClean = { enable ->
                 comparisonCleanRequested = enable
@@ -749,6 +799,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putBoolean("wak.call.compatibility", callCompatibilityActive)
         webView.saveState(outState)
     }
 
@@ -783,6 +834,8 @@ class MainActivity : AppCompatActivity() {
             stopService(Intent(this, KeepAliveService::class.java))
         }
         callDiagnostics?.dispose()
+        // The new Activity also clears the allowlist before navigation.
+        if (::callIsolation.isInitialized && callCompatibilityRestricted) callIsolation.close()
         webView.destroy()
         super.onDestroy()
     }
@@ -792,6 +845,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        // Not persisted: crashes, process restarts and ordinary recreations default to OFF.
+        private var pendingCallCompatibility: Boolean? = null
         private const val WA_URL = "https://web.whatsapp.com"
         private const val NOTIF_CHANNEL_ID = "wak_messages"
         private const val BG_HEARTBEAT_MS = 45_000L

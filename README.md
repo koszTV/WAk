@@ -55,6 +55,14 @@ The script pins the public certificate fingerprint in repository Actions variabl
 
 Pull requests build and test without signing credentials or installable artifacts. Only explicit trusted branch builds and pushes on main/master sign using the private bundle, and the delivery script verifies the finished APK's certificate against the pinned fingerprint. If credentials are missing or the certificate is inconsistent, delivery fails instead of producing an incompatible APK. Future APKs must keep the same applicationId and signing certificate and use a non-decreasing versionCode; increment it for each new release.
 
+## WAk 1.1.3 — experimental call compatibility
+
+Uses stable AndroidX WebKit 1.18.0. In **WAk Call Diagnostics**, **Włącz tryb zgodności połączeń** is available only when the installed Android WebView supports the official cross-origin isolation allowlist and profile APIs. It requires separate, informed opt-in: the API relaxes renderer process isolation for the exact trusted origin `https://web.whatsapp.com`. It cannot enable the shared-memory APIs unless the website itself sends the required Document-Isolation-Policy response header; it does not rewrite HTTP headers, fake browser APIs, or force disabled call controls.
+
+The test recreates the Activity (same WebView data/profile and WhatsApp pairing). In the temporary experimental session, all bundled and custom plugin scripts are skipped, the native JavaScript bridge is absent, external navigation and mixed content are blocked, and file/content access is disabled. User settings are not edited. Exit with **Wyłącz tryb zgodności połączeń** or restart WAk; the allowlist is cleared and normal mode restored, with fail-closed handling if a supported provider cannot clear it. No change to Android package ID or signing key. The diagnostic report additionally checks actual shared memory allocation/atomic operations and shared WebAssembly memory, without exposing media or chat data.
+
+Test on a real phone: open a one-to-one chat, opt in via the diagnostics screen, open the same chat after reload, and check the call controls. If they remain disabled, the experimental mode is not a proven fix; turn it off and report the new diagnostics. Do not leave the reduced-isolation mode enabled unnecessarily.
+
 ## WAk 1.1.2 — Call Diagnostics
 
 Open a one-to-one chat, then tap the penguin → **WAk Call Diagnostics**. The report checks actual WebView provider/version, advertised Chrome identity, WebRTC (local offer only; no ICE or network call), codecs and recognized native call controls. **Test mikrofonu** and **Test kamery** require explicit confirmation; they stop the returned tracks immediately and make no recording. The report uses fixed fields and statuses, not chat text, device IDs, labels, raw exceptions, SDP or contact details. It stays local until you copy it.
