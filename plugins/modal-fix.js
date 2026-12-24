@@ -1,13 +1,14 @@
 (() => {
-  if (window.__wakModalFixV8) return;
+  if (window.__wakModalFixV9) return;
 
   if (typeof window.__wakModalFixCleanup === "function") {
     try { window.__wakModalFixCleanup(); } catch (_) {}
   } else if (window.__wakModalFixV1) {
-    console.log("[WAk Modal Fix v8] Wykryto stara wersje w pamieci — zrestartuj WAk, zeby odpalic czyste v8.");
+    console.log("[WAk Modal Fix v9] Wykryto stara wersje w pamieci — zrestartuj WAk, zeby odpalic czyste v9.");
     return;
   }
 
+  window.__wakModalFixV9 = true;
   window.__wakModalFixV8 = true;
   window.__wakModalFixV7 = true;
   window.__wakModalFixV6 = true;
@@ -21,7 +22,7 @@
   const sig = abortCtrl ? abortCtrl.signal : undefined;
   let instanceDestroyed = false;
 
-  const STYLE_ID = "wak-modal-fix-v8-style";
+  const STYLE_ID = "wak-modal-fix-v9-style";
   const RESCUE_BAR_ID = "wak-mod-rescue-send";
 
   [
@@ -32,6 +33,7 @@
     "wak-modal-fix-v5-style",
     "wak-modal-fix-v6-style",
     "wak-modal-fix-v7-style",
+    "wak-modal-fix-v8-style",
     STYLE_ID
   ].forEach(id => {
     const old = document.getElementById(id);
@@ -47,6 +49,7 @@
   });
 
   const PICKER_TITLE_RE = /(przekaż wiadomość|przekaż|forward message|forward to|wybierz czat|wybierz kontakt|wybierz odbiorc|dodaj członków|dodaj uczestników|nowa grupa|nowa społeczność|zaproś do grupy|select chat|select contact|add members|add participants|new group|share to|wyślij kontakty|send contacts)/i;
+  const EDIT_DIALOG_RE = /(edytuj wiadomość|edit message)/i;
   const MEDIA_EDITOR_RE = /(dodaj opis|dodaj podpis|add a caption|brak dostępnego podglądu|no preview available)/i;
   const SEND_WORD_RE = /(wyślij|send)/gi;
 
@@ -95,7 +98,7 @@
     );
     if (css.length !== beforeLen) {
       v68Style.textContent = css;
-      console.log("[WAk Modal Fix v8] Zneutralizowano konfliktowe reguly modali z v6.8 (-" + (beforeLen - css.length) + " B)");
+      console.log("[WAk Modal Fix v9] Zneutralizowano konfliktowe reguly modali z v6.8 (-" + (beforeLen - css.length) + " B)");
     }
     v68Style.dataset.wakModV6Patched = "1";
   }
@@ -475,8 +478,16 @@
     return (str || "").replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
   }
 
+  function isEditMessageDialog(el) {
+    if (!el || !el.isConnected) return false;
+    const txt = (el.textContent || "").slice(0, 400);
+    if (!EDIT_DIALOG_RE.test(txt)) return false;
+    return !el.querySelector('[role="checkbox"], input[type="checkbox"], [role="listbox"]');
+  }
+
   function isRealMediaEditor(el) {
     if (!el || !el.isConnected) return false;
+    if (isEditMessageDialog(el)) return false;
     if (el.querySelector('video, canvas, [data-icon*="crop"], [data-icon*="rotate"], [data-icon*="undo"], [data-icon*="redo"], [data-icon*="pencil"], [data-icon*="draw"]')) {
       return true;
     }
@@ -486,13 +497,14 @@
 
   function isPickerModal(popup) {
     if (!popup || !popup.isConnected) return false;
+    if (isEditMessageDialog(popup)) return false;
     if (popup.getAttribute("data-wak-mod-type") === "picker") return true;
     const txt = (popup.textContent || "").slice(0, 600);
     if (PICKER_TITLE_RE.test(txt)) return true;
-    if (popup.querySelector('input[type="text"], input[type="search"], [contenteditable="true"], [role="textbox"]')) {
+    if (popup.querySelector('[role="grid"], [role="listbox"], [role="list"], [role="checkbox"], input[type="checkbox"]')) {
       return true;
     }
-    if (popup.querySelector('[role="grid"], [role="listbox"], [role="list"], [role="checkbox"], input[type="checkbox"]')) {
+    if (popup.querySelector('input[type="search"]')) {
       return true;
     }
     return false;
@@ -979,7 +991,7 @@
         }
       } catch (_) {}
     }
-    console.log("[WAk Modal v8]", JSON.stringify(payload));
+    console.log("[WAk Modal v9]", JSON.stringify(payload));
   }
 
   function layoutPickerInternals(popup, backdrop) {
@@ -1224,11 +1236,18 @@
       activeBackdrop = backdrop;
       activeScroller = null;
 
-      allowedModalFocusEl = null;
-      blockModalAutoFocusUntil = Date.now() + 950;
-      const act = document.activeElement;
-      if (act && act !== document.body && popup.contains(act)) {
-        try { act.blur(); } catch (_) {}
+      if (isEditMessageDialog(popup)) {
+        allowedModalFocusEl = popup;
+        allowModalFocusUntil = Date.now() + 60000;
+        blockModalAutoFocusUntil = 0;
+      } else {
+        allowedModalFocusEl = null;
+        allowModalFocusUntil = 0;
+        blockModalAutoFocusUntil = Date.now() + 950;
+        const act = document.activeElement;
+        if (act && act !== document.body && popup.contains(act)) {
+          try { act.blur(); } catch (_) {}
+        }
       }
 
       attachModalGuard(backdrop || popup);
@@ -1285,7 +1304,7 @@
       try {
         syncActiveModal();
       } catch (e) {
-        console.error("[WAk Modal Fix v8]", e);
+        console.error("[WAk Modal Fix v9]", e);
       }
     });
   }
@@ -1364,7 +1383,7 @@
   let pollInterval = 0;
 
   function hookBackButton() {
-    if (window.__wakHandleBack && window.__wakHandleBack.__modalFixV8Wrapped) return;
+    if (window.__wakHandleBack && window.__wakHandleBack.__modalFixV9Wrapped) return;
     const prev = window.__wakHandleBack;
     const wrapped = function () {
       if (!instanceDestroyed && activePopup && activePopup.isConnected) {
@@ -1384,7 +1403,7 @@
       }
       return typeof prev === "function" ? prev() : false;
     };
-    wrapped.__modalFixV8Wrapped = true;
+    wrapped.__modalFixV9Wrapped = true;
     window.__wakHandleBack = wrapped;
   }
 
@@ -1428,7 +1447,7 @@
       if (!instanceDestroyed && !isScrollingNow()) syncActiveModal();
     }, 650);
     syncActiveModal();
-    console.log("[WAk Modal Fix v8] Aktywny! (Zero samoczynnej klawiatury przy zaznaczaniu odbiorcow w Przekaz)");
+    console.log("[WAk Modal Fix v9] Aktywny! (Fix okna Edytuj wiadomosc + zero samoczynnej klawiatury w Przekaz)");
   }
 
   start();
