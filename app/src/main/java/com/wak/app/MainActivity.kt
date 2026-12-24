@@ -364,6 +364,14 @@ class MainActivity : AppCompatActivity() {
 
         applyDesktopBrowserIdentity(wv)
 
+        // Bundled observation only, on explicit experimental-mode opt-in. The
+        // origin-scoped observer does not request/modify media or use a native bridge.
+        if (callCompatibilityActive && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            runCatching {
+                val trace = assets.open("wak-call-audio-trace.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+                WebViewCompat.addDocumentStartJavaScript(wv, trace, setOf("https://web.whatsapp.com:443"))
+            }
+        }
         // No native JS bridge is exposed in the relaxed isolation experiment.
         if (!callCompatibilityRestricted) wv.addJavascriptInterface(WakBridge(), "WAk")
 

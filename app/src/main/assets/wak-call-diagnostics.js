@@ -116,6 +116,11 @@
       callsTab: typeof window.__wakCallsTabFixV7 !== "undefined"
     }, offer: "not-tested", capture: "not-tested"
   };
+  // Snapshot only the allowlisted observer codes; no media or site internals.
+  try {
+    if (typeof window.__wakCallAudioTraceV1 === "function")
+      report.audioTrace = window.__wakCallAudioTraceV1();
+  } catch (_) {}
   if (state.cancelled) return report;
   if (mode === "passive") {
     if (!cap.rtc) report.offer = "unsupported";

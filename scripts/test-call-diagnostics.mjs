@@ -129,3 +129,65 @@ resolveLate({ getTracks: () => [makeTrack('audio')] });
 await new Promise(r=>setTimeout(r,5));
 assert.equal(stopped,4);
 console.log('Call diagnostics: passive/no-ICE offer, button states, isolated captures, late track cleanup, errors and report privacy OK.');
+
+// Call audio observer: forwards the real calls/results, and records only fixed codes.
+const traceSource = readFileSync(new URL('../app/src/main/assets/wak-call-audio-trace.js', import.meta.url), 'utf8');
+class FakeAudioTrack {
+  constructor() { this.kind = 'audio'; this._enabled = true; this.muted = false; this.readyState = 'live'; this.listeners = {}; }
+  get enabled() { return this._enabled; }
+  set enabled(v) { this._enabled = Boolean(v); }
+  addEventListener(name, cb) { this.listeners[name] = cb; }
+}
+const audioTrack = new FakeAudioTrack();
+const expectedStream = { getAudioTracks: () => [audioTrack] };
+const expectedPromise = Promise.resolve(expectedStream);
+let realRequests = 0;
+const exactConstraints = { audio: { deviceId: { exact: secret } } };
+const mockNavigator = {
+  mediaDevices: { getUserMedia(arg) { assert.equal(this, mockNavigator.mediaDevices); assert.equal(arg, exactConstraints); realRequests++; return expectedPromise; } },
+  permissions: { query() { return Promise.resolve({ state: 'prompt', private: secret }); } }
+};
+const traceWindow = { MediaStreamTrack: FakeAudioTrack };
+traceWindow.top = traceWindow;
+const traceContext = { window: traceWindow, navigator: mockNavigator, location: { origin: 'https://web.whatsapp.com' } };
+runInNewContext(traceSource, { ...traceContext, location: { origin: 'https://other.example' } });
+assert.equal(traceWindow.__wakCallAudioTraceV1, undefined);
+runInNewContext(traceSource, traceContext);
+assert.equal(realRequests, 0, 'observer must never start capture on its own');
+assert.equal(mockNavigator.mediaDevices.getUserMedia(exactConstraints), expectedPromise);
+await expectedPromise;
+await mockNavigator.permissions.query({ name: 'microphone' });
+assert.equal(audioTrack.enabled, true);
+audioTrack.enabled = false;
+assert.equal(audioTrack.enabled, false, 'observer must respect mute');
+audioTrack.enabled = true;
+assert.equal(audioTrack.enabled, true);
+audioTrack.muted = true;
+audioTrack.listeners.mute();
+audioTrack.readyState = 'ended';
+audioTrack.listeners.ended();
+const trace = clean(traceWindow.__wakCallAudioTraceV1());
+assert.deepEqual(trace.events, ['capture:device', 'capture:ok', 'track-start:enabled', 'permission:prompt',
+  'track-set:disabled', 'track-set:enabled', 'track-event:muted', 'track-event:ended']);
+assert.equal(realRequests, 1);
+assert.ok(!JSON.stringify(trace).includes(secret));
+// Report retains the observer snapshot; no raw captured device identifier enters it.
+win.__wakCallAudioTraceV1 = traceWindow.__wakCallAudioTraceV1;
+const tracedReport = await probe('passive', { cancelled: false });
+assert.deepEqual(clean(tracedReport.audioTrace), trace);
+assert.ok(!JSON.stringify(tracedReport).includes(secret));
+delete win.__wakCallAudioTraceV1;
+// An error preserves the same rejection; only the class is retained.
+const captureError = new Error(secret);
+captureError.name = 'OverconstrainedError';
+const badWindow = { MediaStreamTrack: FakeAudioTrack };
+badWindow.top = badWindow;
+const rejectedPromise = Promise.reject(captureError);
+const badNavigator = { mediaDevices: { getUserMedia: () => rejectedPromise } };
+runInNewContext(traceSource, { window: badWindow, navigator: badNavigator, location: traceContext.location });
+const failed = badNavigator.mediaDevices.getUserMedia({ audio: true });
+assert.equal(failed, rejectedPromise);
+await assert.rejects(failed, e => e === captureError);
+assert.deepEqual(clean(badWindow.__wakCallAudioTraceV1().events), ['capture:default', 'capture-error:OverconstrainedError']);
+assert.ok(!JSON.stringify(badWindow.__wakCallAudioTraceV1()).includes(secret));
+console.log('Call audio observer: exact origin, original promise/constraints, opt-in mute respected, fixed metadata only OK.');

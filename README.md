@@ -55,7 +55,9 @@ The script pins the public certificate fingerprint in repository Actions variabl
 
 Pull requests build and test without signing credentials or installable artifacts. Only explicit trusted branch builds and pushes on main/master sign using the private bundle, and the delivery script verifies the finished APK's certificate against the pinned fingerprint. If credentials are missing or the certificate is inconsistent, delivery fails instead of producing an incompatible APK. Future APKs must keep the same applicationId and signing certificate and use a non-decreasing versionCode; increment it for each new release.
 
-## WAk 1.1.4 — experimental call compatibility
+## WAk 1.1.5 — experimental call compatibility
+
+1.1.5 adds an opt-in, origin-scoped, memory-only microphone state observer to experimental mode. It records only allowlisted permission states, audio-capture success/error classes, and local audio-track enabled/muted/ended flags. No device identifiers, names, chat contents, audio samples, recordings, network requests or automatic unmuting. After reproducing the issue, open Call Diagnostics and copy the report. The displayed APK version now comes from Android package metadata.
 
 1.1.4 fixes a false failure during allowlist verification: Chromium canonicalizes the trusted HTTPS origin to include port 443. Only the exact origin with its implicit or explicit default port is accepted; unexpected or broader rules still trigger rollback.
 
