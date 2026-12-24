@@ -74,7 +74,7 @@ vars="$(gh variable list --repo "$repo" --json name --jq '.[].name')"
 if grep -qx 'WAK_SIGNING_BUNDLE' <<< "$secrets"; then
   echo "Sekret WAK_SIGNING_BUNDLE już istnieje. Nie nadpisuję go automatycznie." >&2
   if grep -qx 'WAK_SIGNING_CERT_SHA256' <<< "$vars"; then
-    actual="$(gh variable get WAK_SIGNING_CERT_SHA256 --repo "$repo" --json value --jq .value)"
+    actual="$(gh api --hostname github.com "repos/$repo/actions/variables/WAK_SIGNING_CERT_SHA256" --jq .value)"
     if [[ "$actual" == "$fingerprint" ]]; then
       echo "Publiczny odcisk zgadza się z lokalnym. Uruchamiam kompilację do weryfikacji podpisu."
       gh workflow run build.yml --repo "$repo" --ref feature/wak-hub-v1.1
@@ -84,7 +84,7 @@ if grep -qx 'WAK_SIGNING_BUNDLE' <<< "$secrets"; then
   echo "Sprawdź istniejący klucz i odcisk przed zmianą." >&2; exit 1
 fi
 if grep -qx 'WAK_SIGNING_CERT_SHA256' <<< "$vars"; then
-  actual="$(gh variable get WAK_SIGNING_CERT_SHA256 --repo "$repo" --json value --jq .value)"
+  actual="$(gh api --hostname github.com "repos/$repo/actions/variables/WAK_SIGNING_CERT_SHA256" --jq .value)"
   [[ "$actual" == "$fingerprint" ]] || { echo "Inny odcisk jest już przypięty. Przerwano." >&2; exit 1; }
 else
   # Pin first. If upload fails, rerunning can reuse the same pin and local key.
