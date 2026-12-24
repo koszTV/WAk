@@ -27,9 +27,9 @@
     "enabled": false
   },
   {
-    "name": "View Once Unlocker 👁️",
-    "file": "view-once.js",
-    "description": "Odblokowuje zdjęcia, filmy i głosówki 'Wyświetl raz' z podglądem i pobieraniem",
+    "name": "Anti-Delete Pro 🗑️",
+    "file": "anti-delete.js",
+    "description": "Zachowuje usunięte wiadomości, zdjęcia/głosówki oraz treść przed edycją",
     "optional": true,
     "enabled": false
   }
