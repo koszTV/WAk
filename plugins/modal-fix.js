@@ -1,13 +1,14 @@
 (() => {
-  if (window.__wakModalFixV10) return;
+  if (window.__wakModalFixV11) return;
 
   if (typeof window.__wakModalFixCleanup === "function") {
     try { window.__wakModalFixCleanup(); } catch (_) {}
   } else if (window.__wakModalFixV1) {
-    console.log("[WAk Modal Fix v10] Wykryto stara wersje w pamieci — zrestartuj WAk, zeby odpalic czyste v10.");
+    console.log("[WAk Modal Fix v11] Wykryto stara wersje w pamieci — zrestartuj WAk, zeby odpalic czyste v11.");
     return;
   }
 
+  window.__wakModalFixV11 = true;
   window.__wakModalFixV10 = true;
   window.__wakModalFixV9 = true;
   window.__wakModalFixV8 = true;
@@ -23,7 +24,7 @@
   const sig = abortCtrl ? abortCtrl.signal : undefined;
   let instanceDestroyed = false;
 
-  const STYLE_ID = "wak-modal-fix-v10-style";
+  const STYLE_ID = "wak-modal-fix-v11-style";
   const RESCUE_BAR_ID = "wak-mod-rescue-send";
 
   [
@@ -36,6 +37,7 @@
     "wak-modal-fix-v7-style",
     "wak-modal-fix-v8-style",
     "wak-modal-fix-v9-style",
+    "wak-modal-fix-v10-style",
     STYLE_ID
   ].forEach(id => {
     const old = document.getElementById(id);
@@ -100,7 +102,7 @@
     );
     if (css.length !== beforeLen) {
       v68Style.textContent = css;
-      console.log("[WAk Modal Fix v10] Zneutralizowano konfliktowe reguly modali z v6.8 (-" + (beforeLen - css.length) + " B)");
+      console.log("[WAk Modal Fix v11] Zneutralizowano konfliktowe reguly modali z v6.8 (-" + (beforeLen - css.length) + " B)");
     }
     v68Style.dataset.wakModV6Patched = "1";
   }
@@ -698,6 +700,7 @@
     const vh = getVh();
     const vw = window.innerWidth || document.documentElement.clientWidth || 360;
     const targetW = Math.min(vw - 24, 380);
+    const leftPx = Math.max(12, Math.round((vw - targetW) / 2));
     if (backdrop && backdrop.isConnected) {
       setImp(backdrop, "position", "fixed");
       setImp(backdrop, "left", "0px");
@@ -709,29 +712,30 @@
       setImp(backdrop, "height", `${vh}px`);
       setImp(backdrop, "max-height", `${vh}px`);
       setImp(backdrop, "margin", "0px");
-      setImp(backdrop, "padding", "12px");
-      setImp(backdrop, "display", "flex");
-      setImp(backdrop, "align-items", "center");
-      setImp(backdrop, "justify-content", "center");
+      setImp(backdrop, "padding", "0px");
       setImp(backdrop, "overflow", "hidden");
       setImp(backdrop, "transform", "none");
     }
     if (popup && popup.isConnected) {
-      setImp(popup, "position", "relative");
-      setImp(popup, "inset", "auto");
-      setImp(popup, "left", "auto");
+      setImp(popup, "position", "fixed");
+      setImp(popup, "left", `${leftPx}px`);
       setImp(popup, "right", "auto");
-      setImp(popup, "top", "auto");
       setImp(popup, "bottom", "auto");
-      setImp(popup, "margin", "0 auto");
+      setImp(popup, "margin", "0px");
       setImp(popup, "width", `${targetW}px`);
       setImp(popup, "max-width", `${targetW}px`);
       setImp(popup, "min-width", "0px");
       setImp(popup, "max-height", `${Math.max(180, vh - 24)}px`);
       setImp(popup, "overflow-x", "hidden");
       setImp(popup, "overflow-y", "auto");
-      setImp(popup, "transform", "none");
       setImp(popup, "translate", "none");
+      if (vh < 500) {
+        setImp(popup, "top", "12px");
+        setImp(popup, "transform", "none");
+      } else {
+        setImp(popup, "top", `${Math.round(vh / 2)}px`);
+        setImp(popup, "transform", "translateY(-50%)");
+      }
     }
   }
 
@@ -1034,7 +1038,7 @@
         }
       } catch (_) {}
     }
-    console.log("[WAk Modal v10]", JSON.stringify(payload));
+    console.log("[WAk Modal v11]", JSON.stringify(payload));
   }
 
   function layoutPickerInternals(popup, backdrop) {
@@ -1175,9 +1179,28 @@
         if (getComputedStyle(d).display === "none") return false;
         const txt = (d.textContent || "").trim();
         if (txt.length < 4) return false;
-        return PICKER_TITLE_RE.test(txt) || !!d.querySelector('[data-animate-modal-body="true"]');
+        return PICKER_TITLE_RE.test(txt) || EDIT_DIALOG_RE.test(txt) || !!d.querySelector('[data-animate-modal-body="true"]');
       });
       popup = dialogs[dialogs.length - 1] || null;
+    }
+
+    if (!popup) {
+      const portals = Array.from(document.querySelectorAll('#app > div > span > div'));
+      for (let i = portals.length - 1; i >= 0; i--) {
+        const root = portals[i];
+        if (!root.isConnected || getComputedStyle(root).display === "none") continue;
+        const txt = (root.textContent || "").slice(0, 400);
+        if (!EDIT_DIALOG_RE.test(txt)) continue;
+        // Znajdz najwezsza karte modalu z naglowkiem "Edytuj wiadomosc"
+        const inner = root.querySelector('[data-animate-modal-popup="true"], [role="dialog"]') ||
+          Array.from(root.querySelectorAll("div")).find(d => {
+            const t = (d.textContent || "").slice(0, 200);
+            const r = d.getBoundingClientRect();
+            return EDIT_DIALOG_RE.test(t) && r.width >= 240 && r.height >= 140 && d.querySelector('[contenteditable="true"], [role="textbox"], input');
+          }) || root;
+        popup = inner;
+        break;
+      }
     }
 
     if (!popup) return null;
@@ -1351,7 +1374,7 @@
       try {
         syncActiveModal();
       } catch (e) {
-        console.error("[WAk Modal Fix v10]", e);
+        console.error("[WAk Modal Fix v11]", e);
       }
     });
   }
@@ -1430,7 +1453,7 @@
   let pollInterval = 0;
 
   function hookBackButton() {
-    if (window.__wakHandleBack && window.__wakHandleBack.__modalFixV10Wrapped) return;
+    if (window.__wakHandleBack && window.__wakHandleBack.__modalFixV11Wrapped) return;
     const prev = window.__wakHandleBack;
     const wrapped = function () {
       if (!instanceDestroyed && activePopup && activePopup.isConnected) {
@@ -1450,7 +1473,7 @@
       }
       return typeof prev === "function" ? prev() : false;
     };
-    wrapped.__modalFixV10Wrapped = true;
+    wrapped.__modalFixV11Wrapped = true;
     window.__wakHandleBack = wrapped;
   }
 
@@ -1494,7 +1517,7 @@
       if (!instanceDestroyed && !isScrollingNow()) syncActiveModal();
     }, 650);
     syncActiveModal();
-    console.log("[WAk Modal Fix v10] Aktywny! (Wycentrowane okno Edytuj wiadomosc w 100% ekranu + zero ucinania po prawej)");
+    console.log("[WAk Modal Fix v11] Aktywny! (Twarde wykrywanie i centrowanie okna Edytuj wiadomosc 100% w ekranie)");
   }
 
   start();
