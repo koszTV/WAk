@@ -1,5 +1,5 @@
 # WAk — WhatsApp Web Wrapper for Android with Script Manager
-WAk is a lightweight Android wrapper for WhatsApp Web built with Kotlin and WebView. It includes a native Script Manager that lets you run your own JavaScript/CSS snippets, toggle built-in plugins, and share entire script packs with other users via JSON.
+WAk is a lightweight Android wrapper for WhatsApp Web built with Kotlin and WebView. It includes a native WAk Hub and Script Manager that lets you run your own JavaScript/CSS snippets, toggle built-in plugins, and share entire script packs with other users via JSON.
 
 
 **Disclaimer**
@@ -13,7 +13,7 @@ Using custom scripts or modified clients may violate WhatsApp’s Terms of Servi
 
 - WA Mobile View – a built-in script that adapts WhatsApp Web to a portrait phone screen, including back-gesture support.
 
-- Floating penguin button – a draggable FAB that opens the native Script Manager.
+- Floating penguin button – a draggable, position-saving FAB opening WAk Hub. Optional floating shortcuts can remain visible or be hidden.
 
 - Script Manager – create, edit, enable/disable, and delete your own JS/CSS scripts.
 
@@ -29,9 +29,20 @@ Using custom scripts or modified clients may violate WhatsApp’s Terms of Servi
 
 - Keep-alive foreground service – helps maintain the connection for notifications.
 
-- Plugin system – auto-loads plugins listed in plugins/List.json.
+- Plugin system – loads one local pack in List.json order, works offline and can restore the APK-bundled pack.
 
 - JavaScript bridge – exposes window.WAk for scripts to interact with the native app.
+
+## Plugin updates and recovery (WAk 1.1)
+
+1. Tap the penguin → **Sprawdź aktualizację**.
+2. WAk downloads the entire candidate from one Git commit and verifies every file against that commit's Git blob hashes.
+3. Review the changes, tap **Zainstaluj**, and the pack is saved atomically before WAk reloads. A failed download does not replace the active pack.
+4. **Przywróć wersję z APK** returns to the packaged scripts without deleting chats or custom scripts. **Tryb awaryjny** temporarily skips optional plugins and custom scripts.
+
+Editing JavaScript in the repository still doesn't require an APK rebuild once WAk 1.1 is installed; check for an update in Hub. A native-code change still requires an APK rebuild. CI validates every listed script and the Anti-Clutter fixture before building.
+
+The updater checks file consistency and the cached SHA-256 fingerprint, not independent publisher signatures: anyone who controls the repository can publish a candidate. Only approve trusted changes. Protect the GitHub account and review updates.
 
 # How to install
 

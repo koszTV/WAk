@@ -10,6 +10,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -42,22 +44,17 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import kotlin.math.abs
-import org.json.JSONArray
-import java.net.HttpURLConnection
-import java.net.URL
+import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
 
-    private data class RemotePluginEntry(
-        val file: String,
-        val name: String,
-        val description: String,
-        val enabled: Boolean,
-        val optional: Boolean
-    )
-
     private lateinit var webView: WebView
     private lateinit var scriptStore: ScriptStore
+    private lateinit var packRepository: PluginPackRepository
+    private lateinit var activePack: PluginPack
+    private var hub: WakHubDialog? = null
+    private var pageGeneration = 0L
+    private var injectedGeneration = -1L
     private lateinit var wakFeatures: WakFeatures
     private var desktopChromeMajor: Int = DEFAULT_CHROME_MAJOR
     private var desktopUa: String = buildDesktopUa(DEFAULT_CHROME_MAJOR)
@@ -112,7 +109,7 @@ class MainActivity : AppCompatActivity() {
 
         val allGranted = grants.values.all { it }
         try {
-            if (allGranted) {
+            if (allGranted && isWhatsAppOrigin(req.origin.toString()) && isWhatsAppOrigin(webView.url)) {
                 req.grant(req.resources)
             } else {
                 req.deny()
@@ -134,6 +131,8 @@ class MainActivity : AppCompatActivity() {
         desktopUa = buildDesktopUa(desktopChromeMajor)
 
         scriptStore = ScriptStore(this)
+        packRepository = PluginPackRepository(this)
+        activePack = packRepository.loadActive()
         createNotificationChannel()
 
         val root = FrameLayout(this).apply {
@@ -157,6 +156,12 @@ class MainActivity : AppCompatActivity() {
 
         val wakFab = createFloatingButton()
         root.addView(wakFab)
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            scriptStore.hubPosition()?.let { (x, y) ->
+                wakFab.x = x.coerceIn(0f, (root.width - wakFab.width).coerceAtLeast(0).toFloat())
+                wakFab.y = y.coerceIn(0f, (root.height - wakFab.height).coerceAtLeast(0).toFloat())
+            }
+        }
 
         setContentView(root)
 
@@ -290,7 +295,7 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureWebView(wv: WebView) {
-        WebView.setWebContentsDebuggingEnabled(true)
+        WebView.setWebContentsDebuggingEnabled((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0)
 
         // Nie pozwalaj Androidowi zamrażać procesu renderera WebView po zminimalizowaniu apki
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -326,7 +331,8 @@ class MainActivity : AppCompatActivity() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val uri = request?.url ?: return false
                 val host = uri.host.orEmpty().lowercase()
-                if (host.endsWith("whatsapp.com") || host.endsWith("whatsapp.net")) {
+                if (uri.scheme == "https" && (host == "whatsapp.com" || host.endsWith(".whatsapp.com") ||
+                        host == "whatsapp.net" || host.endsWith(".whatsapp.net"))) {
                     return false
                 }
                 return try {
@@ -337,11 +343,16 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                pageGeneration++
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                if (url != null && url.contains("web.whatsapp.com")) {
-                    injectAllScripts()
-                    injectGithubPlugins()
+                if (isWhatsAppOrigin(url) && isWhatsAppOrigin(wv.url) && injectedGeneration != pageGeneration) {
+                    injectedGeneration = pageGeneration
+                    injectPlugins()
                     wakFeatures.onPageFinished()
                 }
             }
@@ -380,6 +391,10 @@ class MainActivity : AppCompatActivity() {
             override fun onPermissionRequest(request: PermissionRequest?) {
                 val req = request ?: return
                 runOnUiThread {
+                    if (!isWhatsAppOrigin(req.origin.toString())) {
+                        req.deny()
+                        return@runOnUiThread
+                    }
                     val needed = mutableListOf<String>()
                     if (req.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) {
                         if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -413,25 +428,62 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun injectAllScripts() {
-        if (scriptStore.isMobileViewEnabled()) {
-            val mobileJs = scriptStore.readAssetScript("wa_mobile_view.js")
-            if (mobileJs.isNotBlank()) {
-                evalSafe("WA Mobile View", mobileJs)
-            }
-        }
+    private fun isWhatsAppOrigin(url: String?): Boolean {
+        if (url == null) return false
+        val uri = Uri.parse(url)
+        return uri.scheme == "https" && uri.host.equals("web.whatsapp.com", ignoreCase = true) &&
+            (uri.port == -1 || uri.port == 443)
+    }
 
-        val scripts = scriptStore.loadAll()
-        for (s in scripts) {
-            if (s.enabled && s.code.isNotBlank()) {
-                evalSafe(s.name, s.code)
+    private fun injectPlugins() {
+        val safe = scriptStore.isSafeMode()
+        val entries = activePack.entries.filter { entry ->
+            if (entry.optional) !safe && scriptStore.isRemotePluginEnabled(entry.asRemotePlugin()) else entry.enabled
+        }
+        // Each navigation gets a token. Queued JavaScript from an old document cannot run in a new one.
+        val token = JSONObject.quote(java.util.UUID.randomUUID().toString())
+        val css = if (scriptStore.hideShortcutIcons()) "[data-wak-hub-shortcut='1']{display:none!important;}" else ""
+        val acCss = if (entries.any { it.file == "anti-clutter.js" }) {
+            "#wak-bottom-nav>.wbn-tab[data-tab='status'],#wak-bottom-nav>.wbn-tab[data-tab='channels']," +
+                "#wak-bottom-nav>.wbn-tab[data-tab='communities'],#wak-meta-fab{display:none!important;}"
+        } else ""
+        val quotedCss = JSONObject.quote(css)
+        val quotedAcCss = JSONObject.quote(acCss)
+        webView.evaluateJavascript("""
+            (() => {
+                if (location.origin !== "https://web.whatsapp.com") return;
+                if (window.__wakBootToken) return;
+                window.__wakBootToken = $token;
+                const style = document.createElement("style");
+                style.id = "wak-boot-ui";
+                style.textContent = $quotedCss;
+                (document.head || document.documentElement).appendChild(style);
+                const preflight = document.createElement("style");
+                preflight.id = "wak-ac-preflight";
+                preflight.textContent = $quotedAcCss;
+                (document.head || document.documentElement).appendChild(preflight);
+            })();
+        """.trimIndent(), null)
+
+        // No network requests between plugins. Preserve the tested order from List.json,
+        // isolate each script and apply custom overrides only after the core is ready.
+        for (entry in entries) evalSafe(entry.name, entry.code, token)
+        if (!safe) {
+            for (s in scriptStore.loadAll()) {
+                if (s.enabled && s.code.isNotBlank()) evalSafe(s.name, s.code, token)
             }
         }
     }
 
-    private fun evalSafe(name: String, rawJs: String) {
-        val escapedName = name.replace("\\", "\\\\").replace("'", "\\'")
-        val wrapped = "try {\n$rawJs\n} catch (e) { console.error('[WAk Error in $escapedName]', e); }"
+    private fun evalSafe(name: String, rawJs: String, token: String) {
+        val label = JSONObject.quote("[WAk Error in $name]")
+        val wrapped = """
+            if (location.origin === "https://web.whatsapp.com" && window.__wakBootToken === $token) {
+                try {
+                    $rawJs
+                } catch (e) { console.error($label, e); }
+            }
+        """.trimIndent()
         webView.evaluateJavascript(wrapped, null)
     }
 
@@ -446,7 +498,7 @@ class MainActivity : AppCompatActivity() {
             setBackgroundResource(R.drawable.bg_wak_fab)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setPadding(dp(8), dp(8), dp(8), dp(8))
-            contentDescription = "WAk Menedżer skryptów"
+            contentDescription = "Otwórz WAk Hub"
             elevation = dp(10).toFloat()
             alpha = 0.88f
             layoutParams = FrameLayout.LayoutParams(sizePx, sizePx).apply {
@@ -462,6 +514,7 @@ class MainActivity : AppCompatActivity() {
         var startRawY = 0f
         var moved = false
 
+        btn.setOnClickListener { openScriptsManager() }
         btn.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -478,8 +531,8 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (moved) {
                         val parent = v.parent as ViewGroup
-                        val nextX = (event.rawX + dX).coerceIn(0f, (parent.width - v.width).toFloat())
-                        val nextY = (event.rawY + dY).coerceIn(0f, (parent.height - v.height).toFloat())
+                        val nextX = (event.rawX + dX).coerceIn(0f, (parent.width - v.width).coerceAtLeast(0).toFloat())
+                        val nextY = (event.rawY + dY).coerceIn(0f, (parent.height - v.height).coerceAtLeast(0).toFloat())
                         v.x = nextX
                         v.y = nextY
                     }
@@ -487,10 +540,13 @@ class MainActivity : AppCompatActivity() {
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!moved) {
-                        openScriptsManager()
+                        v.performClick()
+                    } else {
+                        scriptStore.saveHubPosition(v.x, v.y)
                     }
                     true
                 }
+                MotionEvent.ACTION_CANCEL -> true
                 else -> false
             }
         }
@@ -499,12 +555,45 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openScriptsManager() {
-        ScriptsManagerDialog(
-            context = this,
+        if (hub?.isShowing == true) return
+        if (hub?.isBusy == true) {
+            Toast.makeText(this, "Trwa sprawdzanie paczki. Spróbuj za chwilę.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        hub = WakHubDialog(
+            activity = this,
             store = scriptStore,
-            onReloadRequested = { webView.reload() },
-            onSyncRemotePlugins = { done -> syncRemotePluginsCatalog(done) }
-        ).show()
+            repository = packRepository,
+            pack = activePack,
+            onPackChanged = { activePack = it },
+            onApply = { webView.reload() },
+            onOpenScripts = {
+                ScriptsManagerDialog(this, scriptStore) { webView.reload() }.show()
+            },
+            onOpenTool = { openHubTool(it) }
+        ).also { it.show() }
+    }
+
+    private fun openHubTool(tool: String) {
+        val callback = when (tool) {
+            "ghost" -> "__wakHubOpenGhost"
+            "archive" -> "__wakHubOpenArchive"
+            "console" -> "__wakHubOpenConsole"
+            else -> return
+        }
+        if (!isWhatsAppOrigin(webView.url)) return
+        val quoted = JSONObject.quote(callback)
+        webView.evaluateJavascript("""
+            (() => {
+                if (location.origin !== "https://web.whatsapp.com") return false;
+                const open = window[$quoted];
+                return typeof open === "function" && open() === true;
+            })();
+        """.trimIndent()) { result ->
+            if (result != "true") {
+                Toast.makeText(this, "Panel nie jest jeszcze gotowy. Włącz dodatek i przeładuj WAk.", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     private fun setupBackNavigation() {
@@ -654,108 +743,9 @@ class MainActivity : AppCompatActivity() {
         return (value * resources.displayMetrics.density).toInt()
     }
 
-    private fun fetchRemotePluginEntries(): List<RemotePluginEntry> {
-        val bust = "?t=${System.currentTimeMillis()}"
-        val listText = fetchText(GITHUB_PLUGINS_BASE + "List.json" + bust)
-        val list = JSONArray(listText)
-        val entries = mutableListOf<RemotePluginEntry>()
-        val optionalCatalog = mutableListOf<RemotePlugin>()
-
-        for (i in 0 until list.length()) {
-            val item = list.optJSONObject(i) ?: continue
-            val file = item.optString("file", "").trim()
-            if (file.isEmpty()) continue
-            val name = item.optString("name", file).trim().ifBlank { file }
-            val desc = item.optString("description", "").trim()
-            val enabled = item.optBoolean("enabled", false)
-            val optional = item.optBoolean("optional", false)
-
-            entries.add(RemotePluginEntry(file, name, desc, enabled, optional))
-            if (optional) {
-                optionalCatalog.add(
-                    RemotePlugin(
-                        file = file,
-                        name = name,
-                        description = desc,
-                        defaultEnabled = enabled
-                    )
-                )
-            }
-        }
-
-        scriptStore.saveRemotePluginsCatalog(optionalCatalog)
-        return entries
-    }
-
-    private fun syncRemotePluginsCatalog(onDone: (Boolean) -> Unit) {
-        Thread {
-            val ok = try {
-                fetchRemotePluginEntries()
-                true
-            } catch (e: Exception) {
-                e.printStackTrace()
-                false
-            }
-            runOnUiThread { onDone(ok) }
-        }.start()
-    }
-
-    private fun injectGithubPlugins() {
-        Thread {
-            try {
-                val entries = fetchRemotePluginEntries()
-                val bust = "?t=${System.currentTimeMillis()}"
-
-                for (entry in entries) {
-                    val shouldLoad = if (entry.optional) {
-                        scriptStore.isRemotePluginEnabled(
-                            RemotePlugin(
-                                file = entry.file,
-                                name = entry.name,
-                                description = entry.description,
-                                defaultEnabled = entry.enabled
-                            )
-                        )
-                    } else {
-                        entry.enabled
-                    }
-
-                    if (!shouldLoad) continue
-
-                    try {
-                        val code = fetchText(GITHUB_PLUGINS_BASE + entry.file + bust)
-                        webView.post {
-                            evalSafe(entry.name, code)
-                        }
-                    } catch (e: Exception) {
-                        e.printStackTrace()
-                    }
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }.start()
-    }
-
-    private fun fetchText(urlStr: String): String {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10000
-            readTimeout = 10000
-            useCaches = false
-            setRequestProperty("Cache-Control", "no-cache")
-        }
-        return try {
-            if (conn.responseCode !in 200..299) error("HTTP ${conn.responseCode}")
-            conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } finally {
-            conn.disconnect()
-        }
-    }
-
     companion object {
         private const val WA_URL = "https://web.whatsapp.com"
         private const val NOTIF_CHANNEL_ID = "wak_messages"
-        private const val GITHUB_PLUGINS_BASE = "https://raw.githubusercontent.com/koszTV/WAk/main/plugins/"
         private const val BG_HEARTBEAT_MS = 45_000L
         private const val DEFAULT_CHROME_MAJOR = 145
 

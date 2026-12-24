@@ -817,6 +817,8 @@
 
     const btn = document.createElement("button");
     btn.id = BTN_ID;
+    btn.setAttribute("data-wak-hub-shortcut", "1");
+    window.__wakHubOpenGhost = () => { openModal(); return true; };
     btn.type = "button";
     btn.setAttribute("aria-label", "Tryb ducha");
     btn.appendChild(document.createTextNode("👻"));
