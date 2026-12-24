@@ -411,7 +411,14 @@
  color: #aebac1;
  cursor: pointer;
  touch-action: manipulation;
+ -webkit-tap-highlight-color: transparent;
+ appearance: none;
  position: relative;
+ }
+
+ #wak-bottom-nav .wbn-tab:focus-visible {
+ outline: 2px solid #25d366;
+ outline-offset: -2px;
  }
 
  #wak-bottom-nav .wbn-pill {
@@ -422,7 +429,8 @@
  align-items: center;
  justify-content: center;
  position: relative;
- transition: background-color 0.16s ease, color 0.16s ease;
+ /* The selected pill changes atomically; the old one must not fade out over the new one. */
+ transition: none;
  }
 
  #wak-bottom-nav .wbn-tab.is-active .wbn-pill {
@@ -1222,6 +1230,7 @@
 
  let mode = "login";
  let activeTab = "chats";
+ let tabIntentUntil = 0;
  let callsSubView = "list";
  let hasCallsSplit = false;
  let hadMain = false;
@@ -1281,6 +1290,7 @@
  btn.type = "button";
  btn.className = "wbn-tab" + (t.id === "chats" ? " is-active" : "");
  btn.dataset.tab = t.id;
+ if (t.id === "chats") btn.setAttribute("aria-current", "page");
  btn.innerHTML = `
       <span class="wbn-pill">${t.icon}<span class="wbn-badge"></span></span>
       <span class="wbn-label">${t.label}</span>
@@ -1522,15 +1532,49 @@
  return map;
  }
 
+ // Trust only a unique explicit selection from the native rail, never icon names or
+ // text. Some versions of WhatsApp expose no state; retain the requested tab then.
+ function readNativeActiveTab(map) {
+ const active = TAB_DEFS.filter(def => {
+   const btn = map[def.id];
+   if (!btn || !btn.isConnected) return false;
+   const current = btn.getAttribute("aria-current");
+   return btn.getAttribute("aria-selected") === "true" ||
+     btn.getAttribute("aria-pressed") === "true" ||
+     current === "page" || current === "true";
+ });
+ return active.length === 1 ? active[0].id : null;
+ }
+
+ function reconcileActiveTab(now = Date.now()) {
+ const native = readNativeActiveTab(railMap);
+ if (!native) return activeTab;
+ if (native === activeTab) {
+   tabIntentUntil = 0;
+ } else if (now >= tabIntentUntil) {
+   activeTab = native;
+   callsSubView = "list";
+   tabIntentUntil = 0;
+ }
+ return native;
+ }
+
  function syncBottomNavUI() {
  railMap = mapRailButtons(curRailEl);
+ const displayedTab = readNativeActiveTab(railMap) || activeTab;
 
  TAB_DEFS.forEach(def => {
  const btn = bottomNav.querySelector(`.wbn-tab[data-tab="${def.id}"]`);
  if (!btn) return;
  const realBtn = railMap[def.id];
  btn.style.display = realBtn ? "flex" : "none";
- btn.classList.toggle("is-active", activeTab === def.id);
+ const selected = displayedTab === def.id && !!realBtn;
+ btn.classList.toggle("is-active", selected);
+ if (selected) {
+   if (btn.getAttribute("aria-current") !== "page") btn.setAttribute("aria-current", "page");
+ } else if (btn.hasAttribute("aria-current")) {
+   btn.removeAttribute("aria-current");
+ }
 
  const badge = btn.querySelector(".wbn-badge");
  if (badge && def.id === "chats" && realBtn) {
@@ -1565,20 +1609,23 @@
  }
 
  function switchBottomTab(tabId) {
+ railMap = mapRailButtons(curRailEl);
+ const targetBtn = railMap[tabId];
+ if (!targetBtn || !targetBtn.isConnected || targetBtn.disabled ||
+     targetBtn.getAttribute("aria-disabled") === "true") return;
  activeTab = tabId;
+ tabIntentUntil = Date.now() + 900;
  if (tabId === "calls") {
  callsSubView = "list";
  updateCallsFabIcon();
  }
  if (mode !== "list") setMode("list");
- const targetBtn = railMap[tabId];
- if (targetBtn) {
  targetBtn.click();
- }
  syncBottomNavUI();
  setTimeout(syncLayout, 60);
  setTimeout(syncLayout, 220);
  setTimeout(syncLayout, 520);
+ setTimeout(syncLayout, 950);
  }
 
  function findTopNewChatButton() {
@@ -3353,8 +3400,9 @@
  const rows = main.querySelectorAll('[role="row"]');
  if (rows.length === 0) return;
 
+ const selecting = document.documentElement.classList.contains("wak-mod-sel-open");
  let anc = rows[0].parentElement;
- for (let i = 0; i < 4 && anc && anc !== main; i++) {
+ for (let i = 0; i < 4 && anc && anc !== main && !selecting; i++) {
  const cs = getComputedStyle(anc);
  if (parseFloat(cs.paddingLeft) > 14 || parseFloat(cs.paddingRight) > 14) {
  anc.classList.add("wak-row-zero");
@@ -3381,7 +3429,7 @@
  const cs = getComputedStyle(el);
  const pl = parseFloat(cs.paddingLeft) || 0;
  const pr = parseFloat(cs.paddingRight) || 0;
- if (pl > 14 || pr > 14) {
+ if (!selecting && (pl > 14 || pr > 14)) {
  if (!appliedOuterTight) {
  el.classList.add("wak-row-tight");
  el.classList.remove("wak-row-zero");
@@ -3889,6 +3937,8 @@
  }
 
  curRailEl = railEl;
+ railMap = mapRailButtons(curRailEl);
+ reconcileActiveTab();
  const struct = findStructure(app, side, main, railEl);
  if (!struct) {
  fitModalsAndMenus();

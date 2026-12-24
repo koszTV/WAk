@@ -1,9 +1,11 @@
 package com.wak.app
 
+import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
@@ -90,11 +92,11 @@ internal class WakHubDialog(
             })
         }
 
-        val scroll = ScrollView(activity).apply { addView(content) }
+        val scroll = DialogContentScroll(activity).apply { addView(content) }
         dialog = MaterialAlertDialogBuilder(activity)
             .setTitle("WAk Hub")
             .setView(scroll)
-            .setPositiveButton("Zastosuj i przeładuj") { _, _ -> onApply() }
+            .setPositiveButton("Zastosuj") { _, _ -> onApply() }
             .setNegativeButton("Zamknij", null)
             .create()
         dialog?.show()
@@ -247,4 +249,22 @@ internal class WakHubDialog(
     }
 
     private fun dp(value: Int) = (value * activity.resources.displayMetrics.density).toInt()
+}
+
+/** Bound the custom panel to the available display; native dialog actions remain outside it. */
+internal class DialogContentScroll(context: Context) : ScrollView(context) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val configHeightDp = resources.configuration.screenHeightDp
+        val available = if (configHeightDp > 0) {
+            (configHeightDp * resources.displayMetrics.density).toInt()
+        } else {
+            resources.displayMetrics.heightPixels
+        }
+        // Leave space for the title and native button panel (including large fonts).
+        val cap = (available * 0.62f).toInt().coerceAtLeast(1)
+        val mode = View.MeasureSpec.getMode(heightMeasureSpec)
+        val limit = if (mode == View.MeasureSpec.UNSPECIFIED) cap else
+            minOf(cap, View.MeasureSpec.getSize(heightMeasureSpec))
+        super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(limit, View.MeasureSpec.AT_MOST))
+    }
 }

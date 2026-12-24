@@ -12,7 +12,6 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -41,6 +40,12 @@ class ScriptsManagerDialog(
             setPadding(dp(4), dp(10), dp(4), dp(6))
         }
         content.addView(header)
+        content.addView(TextView(context).apply {
+            text = "Zastosuj — przeładuje WAk z wybranymi skryptami."
+            textSize = 12f
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(dp(4), 0, dp(4), dp(8))
+        })
 
         val listContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -146,7 +151,7 @@ class ScriptsManagerDialog(
                     val count = store.importPackJson(clipText)
                     if (count > 0) {
                         refreshList()
-                        Toast.makeText(context, "Zaimportowano $count skryptów — kliknij Zapisz i przeładuj", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, "Zaimportowano $count skryptów — kliknij Zastosuj", Toast.LENGTH_LONG).show()
                     } else {
                         Toast.makeText(context, "Nie znaleziono skryptów w tej paczce", Toast.LENGTH_SHORT).show()
                     }
@@ -159,9 +164,17 @@ class ScriptsManagerDialog(
         shareRow.addView(exportBtn)
         shareRow.addView(importBtn)
         content.addView(shareRow)
+        content.addView(Button(context).apply {
+            text = "+ Dodaj skrypt"
+            setAllCaps(false)
+            setOnClickListener {
+                dialogRef?.dismiss()
+                showEditor(null) { show() }
+            }
+        })
         content.addView(listContainer)
 
-        val scroll = ScrollView(context).apply {
+        val scroll = DialogContentScroll(context).apply {
             addView(content)
         }
 
@@ -170,13 +183,8 @@ class ScriptsManagerDialog(
         val dialog = MaterialAlertDialogBuilder(context)
             .setTitle("WAk — Własne skrypty")
             .setView(scroll)
-            .setPositiveButton("Zapisz i przeładuj") { _, _ ->
+            .setPositiveButton("Zastosuj") { _, _ ->
                 onReloadRequested()
-            }
-            .setNeutralButton("+ Dodaj skrypt") { _, _ ->
-                showEditor(null) {
-                    show()
-                }
             }
             .setNegativeButton("Zamknij", null)
             .create()

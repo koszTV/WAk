@@ -30,15 +30,16 @@ jobs:
         run: |
           node scripts/validate-plugins.mjs
           node scripts/test-anti-clutter.mjs
+          node scripts/test-mobile-ui.mjs
 
       - name: Test and build Debug APK
         run: gradle testDebugUnitTest assembleDebug --stacktrace
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/WAk-v1.1.0.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/WAk-v1.1.1.apk
 
       - name: Upload WAk APK
         uses: actions/upload-artifact@v4
         with:
           name: WAk-apk
-          path: app/build/outputs/apk/debug/WAk-v1.1.0.apk
+          path: app/build/outputs/apk/debug/WAk-v1.1.1.apk

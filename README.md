@@ -33,6 +33,13 @@ Using custom scripts or modified clients may violate WhatsApp’s Terms of Servi
 
 - JavaScript bridge – exposes window.WAk for scripts to interact with the native app.
 
+## WAk 1.1.1 — mobile UI fixes
+
+- Selection mode reserves a left gutter for native message checkboxes, without changing ordinary chats or poll options.
+- Bottom navigation reflects explicit native tab selection when available and uses the requested tab when WhatsApp exposes no selection state.
+- Dialog content scrolls separately from the native action buttons. The two essential actions remain in the dialog footer.
+- Call transport, camera, microphone and desktop browser identity are unchanged by this UI update.
+
 ## Plugin updates and recovery (WAk 1.1)
 
 1. Tap the penguin → **Sprawdź aktualizację**.
@@ -40,7 +47,7 @@ Using custom scripts or modified clients may violate WhatsApp’s Terms of Servi
 3. Review the changes, tap **Zainstaluj**, and the pack is saved atomically before WAk reloads. A failed download does not replace the active pack.
 4. **Przywróć wersję z APK** returns to the packaged scripts without deleting chats or custom scripts. **Tryb awaryjny** temporarily skips optional plugins and custom scripts.
 
-Editing JavaScript in the repository still doesn't require an APK rebuild once WAk 1.1 is installed; check for an update in Hub. A native-code change still requires an APK rebuild. CI validates every listed script and the Anti-Clutter fixture before building.
+Editing JavaScript in the repository still doesn't require an APK rebuild once WAk 1.1 is installed; check for an update in Hub. A native-code change still requires an APK rebuild. CI validates every listed script, the Anti-Clutter fixture and the mobile UI layout fixture in headless Chromium before building.
 
 The updater checks file consistency and the cached SHA-256 fingerprint, not independent publisher signatures: anyone who controls the repository can publish a candidate. Only approve trusted changes. Protect the GitHub account and review updates.
 
