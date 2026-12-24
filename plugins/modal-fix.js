@@ -1026,17 +1026,17 @@
     const vh = getVh();
 
     // Szukaj dolnego paska z tekstem "Wybrano X" / "X selected" wewnatrz #main
-    const scopes = Array.from(main.querySelectorAll("footer, div"));
+    const scopes = Array.from(main.querySelectorAll("footer, div, span, [role=status]"));
     let textNodeEl = null;
     for (let i = scopes.length - 1; i >= 0; i--) {
       const el = scopes[i];
       if (!el.isConnected || el.closest('[role="row"], .message-in, .message-out')) continue;
       const r = el.getBoundingClientRect();
       if (r.height < 14 || r.height > 96 || r.top < vh * 0.62) continue;
-      const txt = (el.textContent || "").trim();
+      const txt = stripZeroWidth(el.textContent || "").replace(/\s+/g, " ").trim();
       if (txt.length > 40 || !SEL_COUNT_RE.test(txt)) continue;
       // Wybierz najbardziej wewnetrzny element z tekstem "Wybrano X"
-      if (el.children.length === 0 || !Array.from(el.children).some(ch => SEL_COUNT_RE.test(ch.textContent || ""))) {
+      if (el.children.length === 0 || !Array.from(el.children).some(ch => SEL_COUNT_RE.test(stripZeroWidth(ch.textContent || "").replace(/\s+/g, " ").trim()))) {
         textNodeEl = el;
         break;
       }

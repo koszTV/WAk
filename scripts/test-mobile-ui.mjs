@@ -14,6 +14,9 @@ function section(source, from, to) {
 // Run the production functions and scoped CSS using real browser layout, against
 // a synthetic message row. No session, network calls or chat data.
 const gutterCss = section(modal, '      /* Reserve a gutter', '      /* Zapasowy przycisk');
+const barCode = section(modal, '  function findSelectionBarInMain()', '  function findForwardBtnInSelBar');
+const countPattern = modal.match(/const SEL_COUNT_RE = [^;]+;/)?.[0];
+assert.ok(countPattern);
 const gutterCode = section(modal, '  const selectionOffsets = new Map();', '  function syncSelectionMode()');
 const navCode = section(mobile, ' function readNativeActiveTab(map)', ' function switchBottomTab(tabId)');
 const html = `<!doctype html><html class="wak-v62 wak-mode-chat wak-mod-sel-open">
@@ -21,6 +24,7 @@ const html = `<!doctype html><html class="wak-v62 wak-mode-chat wak-mod-sel-open
 body{margin:0} #main{width:392px;overflow:hidden}
 html.wak-v62.wak-mode-chat #main [role="row"]{position:relative;box-sizing:border-box;padding-left:0!important;height:70px;width:100%}
 .message-in,.message-out{width:200px;padding:4px}
+#bar{position:fixed;bottom:0;height:40px;line-height:24px;width:320px}
 .select-control{position:absolute;left:-18px;top:15px;width:24px;height:24px;padding:0}
 ${gutterCss}
 </style></head>
@@ -37,6 +41,11 @@ try {
 const check = (v,m) => {if(!v) throw Error(m)};
 ${gutterCode}
 const main = document.querySelector('#main'), bar = document.querySelector('#bar');
+const getVh=()=>window.innerHeight;
+const stripZeroWidth=s=>s.replace(/[\\u200b-\\u200d\\ufeff]/g,'');
+${countPattern}
+${barCode}
+check(findSelectionBarInMain()?.bar===bar,'selection count in span with text actions was not recognized');
 const c1 = document.querySelector('#check1'), c2 = document.querySelector('#check2');
 let clicked = 0;
 c1.addEventListener('click', () => clicked++);
