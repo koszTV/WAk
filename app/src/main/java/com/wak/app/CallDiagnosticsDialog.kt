@@ -1,0 +1,346 @@
+package com.wak.app
+
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.DialogInterface
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.webkit.WebView
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.core.content.ContextCompat
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import org.json.JSONObject
+import org.json.JSONTokener
+import java.util.UUID
+
+/** Describes the actual document, not switches changed in the Hub before reload. */
+internal data class CallDiagnosticsPage(
+    val generation: Long,
+    val ready: Boolean,
+    val clean: Boolean,
+    val cleanRequested: Boolean,
+    val safe: Boolean,
+    val pluginCount: Int,
+    val customCount: Int,
+    val packFingerprint: String
+)
+
+internal class CallDiagnosticsDialog(
+    private val activity: MainActivity,
+    private val webView: WebView,
+    private val page: () -> CallDiagnosticsPage,
+    private val switchClean: (Boolean) -> Unit
+) {
+    private val handler = Handler(Looper.getMainLooper())
+    private var dialog: AlertDialog? = null
+    val isShowing: Boolean get() = dialog?.isShowing == true
+    private var token: String? = null
+    private var generation = -1L
+    private var latest: JSONObject? = null
+    private var offer = "not-tested"
+    private var audio = "not-tested"
+    private var video = "not-tested"
+    private lateinit var report: TextView
+    private lateinit var status: TextView
+    private val actions = mutableListOf<Button>()
+    private val script by lazy {
+        activity.assets.open("wak-call-diagnostics.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+    }
+
+    fun show() {
+        val content = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (16 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad, pad, pad)
+        }
+        content.addView(TextView(activity).apply {
+            text = "Otwórz wcześniej zwykły czat 1:1. Test sprawdza możliwości WebView i przyciski rozmowy; nie wykonuje połączenia. Raport nie zawiera treści rozmów ani danych kontaktów."
+            textSize = 14f
+        })
+        status = TextView(activity).apply {
+            text = "Przygotowuję test…"
+            textSize = 14f
+        }
+        content.addView(status)
+        fun addAction(title: String, click: () -> Unit): Button = Button(activity).apply {
+            text = title
+            setAllCaps(false)
+            setOnClickListener { click() }
+            actions.add(this)
+            content.addView(this)
+        }
+        addAction("Odśwież diagnostykę") { run("passive") }
+        addAction("Test mikrofonu") { confirmCapture("audio") }
+        addAction("Test kamery") { confirmCapture("video") }
+        addAction(if (page().cleanRequested) "Przywróć zwykły tryb" else "Porównaj bez skryptów") {
+            val enable = !page().cleanRequested
+            MaterialAlertDialogBuilder(activity)
+                .setTitle(if (enable) "Przełączyć tryb testowy?" else "Przywrócić dodatki?")
+                .setMessage(if (enable)
+                    "Najpierw skopiuj obecny raport. WAk przeładuje stronę bez paczki dodatków i własnych skryptów, ale z zachowaniem logowania i ustawień. Wygląd będzie komputerowy; natywne funkcje WAk pozostaną. Otwórz ten sam czat i ponownie uruchom diagnostykę."
+                else "Strona zostanie przeładowana ze zwykłymi dodatkami. Ustawienia skryptów pozostają bez zmian.")
+                .setNegativeButton("Anuluj", null)
+                .setPositiveButton("Przeładuj") { _, _ ->
+                    dialog?.dismiss()
+                    switchClean(enable)
+                }.show()
+        }
+        report = TextView(activity).apply {
+            textSize = 13f
+            setTextIsSelectable(true)
+            text = nativeReport(page())
+        }
+        content.addView(report)
+        dialog = MaterialAlertDialogBuilder(activity)
+            .setTitle("WAk Call Diagnostics")
+            .setView(DialogContentScroll(activity).apply { addView(content) })
+            .setNegativeButton("Zamknij", null)
+            .setPositiveButton("Kopiuj raport", null)
+            .create().also { d ->
+                d.setOnDismissListener { cancelRun(); dialog = null }
+                d.show()
+                d.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                    val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("WAk Call Diagnostics", report.text.toString()))
+                    Toast.makeText(activity, "Raport skopiowany", Toast.LENGTH_SHORT).show()
+                }
+            }
+        run("passive")
+    }
+
+    private fun confirmCapture(mode: String) {
+        val name = if (mode == "audio") "mikrofonu" else "kamery"
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("Sprawdzić dostęp do $name?")
+            .setMessage("WAk jednokrotnie poprosi stronę o dostęp. Strumień zostanie natychmiast zamknięty. Nic nie jest nagrywane, wyświetlane ani wysyłane. Android może zapytać o uprawnienie.")
+            .setNegativeButton("Anuluj", null)
+            .setPositiveButton("Sprawdź") { _, _ -> run(mode) }
+            .show()
+    }
+
+    private fun setBusy(busy: Boolean) {
+        actions.forEach { it.isEnabled = !busy }
+        dialog?.getButton(DialogInterface.BUTTON_POSITIVE)?.isEnabled = !busy
+    }
+
+    private fun run(mode: String) {
+        if (token != null || !isShowing) return
+        val snapshot = page()
+        if (generation != snapshot.generation) {
+            generation = snapshot.generation
+            latest = null
+            offer = "not-tested"; audio = "not-tested"; video = "not-tested"
+        }
+        if (!snapshot.ready) {
+            latest = null
+            status.text = "Poczekaj na załadowanie WhatsApp Web i otwórz czat, następnie odśwież test."
+            report.text = nativeReport(snapshot)
+            return
+        }
+        val id = UUID.randomUUID().toString()
+        token = id
+        val q = JSONObject.quote(id)
+        val kind = JSONObject.quote(mode)
+        val source = runCatching { script }.getOrNull()
+        if (source == null) {
+            finish(id, mode, null, "Brak pliku diagnostycznego w APK.")
+            return
+        }
+        setBusy(true)
+        status.text = if (mode == "passive") "Sprawdzam WebView i stan przycisków…" else "Sprawdzam dostęp — może pojawić się pytanie Androida…"
+        val deadline = SystemClock.elapsedRealtime() + if (mode == "passive") 9000L else 26000L
+        val js = """
+            (() => {
+                if (location.origin !== "https://web.whatsapp.com") return false;
+                const prev = window.__wakCallDiagStateV1;
+                if (prev) prev.cancelled = true;
+                const state = { token: $q, cancelled: false, result: null };
+                window.__wakCallDiagStateV1 = state;
+                const probe = $source;
+                Promise.resolve(probe($kind, state)).then(result => {
+                    if (!state.cancelled) state.result = result;
+                }).catch(() => {
+                    if (!state.cancelled) state.result = { schema: 0 };
+                });
+                return true;
+            })()
+        """.trimIndent()
+        try {
+            webView.evaluateJavascript(js) { value ->
+                if (token != id) return@evaluateJavascript
+                if (value == "true") poll(id, mode, deadline)
+                else finish(id, mode, null, "Nie udało się uruchomić testu na aktualnej stronie.")
+            }
+            // Also covers a renderer that never invokes an evaluation callback.
+            handler.postDelayed({
+                if (token == id) finish(id, mode, null, "Upłynął czas testu. Odśwież lub spróbuj ponownie.")
+            }, if (mode == "passive") 10000L else 28000L)
+        } catch (_: Exception) {
+            finish(id, mode, null, "WebView nie jest gotowy.")
+        }
+    }
+
+    private fun poll(id: String, mode: String, deadline: Long) {
+        if (token != id || !isShowing) return
+        val snapshot = page()
+        if (snapshot.generation != generation || !snapshot.ready) {
+            finish(id, mode, null, "Strona się zmieniła. Uruchom test ponownie.")
+            return
+        }
+        if (SystemClock.elapsedRealtime() >= deadline) {
+            finish(id, mode, null, "Upłynął czas testu.")
+            return
+        }
+        val q = JSONObject.quote(id)
+        val js = """
+            (() => {
+                if (location.origin !== "https://web.whatsapp.com") return null;
+                const s = window.__wakCallDiagStateV1;
+                return s && s.token === $q && s.result ? JSON.stringify(s.result) : null;
+            })()
+        """.trimIndent()
+        try {
+            webView.evaluateJavascript(js) { value ->
+                if (token != id) return@evaluateJavascript
+                val result = runCatching {
+                    if (value == null || value.length > 16000) null
+                    else (JSONTokener(value).nextValue() as? String)?.let { JSONObject(it) }
+                }.getOrNull()
+                if (result != null) {
+                    if (result.optInt("schema") == 1 && result.optString("mode") == mode)
+                        finish(id, mode, result, null)
+                    else finish(id, mode, null, "Nie udało się odczytać wyniku WebView.")
+                } else handler.postDelayed({ poll(id, mode, deadline) }, 250L)
+            }
+        } catch (_: Exception) {
+            finish(id, mode, null, "WebView nie jest gotowy.")
+        }
+    }
+
+    private fun finish(id: String, mode: String, result: JSONObject?, problem: String?) {
+        if (token != id) return
+        cancelRun()
+        if (!isShowing) return
+        val snap = page()
+        if (snap.generation != generation || !snap.ready) {
+            latest = null; offer = "not-tested"; audio = "not-tested"; video = "not-tested"
+            status.text = "Strona zmieniła się podczas testu. Odśwież diagnostykę."
+            report.text = nativeReport(snap)
+        } else {
+            if (result != null) {
+                latest = result
+                when (mode) {
+                    "passive" -> offer = safeStatus(result.optString("offer"))
+                    "audio" -> audio = safeStatus(result.optString("capture"))
+                    "video" -> video = safeStatus(result.optString("capture"))
+                }
+            } else {
+                when (mode) {
+                    "passive" -> offer = "probe-failed"
+                    "audio" -> audio = "probe-failed"
+                    "video" -> video = "probe-failed"
+                }
+            }
+            status.text = problem ?: if (mode == "passive")
+                "Gotowe. Opcjonalnie wykonaj test mikrofonu i kamery." else "Test zakończony — możesz skopiować raport."
+            report.text = nativeReport(snap) + webReport(latest, offer, audio, video)
+        }
+        setBusy(false)
+    }
+
+    private fun cancelRun() {
+        val id = token
+        token = null
+        handler.removeCallbacksAndMessages(null)
+        if (id == null) return
+        val q = JSONObject.quote(id)
+        try {
+            webView.evaluateJavascript("""
+                (() => {
+                    if (location.origin !== "https://web.whatsapp.com") return;
+                    const s = window.__wakCallDiagStateV1;
+                    if (s && s.token === $q) { s.cancelled = true; delete window.__wakCallDiagStateV1; }
+                })()
+            """.trimIndent(), null)
+        } catch (_: Exception) {}
+    }
+
+    fun dispose() {
+        cancelRun()
+        dialog?.dismiss()
+    }
+
+    private fun nativeReport(snap: CallDiagnosticsPage): String = buildString {
+        val provider = runCatching { WebView.getCurrentWebViewPackage() }.getOrNull()
+        val providerName = provider?.packageName?.takeIf { it.matches(Regex("[a-zA-Z0-9._]{1,120}")) } ?: "nieznany"
+        val providerVersion = provider?.versionName?.takeIf { it.matches(Regex("[0-9.]{1,40}")) } ?: "nieznana"
+        val displayedMajor = Regex("Chrome/(\\d{1,4})\\.").find(webView.settings.userAgentString.orEmpty())?.groupValues?.get(1) ?: "?"
+        fun permission(p: String) = if (ContextCompat.checkSelfPermission(activity, p) == PackageManager.PERMISSION_GRANTED) "przyznano" else "brak"
+        appendLine("WAk Call Diagnostics v1 · APK 1.1.2")
+        appendLine("Android API: ${Build.VERSION.SDK_INT}")
+        appendLine("WebView: $providerName $providerVersion")
+        appendLine("Deklarowany Chrome: $displayedMajor")
+        appendLine("Android mikrofon: ${permission(Manifest.permission.RECORD_AUDIO)}")
+        appendLine("Android kamera: ${permission(Manifest.permission.CAMERA)}")
+        appendLine("Strona gotowa: ${if (snap.ready) "tak" else "nie"}")
+        appendLine("Tryb: ${if (snap.clean) "porównawczy bez paczki" else if (snap.safe) "awaryjny" else "normalny"}")
+        appendLine("Paczka (skrót): ${snap.packFingerprint}")
+        appendLine("Skrypty przekazane do wykonania: ${snap.pluginCount} z paczki, ${snap.customCount} własnych")
+    }
+
+    companion object {
+        private val STATUSES = setOf("ok", "unsupported", "not-tested", "timeout", "cancelled", "no-track",
+            "probe-failed", "other-error", "NotAllowedError", "NotFoundError", "NotReadableError",
+            "OverconstrainedError", "SecurityError", "AbortError", "InvalidStateError",
+            "NotSupportedError", "TypeError", "OperationError")
+        private val BUTTON_STATES = setOf("disabled", "hidden", "pointer-blocked", "offscreen",
+            "available", "covered-wak", "covered-other", "no-hit")
+        private val CAPABILITIES = listOf("secure", "mediaDevices", "getUserMedia", "enumerateDevices", "rtc",
+            "audioContext", "mediaRecorder", "wasm", "worker", "sharedArrayBuffer", "isolated")
+        private val PLATFORMS = setOf("Windows", "Android", "Mac", "Linux", "iOS", "other", "unknown")
+        internal fun safeStatus(s: String) = s.takeIf { it in STATUSES } ?: "unknown"
+
+        /** Never display arbitrary values from the page (labels, exception text, URLs, etc.). */
+        internal fun webReport(data: JSONObject?, offer: String, audio: String, video: String): String = buildString {
+            appendLine()
+            appendLine("Test lokalny WebRTC (bez ICE): ${safeStatus(offer)}")
+            appendLine("Dostęp do mikrofonu: ${safeStatus(audio)}")
+            appendLine("Dostęp do kamery: ${safeStatus(video)}")
+            if (data == null) { appendLine("Brak wyniku strony."); return@buildString }
+            fun boolean(obj: JSONObject?, key: String) = when (obj?.opt(key)) {
+                true -> "tak"
+                false -> "nie"
+                else -> "?"
+            }
+            val major = data.optInt("chromeMajor").takeIf { it in 1..9999 }?.toString() ?: "?"
+            val platform = data.optString("platform").takeIf { it in PLATFORMS } ?: "?"
+            appendLine("JS Chrome: $major · platforma: $platform")
+            val caps = data.optJSONObject("capabilities")
+            CAPABILITIES.forEach { appendLine("$it: ${boolean(caps, it)}") }
+            val codecs = data.optJSONObject("codecs")
+            appendLine("Kodeki: " + listOf("opus", "vp8", "vp9", "h264", "av1").joinToString(", ") {
+                "$it=" + (codecs?.optString(it)?.takeIf { s -> s in setOf("yes", "no", "unknown") } ?: "?")
+            })
+            val buttons = data.optJSONObject("buttons")
+            appendLine("Nagłówek czatu: ${boolean(buttons, "header")}")
+            listOf("audio", "video", "generic").forEach { kind ->
+                val values = buttons?.optJSONArray(kind)
+                val safe = (0 until minOf(values?.length() ?: 0, 8)).mapNotNull { i ->
+                    values?.optString(i)?.takeIf { it in BUTTON_STATES }
+                }
+                appendLine("Przyciski $kind: ${safe.ifEmpty { listOf("brak rozpoznanych") }.joinToString(", ")}")
+            }
+            val markers = data.optJSONObject("markers")
+            listOf("pack", "mobile", "callsTab").forEach { appendLine("Znacznik $it: ${boolean(markers, it)}") }
+        }
+    }
+}

@@ -55,6 +55,14 @@ class MainActivity : AppCompatActivity() {
     private var hub: WakHubDialog? = null
     private var pageGeneration = 0L
     private var injectedGeneration = -1L
+    private var callDiagnostics: CallDiagnosticsDialog? = null
+    // Session-local comparison switch. Never edits plugin preferences or the saved pack.
+    private var comparisonCleanRequested = false
+    private var comparisonCleanActive = false
+    private var documentSafeMode = false
+    private var documentPluginCount = 0
+    private var documentCustomCount = 0
+    private var documentPackFingerprint = ""
     private lateinit var wakFeatures: WakFeatures
     private var desktopChromeMajor: Int = DEFAULT_CHROME_MAJOR
     private var desktopUa: String = buildDesktopUa(DEFAULT_CHROME_MAJOR)
@@ -346,13 +354,21 @@ class MainActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 pageGeneration++
+                documentPluginCount = 0
+                documentCustomCount = 0
+                comparisonCleanActive = false
+                documentSafeMode = false
+                documentPackFingerprint = ""
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 if (isWhatsAppOrigin(url) && isWhatsAppOrigin(wv.url) && injectedGeneration != pageGeneration) {
                     injectedGeneration = pageGeneration
-                    injectPlugins()
+                    comparisonCleanActive = comparisonCleanRequested
+                    documentSafeMode = !comparisonCleanActive && scriptStore.isSafeMode()
+                    documentPackFingerprint = activePack.fingerprint.take(12)
+                    if (!comparisonCleanActive) injectPlugins()
                     wakFeatures.onPageFinished()
                 }
             }
@@ -440,6 +456,9 @@ class MainActivity : AppCompatActivity() {
         val entries = activePack.entries.filter { entry ->
             if (entry.optional) !safe && scriptStore.isRemotePluginEnabled(entry.asRemotePlugin()) else entry.enabled
         }
+        val custom = if (safe) emptyList() else scriptStore.loadAll().filter { it.enabled && it.code.isNotBlank() }
+        documentPluginCount = entries.size
+        documentCustomCount = custom.size
         // Each navigation gets a token. Queued JavaScript from an old document cannot run in a new one.
         val token = JSONObject.quote(java.util.UUID.randomUUID().toString())
         val css = if (scriptStore.hideShortcutIcons()) "[data-wak-hub-shortcut='1']{display:none!important;}" else ""
@@ -468,11 +487,7 @@ class MainActivity : AppCompatActivity() {
         // No network requests between plugins. Preserve the tested order from List.json,
         // isolate each script and apply custom overrides only after the core is ready.
         for (entry in entries) evalSafe(entry.name, entry.code, token)
-        if (!safe) {
-            for (s in scriptStore.loadAll()) {
-                if (s.enabled && s.code.isNotBlank()) evalSafe(s.name, s.code, token)
-            }
-        }
+        for (s in custom) evalSafe(s.name, s.code, token)
     }
 
     private fun evalSafe(name: String, rawJs: String, token: String) {
@@ -575,6 +590,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openHubTool(tool: String) {
+        if (tool == "call-diagnostics") {
+            openCallDiagnostics()
+            return
+        }
         val callback = when (tool) {
             "ghost" -> "__wakHubOpenGhost"
             "archive" -> "__wakHubOpenArchive"
@@ -594,6 +613,34 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Panel nie jest jeszcze gotowy. Włącz dodatek i przeładuj WAk.", Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+    private fun openCallDiagnostics() {
+        if (callDiagnostics?.isShowing == true) return
+        callDiagnostics = CallDiagnosticsDialog(
+            activity = this,
+            webView = webView,
+            page = {
+                CallDiagnosticsPage(
+                    generation = pageGeneration,
+                    ready = injectedGeneration == pageGeneration && isWhatsAppOrigin(webView.url),
+                    clean = comparisonCleanActive,
+                    cleanRequested = comparisonCleanRequested,
+                    safe = documentSafeMode,
+                    pluginCount = documentPluginCount,
+                    customCount = documentCustomCount,
+                    packFingerprint = documentPackFingerprint.ifBlank { activePack.fingerprint.take(12) }
+                )
+            },
+            switchClean = { enable ->
+                comparisonCleanRequested = enable
+                injectedGeneration = -1L
+                webView.reload()
+                Toast.makeText(this, if (enable)
+                    "Tryb porównawczy. Otwórz ten sam czat i ponownie uruchom diagnostykę."
+                else "Przywracam zwykły tryb WAk.", Toast.LENGTH_LONG).show()
+            }
+        ).also { it.show() }
     }
 
     private fun setupBackNavigation() {
@@ -735,6 +782,7 @@ class MainActivity : AppCompatActivity() {
         if (isFinishing) {
             stopService(Intent(this, KeepAliveService::class.java))
         }
+        callDiagnostics?.dispose()
         webView.destroy()
         super.onDestroy()
     }

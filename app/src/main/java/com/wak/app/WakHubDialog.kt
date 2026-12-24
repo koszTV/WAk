@@ -41,6 +41,10 @@ internal class WakHubDialog(
             setPadding(dp(18), dp(12), dp(18), dp(8))
         }
 
+        content.addView(action("WAk Call Diagnostics") {
+            dialog?.dismiss()
+            onOpenTool("call-diagnostics")
+        })
         content.addView(label("Dodatki", 16f, true))
         content.addView(label("Włącz lub wyłącz funkcje. Zmiany zastosujesz jednym przeładowaniem.", 12f))
         optionalList = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }

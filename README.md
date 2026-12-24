@@ -33,6 +33,12 @@ Using custom scripts or modified clients may violate WhatsApp’s Terms of Servi
 
 - JavaScript bridge – exposes window.WAk for scripts to interact with the native app.
 
+## WAk 1.1.2 — Call Diagnostics
+
+Open a one-to-one chat, then tap the penguin → **WAk Call Diagnostics**. The report checks actual WebView provider/version, advertised Chrome identity, WebRTC (local offer only; no ICE or network call), codecs and recognized native call controls. **Test mikrofonu** and **Test kamery** require explicit confirmation; they stop the returned tracks immediately and make no recording. The report uses fixed fields and statuses, not chat text, device IDs, labels, raw exceptions, SDP or contact details. It stays local until you copy it.
+
+To compare, copy the normal report, choose **Porównaj bez skryptów**, then open the same chat and repeat. This reload temporarily skips the entire plugin pack and user scripts, retaining the native shell, login, browser identity and settings. The desktop layout is expected. Choose **Przywróć zwykły tryb** to reload with your previous settings (also resets when the activity is recreated). This is a diagnostic comparison, not a call fix. A local offer does not prove that WhatsApp calling works.
+
 ## WAk 1.1.1 — mobile UI fixes
 
 - Selection mode reserves a left gutter for native message checkboxes, without changing ordinary chats or poll options.
