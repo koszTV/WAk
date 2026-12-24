@@ -42,6 +42,9 @@ jobs:
       - name: Test and build unsigned Release APK
         run: gradle testDebugUnitTest assembleRelease --stacktrace
 
+      - name: Test real APK signing with a disposable key
+        run: bash scripts/test-signing.sh app/build/outputs/apk/release/app-release-unsigned.apk
+
       # PR code never receives signing secrets and can never publish an APK.
       # Explicit manual builds on the reviewed WAk feature branch are supported
       # until the owner merges it; future production builds should use main.

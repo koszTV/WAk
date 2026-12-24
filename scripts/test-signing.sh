@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Test the local key generator and signing guard with disposable test material only.
-# apksigner is simulated here; the delivery step verifies the real signed APK.
+# Test persistent local key creation and APK signature guards with disposable keys.
 set -euo pipefail
 umask 077
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -13,55 +12,50 @@ pin="$(cat "$dir/certificate.sha256")"
 [[ "$pin" =~ ^[0-9a-f]{64}$ ]]
 bash "$root/scripts/setup-signing.sh" > "$tmp/setup2.log" 2>&1
 [[ "$(cat "$dir/certificate.sha256")" == "$pin" ]]
-# Test a failed/incomplete existing directory cannot silently generate a new key.
 mkdir -p "$tmp/incomplete/wak-signing"
 if XDG_DATA_HOME="$tmp/incomplete" bash "$root/scripts/setup-signing.sh" >/dev/null 2>&1; then
   echo "Incomplete-key guard failed"; exit 1
 fi
-# Fake SDK verifies our pre/post-sign guards without Android dependencies.
-export ANDROID_SDK_ROOT="$tmp/sdk"
-mkdir -p "$ANDROID_SDK_ROOT/build-tools/34.0.0"
-cat > "$ANDROID_SDK_ROOT/build-tools/34.0.0/zipalign" <<'SH'
-#!/usr/bin/env bash
-set -e
-cp "${@: -2:1}" "${@: -1}"
-SH
-cat > "$ANDROID_SDK_ROOT/build-tools/34.0.0/apksigner" <<'SH'
-#!/usr/bin/env bash
-set -euo pipefail
-[[ -z "${WAK_SIGNING_BUNDLE:-}" ]]
-if [[ "$1" == "sign" ]]; then
-  # Ensure password values are passed as private file paths, not args.
-  while [[ "$1" != "--out" ]]; do shift; done
-  cp "$3" "$2"
-elif [[ "$1" == "verify" ]]; then
-  printf '  Signer #1 certificate SHA-256 digest: %s\n' "${TEST_CERT}"
-  if [[ "${TEST_EXTRA_SIGNER:-}" == 1 ]]; then
-    printf 'Signer #2 certificate SHA-256 digest: %s\n' "${TEST_CERT}"
-  fi
-else
-  exit 1
-fi
-SH
-chmod +x "$ANDROID_SDK_ROOT"/build-tools/34.0.0/*
-printf 'fake unsigned APK' > "$tmp/unsigned.apk"
 export WAK_SIGNING_CERT_SHA256="$pin"
 export WAK_SIGNING_BUNDLE
 WAK_SIGNING_BUNDLE="$(cat "$dir/bundle.json")"
-export TEST_CERT="$pin"
-bash "$root/scripts/sign-release.sh" "$tmp/unsigned.apk" "$tmp/good.apk" > "$tmp/sign.log"
-test -f "$tmp/good.apk"
-formatted="$(printf '%s' "$pin" | sed 's/../&:/g; s/:$//' | tr '[:lower:]' '[:upper:]')"
-TEST_CERT="$formatted" bash "$root/scripts/sign-release.sh" "$tmp/unsigned.apk" "$tmp/formatted.apk" >/dev/null
-test -f "$tmp/formatted.apk"
-if TEST_EXTRA_SIGNER=1 bash "$root/scripts/sign-release.sh" "$tmp/unsigned.apk" "$tmp/two-signers.apk" >/dev/null 2>&1; then exit 1; fi
 wrong="$(printf '%064d' 0)"
-if WAK_SIGNING_CERT_SHA256="$wrong" bash "$root/scripts/sign-release.sh" "$tmp/unsigned.apk" "$tmp/bad-pin.apk" >/dev/null 2>&1; then exit 1; fi
-if TEST_CERT="$wrong" bash "$root/scripts/sign-release.sh" "$tmp/unsigned.apk" "$tmp/bad-cert.apk" >/dev/null 2>&1; then exit 1; fi
-if WAK_SIGNING_BUNDLE="" bash "$root/scripts/sign-release.sh" "$tmp/unsigned.apk" "$tmp/no-key.apk" >/dev/null 2>&1; then exit 1; fi
-# A bundle can claim an incorrect pin while containing a different actual key.
-forged="$(python3 -c 'import json,sys; b=json.load(sys.stdin); b["certificateSha256"]=sys.argv[1]; print(json.dumps(b))' "$wrong" < "$dir/bundle.json")"
-if WAK_SIGNING_BUNDLE="$forged" WAK_SIGNING_CERT_SHA256="$wrong" TEST_CERT="$wrong" bash "$root/scripts/sign-release.sh" "$tmp/unsigned.apk" "$tmp/forged.apk" >/dev/null 2>&1; then exit 1; fi
-[[ ! -e "$tmp/forged.apk" && ! -e "$tmp/two-signers.apk" && ! -e "$tmp/bad-pin.apk" && ! -e "$tmp/bad-cert.apk" && ! -e "$tmp/no-key.apk" ]]
+# When provided the build output, use the actual SDK and verify a genuinely
+# signed APK in CI, before any production signing secret is made available.
+if [[ "$#" == 1 ]]; then
+  unsigned="$1"
+  test -f "$unsigned"
+  bash "$root/scripts/sign-release.sh" "$unsigned" "$tmp/good.apk"
+  test -s "$tmp/good.apk"
+  if WAK_SIGNING_CERT_SHA256="$wrong" bash "$root/scripts/sign-release.sh" "$unsigned" "$tmp/bad-pin.apk" >/dev/null 2>&1; then exit 1; fi
+  if WAK_SIGNING_BUNDLE="" bash "$root/scripts/sign-release.sh" "$unsigned" "$tmp/no-key.apk" >/dev/null 2>&1; then exit 1; fi
+  # The same verifier must also refuse a correct signature with a wrong pin.
+  sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+  signer="$(find "$sdk/build-tools" -type f -name apksigner | sort -V | tail -1)"
+  verifier_jar="$(dirname "$signer")/lib/apksigner.jar"
+  if java --class-path "$verifier_jar" "$root/scripts/VerifyApkSigner.java" "$tmp/good.apk" "$wrong" >/dev/null 2>&1; then
+    echo "Wrong APK signer accepted"; exit 1
+  fi
+  forged="$(python3 -c 'import json,sys; b=json.load(sys.stdin); b["certificateSha256"]=sys.argv[1]; print(json.dumps(b))' "$wrong" < "$dir/bundle.json")"
+  if WAK_SIGNING_BUNDLE="$forged" WAK_SIGNING_CERT_SHA256="$wrong" bash "$root/scripts/sign-release.sh" "$unsigned" "$tmp/forged.apk" >/dev/null 2>&1; then exit 1; fi
+  [[ ! -e "$tmp/bad-pin.apk" && ! -e "$tmp/no-key.apk" && ! -e "$tmp/forged.apk" ]]
+  # Tamper with the ZIP central directory/end record so Android must reject it.
+  cp "$tmp/good.apk" "$tmp/tampered.apk"
+  python3 - "$tmp/tampered.apk" <<'PY'
+import pathlib, sys
+p=pathlib.Path(sys.argv[1])
+b=bytearray(p.read_bytes())
+i=b.rfind(b'PK\x05\x06')
+assert i>=0
+b[i]=0
+p.write_bytes(b)
+PY
+  if java --class-path "$verifier_jar" "$root/scripts/VerifyApkSigner.java" "$tmp/tampered.apk" "$pin" >/dev/null 2>&1; then
+    echo "Tampered APK accepted"; exit 1
+  fi
+  echo "Real APK signing and verifier rejection tests passed."
+elif [[ "$#" != 0 ]]; then
+  echo "Usage: test-signing.sh [UNSIGNED_APK]" >&2; exit 2
+fi
 unset WAK_SIGNING_BUNDLE
-echo "Signing safeguards: persistent local key, incomplete-key refusal, missing secret, wrong pin, actual keystore mismatch, digest formatting and extra signers all verified."
+echo "Signing safeguards: persistent local key and incomplete-key refusal verified."

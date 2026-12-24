@@ -13,6 +13,9 @@ sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
 signer="$(find "$sdk/build-tools" -type f -name apksigner | sort -V | tail -1)"
 [[ -n "$signer" && -x "$signer" ]] || { echo "apksigner is unavailable." >&2; exit 1; }
 aligner="$(dirname "$signer")/zipalign"
+verifier_jar="$(dirname "$signer")/lib/apksigner.jar"
+[[ -f "$verifier_jar" ]] || { echo "Android APK verifier library is unavailable." >&2; exit 1; }
+script_dir="$(cd "$(dirname "$0")" && pwd)"
 [[ -x "$aligner" ]] || { echo "zipalign is unavailable." >&2; exit 1; }
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
@@ -59,28 +62,9 @@ printf 'Keystore certificate verified: %s\n' "$key_cert"
 "$signer" sign --ks "$tmp/wak.p12" --ks-key-alias "$(cat "$tmp/alias")" \
   --ks-pass "file:$tmp/store.pass" --key-pass "file:$tmp/key.pass" \
   --out "$tmp/signed.apk" "$tmp/aligned.apk"
-"$signer" verify --verbose --print-certs "$tmp/signed.apk" > "$tmp/verify.txt"
-# Accept formatting differences between Android build-tools versions, while
-# requiring exactly one signer with the pinned SHA-256 certificate digest.
-actual="$(python3 - "$tmp/verify.txt" "$expected" <<'PYVERIFY'
-import pathlib, re, sys
-report = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
-expected = sys.argv[2]
-matches = re.findall(
-    r"^\s*Signer\s+#(\d+)\s+certificate\s+SHA-?256\s+digest\s*:\s*([^\r\n]+)",
-    report, re.IGNORECASE | re.MULTILINE
-)
-digests = [(number, re.sub(r"[:\s]", "", value).lower()) for number, value in matches]
-if digests != [("1", expected)]:
-    print("APK certificate verification failed; expected SHA-256: " + expected, file=sys.stderr)
-    for number, digest in digests:
-        if re.fullmatch(r"[a-f0-9]{64}", digest):
-            print(f"Signer #{number} certificate SHA-256: {digest}", file=sys.stderr)
-    print(f"Recognized signer digest records: {len(digests)}", file=sys.stderr)
-    sys.exit(1)
-print(expected)
-PYVERIFY
-)"
+# Verify the actual APK with Android's cryptographic verifier API instead of
+# relying on formatting of apksigner's human-readable console output.
+"$signer" verify "$tmp/signed.apk"
+java --class-path "$verifier_jar" "$script_dir/VerifyApkSigner.java" "$tmp/signed.apk" "$expected"
 mkdir -p "$(dirname "$output")"
 mv -- "$tmp/signed.apk" "$output"
-printf 'APK signature verified. Certificate SHA-256: %s\n' "$actual"
