@@ -1,15 +1,16 @@
 (() => {
-  if (window.__wakMsgActionsV24) return;
+  if (window.__wakMsgActionsV25) return;
 
   // Jesli dziala nowsza wersja z cleanupem -> czysto ja rozmontuj przed startem v21
   if (typeof window.__wakMsgActionsCleanup === "function") {
     try { window.__wakMsgActionsCleanup(); } catch (_) {}
   } else if (window.__wakMsgActionsV1) {
     // Jesli w tej sesji juz dziala stara wersja (v1-v20 bez cleanupu), NIE dokladaj drugiej kopii naraz!
-    console.log("[WAk Msg Actions v24] Wykryto stara wersje w pamieci — zrestartuj WAk, zeby odpalic czyste v24.");
+    console.log("[WAk Msg Actions v25] Wykryto stara wersje w pamieci — zrestartuj WAk, zeby odpalic czyste v25.");
     return;
   }
 
+  window.__wakMsgActionsV25 = true;
   window.__wakMsgActionsV24 = true;
   window.__wakMsgActionsV23 = true;
   window.__wakMsgActionsV22 = true;
@@ -43,7 +44,7 @@
     window.addEventListener(type, fn, o);
   };
 
-  const STYLE_ID = "wak-msg-actions-v24-style";
+  const STYLE_ID = "wak-msg-actions-v25-style";
   const HOST_ID = "wak-msg-sheet-host";
   const TOAST_ID = "wak-msg-toast";
   const LONG_PRESS_MS = 300;
@@ -346,9 +347,23 @@
       color: #8696a0;
       background: #182229;
       border-bottom: 1px solid #2a3942;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .preview-txt {
+      min-width: 0;
+      flex: 1 1 auto;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+    .preview-ver {
+      flex: 0 0 auto;
+      font-size: 10.5px;
+      color: #54656f;
+      font-weight: 600;
     }
     .grid {
       display: flex;
@@ -577,7 +592,7 @@
 
     if (!waApi.loggedOnce && (waApi.sendReactionFn || waApi.msgCollection)) {
       waApi.loggedOnce = true;
-      console.log("[WAk Msg v24] API:", {
+      console.log("[WAk Msg v25] API:", {
         react: waApi.sendReactionSource || "brak",
         msgCol: !!waApi.msgCollection,
         chatCol: !!waApi.chatCollection,
@@ -669,27 +684,27 @@
   async function trySendReactionInternal(msgEl, emoji) {
     resolveWaInternalApis();
     if (!waApi.sendReactionFn) {
-      console.log("[WAk Msg v24] Reakcja: brak sendReactionFn");
+      console.log("[WAk Msg v25] Reakcja: brak sendReactionFn");
       return false;
     }
 
     const msgModel = getMsgModelFromDom(msgEl);
     if (!msgModel) {
-      console.log("[WAk Msg v24] Reakcja: brak msgModel dla elementu");
+      console.log("[WAk Msg v25] Reakcja: brak msgModel dla elementu");
       return false;
     }
 
     try {
       await waApi.sendReactionFn(msgModel, emoji);
-      console.log("[WAk Msg v24] Reakcja OK:", emoji);
+      console.log("[WAk Msg v25] Reakcja OK:", emoji);
       return true;
     } catch (err1) {
       try {
         await waApi.sendReactionFn(emoji, msgModel);
-        console.log("[WAk Msg v24] Reakcja OK (alt):", emoji);
+        console.log("[WAk Msg v25] Reakcja OK (alt):", emoji);
         return true;
       } catch (err2) {
-        console.warn("[WAk Msg v24] Reakcja API blad:", err1);
+        console.warn("[WAk Msg v25] Reakcja API blad:", err1);
         return false;
       }
     }
@@ -769,7 +784,7 @@
     try {
       waApi.replyFn(chat, msgModel);
     } catch (err) {
-      console.warn("[WAk Msg v24] Reply API blad:", err);
+      console.warn("[WAk Msg v25] Reply API blad:", err);
       onResult(false);
       return;
     }
@@ -777,7 +792,7 @@
     setTimeout(() => {
       const afterH = footer ? footer.getBoundingClientRect().height : 0;
       if (afterH >= beforeH + 20 || hasFooterReplyBanner()) {
-        console.log("[WAk Msg v24] Odpowiedz OK (internal)");
+        console.log("[WAk Msg v25] Odpowiedz OK (internal)");
         focusComposeInput();
         onResult(true);
       } else {
@@ -799,10 +814,10 @@
     try {
       await fn(chat, [msgModel]);
       showToast(isStarred ? "Usunięto gwiazdkę" : "Oznaczono gwiazdką ⭐");
-      console.log("[WAk Msg v24] Gwiazdka OK (internal):", !isStarred);
+      console.log("[WAk Msg v25] Gwiazdka OK (internal):", !isStarred);
       return true;
     } catch (err) {
-      console.warn("[WAk Msg v24] Gwiazdka API blad:", err);
+      console.warn("[WAk Msg v25] Gwiazdka API blad:", err);
       return false;
     }
   }
@@ -1076,40 +1091,82 @@
     return "Wiadomość";
   }
 
-  function isOutgoingMessage(msgEl) {
-    if (!msgEl) return false;
-    if (msgEl.classList.contains("message-out")) return true;
-    if (msgEl.classList.contains("message-in")) return false;
+  function getBubbleSide(msgEl) {
+    if (!msgEl) return "unknown";
+    const main = document.getElementById("main");
+    const bubble = getBubbleElement(msgEl) || msgEl;
+    if (!main || !bubble) return "unknown";
+    const mr = main.getBoundingClientRect();
+    const br = bubble.getBoundingClientRect();
+    if (mr.width < 120 || br.width < 20 || br.width > mr.width * 0.94) return "unknown";
+    const leftGap = br.left - mr.left;
+    const rightGap = mr.right - br.right;
+    if (rightGap < leftGap - 18) return "right";
+    if (leftGap < rightGap - 18) return "left";
+    return "unknown";
+  }
+
+  function hasOutgoingStatusIcon(scope) {
+    if (!scope || !scope.querySelector) return false;
+    if (scope.querySelector('[data-icon*="dblcheck" i], [data-icon*="msg-check" i], [data-icon*="status-check" i], [data-icon*="msg-time" i]')) {
+      return true;
+    }
+    const titles = scope.querySelectorAll("svg title");
+    for (const t of titles) {
+      const txt = (t.textContent || "").toLowerCase();
+      if (/dblcheck|msg-check|status-check|msg-time|ic-check|deliver|read/.test(txt)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function detectMessageDirection(msgEl) {
+    if (!msgEl) return "unknown";
+    if (msgEl.classList.contains("message-out")) return "out";
+    if (msgEl.classList.contains("message-in")) return "in";
 
     const scope = getSingleMessageScope(msgEl);
     if (scope) {
-      if (scope.classList && scope.classList.contains("message-out")) return true;
-      if (scope.querySelector(".message-out")) return true;
-      if (scope.querySelector(".message-in")) return false;
+      if (scope.classList && scope.classList.contains("message-out")) return "out";
+      if (scope.classList && scope.classList.contains("message-in")) return "in";
+      if (scope.querySelector(".message-out")) return "out";
+      if (scope.querySelector(".message-in")) return "in";
     }
 
-    // 1. Pewne wykrywanie po data-id="true_..." (wyslane) vs "false_..." (odebrane)
+    // 1. data-id="true_..." (wyslane) vs "false_..." (odebrane)
     const idHolder = msgEl.hasAttribute("data-id")
       ? msgEl
       : (msgEl.closest("[data-id]") || (scope && scope.querySelector("[data-id]")) || msgEl.querySelector("[data-id]"));
     const dataId = idHolder ? (idHolder.getAttribute("data-id") || "") : "";
-    if (dataId.startsWith("true_")) return true;
-    if (dataId.startsWith("false_")) return false;
+    if (dataId.startsWith("true_")) return "out";
+    if (dataId.startsWith("false_")) return "in";
 
-    // 2. Pewne wykrywanie po wewnetrznym modelu wiadomosci (id.fromMe)
+    // 2. Wewnetrzny model wiadomosci (id.fromMe)
     try {
       const model = getMsgModelFromDom(msgEl);
       if (model && model.id && typeof model.id.fromMe === "boolean") {
-        return model.id.fromMe;
+        return model.id.fromMe ? "out" : "in";
       }
     } catch (_) {}
 
-    // 3. Fallback: ikona statusu dostarczenia (ptaszki / zegarek sa tylko na wyslanych)
-    const checkScope = scope || msgEl;
-    if (checkScope.querySelector('[data-icon*="dblcheck" i], [data-icon*="msg-check" i], [data-icon*="status-check" i], [data-icon*="msg-time" i]')) {
-      return true;
-    }
-    return false;
+    // 3. Ptaszki dostarczenia / odczytu (takze w <svg><title>)
+    if (hasOutgoingStatusIcon(scope || msgEl)) return "out";
+
+    // 4. Geometria dymka: prawa strona = Twoje (out), lewa strona = cudze (in)
+    const side = getBubbleSide(msgEl);
+    if (side === "right") return "out";
+    if (side === "left") return "in";
+
+    return "unknown";
+  }
+
+  function isOutgoingMessage(msgEl) {
+    return detectMessageDirection(msgEl) === "out";
+  }
+
+  function isDefinitelyIncoming(msgEl) {
+    return detectMessageDirection(msgEl) === "in";
   }
 
   function copyTextToClipboard(text) {
@@ -1544,7 +1601,7 @@
                         dismissNativePopups();
                         setTimeout(() => runAttempt(attemptNum + 1), 100);
                       } else {
-                        console.log("[WAk Msg v24] Menu fail:", {
+                        console.log("[WAk Msg v25] Menu fail:", {
                           btn: meta,
                           connected: msgEl.isConnected,
                           mfCard: !!document.querySelector('[data-wak-mf-card="1"]'),
@@ -1582,7 +1639,7 @@
                     setTimeout(() => runAttempt(attemptNum + 1), 120);
                   } else {
                     const foundBtns = getRealButtonsInScope(scope).map(b => getMetaText(b));
-                    console.log("[WAk Msg v24] Nie znaleziono v + contextmenu fail:", { btns: foundBtns });
+                    console.log("[WAk Msg v25] Nie znaleziono v + contextmenu fail:", { btns: foundBtns });
                     onOpened([]);
                   }
                 }
@@ -1625,7 +1682,7 @@
           unlockWaOp();
         }, 70);
         if (notFoundToast) showToast(notFoundToast);
-        console.log("[WAk Msg v24] Brak akcji w menu:", matchList, "dostepne:", items.map(i => i.txt));
+        console.log("[WAk Msg v25] Brak akcji w menu:", matchList, "dostepne:", items.map(i => i.txt));
         return;
       }
 
@@ -1761,7 +1818,7 @@
       }
     }, 65);
 
-    const outgoing = isOutgoingMessage(msgEl);
+    const definitelyIncoming = isDefinitelyIncoming(msgEl);
     const msgText = extractMessageText(msgEl);
     const hasMedia = !!msgEl.querySelector('img:not(.emoji), video, audio');
 
@@ -1819,7 +1876,10 @@
     wrap.appendChild(reactsBox);
 
     const card = makeEl("div", "card");
-    card.appendChild(makeEl("div", "preview", getMessagePreviewLabel(msgEl)));
+    const prevBar = makeEl("div", "preview");
+    prevBar.appendChild(makeEl("span", "preview-txt", getMessagePreviewLabel(msgEl)));
+    prevBar.appendChild(makeEl("span", "preview-ver", "v25"));
+    card.appendChild(prevBar);
 
     const grid = makeEl("div", "grid");
 
@@ -1881,7 +1941,7 @@
     );
 
     const isAudioOrSticker = !!msgEl.querySelector('audio, [data-icon*="audio"], [data-icon*="ptt"], img[src*="sticker"], [data-testid*="sticker"]');
-    if (outgoing && (msgText || (hasMedia && !isAudioOrSticker))) {
+    if (!definitelyIncoming && !isAudioOrSticker) {
       actions.push({
         ico: "✏️",
         label: "Edytuj",
@@ -1895,7 +1955,7 @@
       });
     }
 
-    if (outgoing) {
+    if (!definitelyIncoming) {
       actions.push({
         ico: "ℹ️",
         label: "Informacje o wiadomości",
@@ -2207,7 +2267,7 @@
   }
 
   function hookBackButton() {
-    if (window.__wakHandleBack && window.__wakHandleBack.__msgV24Wrapped) return;
+    if (window.__wakHandleBack && window.__wakHandleBack.__msgV25Wrapped) return;
     const prev = window.__wakHandleBack;
     const wrapped = function () {
       if (!instanceDestroyed && sheetOpen) {
@@ -2216,7 +2276,7 @@
       }
       return typeof prev === "function" ? prev() : false;
     };
-    wrapped.__msgV24Wrapped = true;
+    wrapped.__msgV25Wrapped = true;
     window.__wakHandleBack = wrapped;
   }
 
@@ -2242,7 +2302,7 @@
     hookBackButton();
     setTimeout(resolveWaInternalApis, 2000);
     setTimeout(resolveWaInternalApis, 6000);
-    console.log("[WAk Msg Actions v24] Aktywny! (Naprawione wykrywanie wlasnych wiadomosci -> Edytuj i Info zawsze widoczne)");
+    console.log("[WAk Msg Actions v25] Aktywny! (Pewne Edytuj/Info po geometrii i modelu + znacznik wersji v25 w panelu)");
   }
 
   start();
