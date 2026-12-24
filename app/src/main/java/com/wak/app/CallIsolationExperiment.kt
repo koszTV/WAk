@@ -33,9 +33,13 @@ internal class CallIsolationExperiment(private val profile: CallIsolationProfile
             profile.write(emptySet())
             check(profile.read().isEmpty())
             if (requested) {
-                val exactOrigin = setOf("https://web.whatsapp.com")
+                // Chromium's OriginMatcher serializes the default HTTPS port explicitly.
+                // Accept only the two spellings of the same single HTTPS origin. Do not
+                // accept wildcard rules, other ports, other hosts or additional rules.
+                val exactOrigin = setOf("https://web.whatsapp.com:443")
                 profile.write(exactOrigin)
-                check(profile.read() == exactOrigin)
+                val returned = profile.read()
+                check(returned == exactOrigin || returned == setOf("https://web.whatsapp.com"))
             }
             status = if (requested) CallIsolationStatus.ACTIVE else CallIsolationStatus.OFF
         } catch (_: Exception) {

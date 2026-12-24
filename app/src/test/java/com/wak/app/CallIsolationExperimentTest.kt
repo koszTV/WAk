@@ -9,10 +9,10 @@ class CallIsolationExperimentTest {
         val writes = mutableListOf<Set<String>>()
         var failEnable = false
         var failClear = false
-        var wrongReadBack = false
+        var readBackOverride: Set<String>? = null
 
-        override fun read(): Set<String> = if (wrongReadBack && actual.isNotEmpty())
-            setOf("*") else actual
+        override fun read(): Set<String> = if (actual.isNotEmpty())
+            readBackOverride ?: actual else actual
 
         override fun write(origins: Set<String>) {
             writes.add(origins)
@@ -33,8 +33,8 @@ class CallIsolationExperimentTest {
         val profile = FakeProfile()
         val experiment = CallIsolationExperiment(profile)
         assertEquals(CallIsolationStatus.ACTIVE, experiment.configure(true))
-        assertEquals(setOf("https://web.whatsapp.com"), profile.actual)
-        assertEquals(listOf(emptySet(), setOf("https://web.whatsapp.com")), profile.writes)
+        assertEquals(setOf("https://web.whatsapp.com:443"), profile.actual)
+        assertEquals(listOf(emptySet(), setOf("https://web.whatsapp.com:443")), profile.writes)
         experiment.close()
         assertTrue(profile.actual.isEmpty())
         assertEquals(CallIsolationStatus.OFF, experiment.status)
@@ -44,9 +44,33 @@ class CallIsolationExperimentTest {
         assertEquals(CallIsolationStatus.UNAVAILABLE, CallIsolationExperiment(null).configure(true))
     }
 
-    @Test fun failedOrMismatchedEnableRollsBack() {
-        for (mismatch in listOf(false, true)) {
-            val profile = FakeProfile().apply { failEnable = !mismatch; wrongReadBack = mismatch }
+    @Test fun chromiumDefaultPortAndEquivalentOriginAreAccepted() {
+        for (returned in listOf("https://web.whatsapp.com:443", "https://web.whatsapp.com")) {
+            val profile = FakeProfile().apply { readBackOverride = setOf(returned) }
+            val experiment = CallIsolationExperiment(profile)
+            assertEquals(CallIsolationStatus.ACTIVE, experiment.configure(true))
+            assertEquals(setOf("https://web.whatsapp.com:443"), profile.actual)
+            experiment.close()
+            assertTrue(profile.actual.isEmpty())
+        }
+    }
+
+    @Test fun failedEnableRollsBack() {
+        val profile = FakeProfile().apply { failEnable = true }
+        assertEquals(CallIsolationStatus.FAILED, CallIsolationExperiment(profile).configure(true))
+        assertTrue(profile.actual.isEmpty())
+    }
+
+    @Test fun broaderOrDifferentOriginRulesRollBack() {
+        for (returned in listOf(
+            setOf("*"),
+            setOf("https://*.whatsapp.com:443"),
+            setOf("https://web.whatsapp.com:8443"),
+            setOf("http://web.whatsapp.com:80"),
+            setOf("https://web.whatsapp.com:443", "https://other.example"),
+            emptySet()
+        )) {
+            val profile = FakeProfile().apply { readBackOverride = returned }
             val experiment = CallIsolationExperiment(profile)
             assertEquals(CallIsolationStatus.FAILED, experiment.configure(true))
             assertTrue(profile.actual.isEmpty())
