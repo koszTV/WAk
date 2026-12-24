@@ -1,13 +1,14 @@
 (() => {
-  if (window.__wakModalFixV9) return;
+  if (window.__wakModalFixV10) return;
 
   if (typeof window.__wakModalFixCleanup === "function") {
     try { window.__wakModalFixCleanup(); } catch (_) {}
   } else if (window.__wakModalFixV1) {
-    console.log("[WAk Modal Fix v9] Wykryto stara wersje w pamieci — zrestartuj WAk, zeby odpalic czyste v9.");
+    console.log("[WAk Modal Fix v10] Wykryto stara wersje w pamieci — zrestartuj WAk, zeby odpalic czyste v10.");
     return;
   }
 
+  window.__wakModalFixV10 = true;
   window.__wakModalFixV9 = true;
   window.__wakModalFixV8 = true;
   window.__wakModalFixV7 = true;
@@ -22,7 +23,7 @@
   const sig = abortCtrl ? abortCtrl.signal : undefined;
   let instanceDestroyed = false;
 
-  const STYLE_ID = "wak-modal-fix-v9-style";
+  const STYLE_ID = "wak-modal-fix-v10-style";
   const RESCUE_BAR_ID = "wak-mod-rescue-send";
 
   [
@@ -34,6 +35,7 @@
     "wak-modal-fix-v6-style",
     "wak-modal-fix-v7-style",
     "wak-modal-fix-v8-style",
+    "wak-modal-fix-v9-style",
     STYLE_ID
   ].forEach(id => {
     const old = document.getElementById(id);
@@ -98,7 +100,7 @@
     );
     if (css.length !== beforeLen) {
       v68Style.textContent = css;
-      console.log("[WAk Modal Fix v9] Zneutralizowano konfliktowe reguly modali z v6.8 (-" + (beforeLen - css.length) + " B)");
+      console.log("[WAk Modal Fix v10] Zneutralizowano konfliktowe reguly modali z v6.8 (-" + (beforeLen - css.length) + " B)");
     }
     v68Style.dataset.wakModV6Patched = "1";
   }
@@ -692,6 +694,47 @@
     }
   }
 
+  function enforceDialogGeometry(backdrop, popup) {
+    const vh = getVh();
+    const vw = window.innerWidth || document.documentElement.clientWidth || 360;
+    const targetW = Math.min(vw - 24, 380);
+    if (backdrop && backdrop.isConnected) {
+      setImp(backdrop, "position", "fixed");
+      setImp(backdrop, "left", "0px");
+      setImp(backdrop, "top", "0px");
+      setImp(backdrop, "right", "0px");
+      setImp(backdrop, "bottom", "auto");
+      setImp(backdrop, "width", "100vw");
+      setImp(backdrop, "max-width", "100vw");
+      setImp(backdrop, "height", `${vh}px`);
+      setImp(backdrop, "max-height", `${vh}px`);
+      setImp(backdrop, "margin", "0px");
+      setImp(backdrop, "padding", "12px");
+      setImp(backdrop, "display", "flex");
+      setImp(backdrop, "align-items", "center");
+      setImp(backdrop, "justify-content", "center");
+      setImp(backdrop, "overflow", "hidden");
+      setImp(backdrop, "transform", "none");
+    }
+    if (popup && popup.isConnected) {
+      setImp(popup, "position", "relative");
+      setImp(popup, "inset", "auto");
+      setImp(popup, "left", "auto");
+      setImp(popup, "right", "auto");
+      setImp(popup, "top", "auto");
+      setImp(popup, "bottom", "auto");
+      setImp(popup, "margin", "0 auto");
+      setImp(popup, "width", `${targetW}px`);
+      setImp(popup, "max-width", `${targetW}px`);
+      setImp(popup, "min-width", "0px");
+      setImp(popup, "max-height", `${Math.max(180, vh - 24)}px`);
+      setImp(popup, "overflow-x", "hidden");
+      setImp(popup, "overflow-y", "auto");
+      setImp(popup, "transform", "none");
+      setImp(popup, "translate", "none");
+    }
+  }
+
   function shieldSendButtonsFromMediaEditor(root) {
     if (!root || !root.isConnected) return;
     const targets = root.querySelectorAll(
@@ -991,7 +1034,7 @@
         }
       } catch (_) {}
     }
-    console.log("[WAk Modal v9]", JSON.stringify(payload));
+    console.log("[WAk Modal v10]", JSON.stringify(payload));
   }
 
   function layoutPickerInternals(popup, backdrop) {
@@ -1279,6 +1322,7 @@
     if (type === "picker") {
       layoutPickerInternals(popup, backdrop);
     } else {
+      enforceDialogGeometry(backdrop, popup);
       clampOverflowingChildren(popup);
     }
 
@@ -1291,6 +1335,9 @@
         if (activePopup.getAttribute("data-wak-mod-type") === "picker") {
           layoutPickerInternals(activePopup, activeBackdrop);
           try { window.dispatchEvent(new Event("resize")); } catch (_) {}
+        } else {
+          enforceDialogGeometry(activeBackdrop, activePopup);
+          clampOverflowingChildren(activePopup);
         }
       }, 150);
     }
@@ -1304,7 +1351,7 @@
       try {
         syncActiveModal();
       } catch (e) {
-        console.error("[WAk Modal Fix v9]", e);
+        console.error("[WAk Modal Fix v10]", e);
       }
     });
   }
@@ -1383,7 +1430,7 @@
   let pollInterval = 0;
 
   function hookBackButton() {
-    if (window.__wakHandleBack && window.__wakHandleBack.__modalFixV9Wrapped) return;
+    if (window.__wakHandleBack && window.__wakHandleBack.__modalFixV10Wrapped) return;
     const prev = window.__wakHandleBack;
     const wrapped = function () {
       if (!instanceDestroyed && activePopup && activePopup.isConnected) {
@@ -1403,7 +1450,7 @@
       }
       return typeof prev === "function" ? prev() : false;
     };
-    wrapped.__modalFixV9Wrapped = true;
+    wrapped.__modalFixV10Wrapped = true;
     window.__wakHandleBack = wrapped;
   }
 
@@ -1447,7 +1494,7 @@
       if (!instanceDestroyed && !isScrollingNow()) syncActiveModal();
     }, 650);
     syncActiveModal();
-    console.log("[WAk Modal Fix v9] Aktywny! (Fix okna Edytuj wiadomosc + zero samoczynnej klawiatury w Przekaz)");
+    console.log("[WAk Modal Fix v10] Aktywny! (Wycentrowane okno Edytuj wiadomosc w 100% ekranu + zero ucinania po prawej)");
   }
 
   start();
