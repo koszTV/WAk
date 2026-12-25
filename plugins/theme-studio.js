@@ -1,7 +1,7 @@
-/* WAk Theme Studio, etap 1: kolory, dymki, czcionka, AMOLED, podgląd na żywo.
+/* WAk Theme Studio: kolory, dymki, czcionka, własna tapeta i ikonki, podgląd na żywo.
  * Tylko CSS i zmienne. Ustawienie "null" oznacza "nie ruszaj wyglądu WhatsAppa",
  * więc domyślny zestaw nie zmienia niczego, a wyłączenie cofa wszystko.
- * Zapis wyłącznie lokalnie na telefonie; dodatek nie czyta treści wiadomości. */
+ * Zapis (także obrazów) wyłącznie lokalnie na telefonie; dodatek nie czyta treści wiadomości. */
 (() => {
   "use strict";
   if (window.__wakThemeStudioV1) return;
@@ -30,7 +30,8 @@
     const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m);
     return (x + 0.05) / (y + 0.05);
   };
-  const textOn = hex => contrast(hex, DARK_TEXT) >= contrast(hex, LIGHT_TEXT) ? DARK_TEXT : LIGHT_TEXT;
+  // Na mocnym różu czy fiolecie ciemny tekst wygrywa tylko w obliczeniach, oko lepiej czyta jasny.
+  const textOn = hex => contrast(hex, LIGHT_TEXT) >= 3 ? LIGHT_TEXT : DARK_TEXT;
   function toHsl(hex) {
     const [r, g, b] = toRgb(hex).map(v => v / 255);
     const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, l = (max + min) / 2;
@@ -66,18 +67,53 @@
     casual: ["Swobodna", "casual, 'Coming Soon', cursive"],
     cursive: ["Odręczna", "cursive"]
   };
+  // Przyciski, którym można dać własną ikonkę. "find" rozpoznaje przycisk WhatsAppa po nazwie.
+  const ICONS = {
+    back: { label: "Wyjście z czatu", at: "#wak-back-btn", emoji: ["🚪", "⬅️", "🔙", "🏠", "❌"] },
+    video: { label: "Rozmowa wideo", emoji: ["🎥", "📹", "🎬", "👀", "🤳"] },
+    call: { label: "Rozmowa głosowa", emoji: ["📞", "☎️", "📱", "🔔", "🗣️"] },
+    more: { label: "Menu czatu", emoji: ["⚙️", "🔧", "📋", "➕", "🍔"] },
+    attach: { label: "Załącznik", emoji: ["📎", "🖼️", "📁", "➕", "🎁"] },
+    emoji: { label: "Emoji i naklejki", emoji: ["😎", "😂", "🤪", "🐸", "⭐"] },
+    mic: { label: "Mikrofon", emoji: ["🎤", "🎙️", "🔴", "🐶", "🎵"] },
+    send: { label: "Wyślij", emoji: ["🚀", "✈️", "📨", "✅", "👉"] },
+    newchat: { label: "Nowy czat", at: "#wak-newchat-fab", size: 32, emoji: ["💬", "✏️", "➕", "🆕", "✨"] },
+    chats: { label: "Zakładka Czaty", at: '#wak-bottom-nav [data-tab="chats"] .wbn-pill', size: 23, emoji: ["💬", "🏠", "📨", "🔥", "⭐"] },
+    calls: { label: "Zakładka Połączenia", at: '#wak-bottom-nav [data-tab="calls"] .wbn-pill', size: 23, emoji: ["📞", "☎️", "📱", "🔔", "🎧"] },
+    me: { label: "Zakładka Ty", at: '#wak-bottom-nav [data-tab="profile"] .wbn-pill', size: 23, emoji: ["😎", "👤", "🐧", "👑", "⚙️"] }
+  };
+  const ICON_KEYS = Object.keys(ICONS).map(k => "i_" + k);
+  const IMAGE_ID = /^[a-z0-9]{8,24}$/;
   const DEFAULTS = Object.freeze({
+    ...Object.fromEntries(ICON_KEYS.map(k => [k, null])), lock: true, wall: null, dim: 20,
     accent: null, app: null, bar: null, surface: null, chat: null, icon: null, out: null, in: null,
     pattern: true, radius: null, font: "default", scale: 100
   });
   const PRESETS = [
-    ["Domyślny", {}],
+    ["Jak w WhatsAppie", {}],
+    ["Klasyczny", { accent: "#21c063", app: "#0b141a", bar: "#0b141a", surface: "#1f2c34", chat: "#0b141a", out: "#144d37", in: "#1f2c34" }],
     ["AMOLED", { app: "#000000", bar: "#000000", chat: "#000000", surface: "#141414", in: "#1c1c1e", pattern: false }],
     ["Granat", { accent: "#38bdf8", app: "#0b1220", bar: "#0f1a2e", surface: "#1b2940", chat: "#0a101c", out: "#17457a", in: "#1b2940" }],
     ["Las", { accent: "#84cc16", app: "#0d1510", bar: "#122018", surface: "#1d2d22", chat: "#0b120d", out: "#2f5d23", in: "#1d2d22" }],
     ["Fiolet", { accent: "#c084fc", app: "#130d1f", bar: "#1a1229", surface: "#291d3d", chat: "#100a1a", out: "#5b2a92", in: "#291d3d" }],
     ["Bordo", { accent: "#fb7185", app: "#170c10", bar: "#201116", surface: "#321b22", chat: "#130a0d", out: "#7f1d3a", in: "#321b22" }]
   ];
+
+  /** Pierwszy widoczny znak; emoji bywa złożone z kilku. */
+  function firstSign(text) {
+    const t = String(text || "").trim();
+    if (!t) return "";
+    const first = typeof Intl.Segmenter === "function" ? [...new Intl.Segmenter("pl").segment(t.slice(0, 40))][0].segment : Array.from(t)[0];
+    return first.length <= 16 ? first : "";
+  }
+  /** Czy motyw WAka cokolwiek zmienia. Sama blokada bez motywu nie robi nic. */
+  const themed = t => Object.keys(DEFAULTS).some(k => k !== "lock" && k !== "dim" && t[k] !== DEFAULTS[k]);
+  const locked = t => t.lock && themed(t);
+  /** WhatsApp ma własne motywy czatu: zmieniają dymki i tapetę, także osobno dla rozmowy.
+   *  Przy włączonej blokadzie każdą z tych rzeczy ustala WAk, więc oba motywy się nie mieszają. */
+  const effective = t => locked(t) ? { ...t, in: t.in || COLORS.in.base, out: t.out || COLORS.out.base, chat: t.chat || t.app || COLORS.chat.base } : t;
+  const EXTRAS = ["lock", "wall", "dim", ...ICON_KEYS]; // gotowy motyw kolorów ich nie kasuje
+  const extras = t => Object.fromEntries(EXTRAS.map(k => [k, t[k]]));
 
   /** Jedyna droga danych do CSS: przepuszcza tylko znane pola i formaty. */
   function normalize(raw) {
@@ -92,6 +128,15 @@
       out[key] = color;
     }
     if (raw.pattern === false) out.pattern = false;
+    if (raw.lock === false) out.lock = false;
+    if (typeof raw.wall === "string" && IMAGE_ID.test(raw.wall)) out.wall = raw.wall;
+    if (Number.isFinite(raw.dim)) out.dim = clamp(Math.round(raw.dim / 5) * 5, 0, 80);
+    for (const key of ICON_KEYS) {
+      const v = raw[key];
+      if (typeof v !== "string") continue;
+      if (v.startsWith("e:") && firstSign(v.slice(2))) out[key] = "e:" + firstSign(v.slice(2));
+      else if (v.startsWith("p:") && IMAGE_ID.test(v.slice(2))) out[key] = v;
+    }
     if (Number.isFinite(raw.radius)) out.radius = clamp(Math.round(raw.radius), 0, 24);
     if (Object.hasOwn(FONTS, raw.font)) out.font = raw.font;
     if (Number.isFinite(raw.scale)) out.scale = clamp(Math.round(raw.scale / 5) * 5, 80, 150);
@@ -117,6 +162,111 @@
   }
   const state = load();
   let draft = { ...state.theme };
+
+  // ------------------------------------------- własne obrazy (tylko w telefonie)
+  // Osobna baza, żeby zdjęcia nie zajmowały miejsca, z którego korzysta WhatsApp.
+  const images = new Map(); // id -> { url, w, h }
+  let dbReady = null;
+  const db = () => dbReady ||= new Promise((ok, fail) => {
+    const req = indexedDB.open("wak_theme_images", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("img");
+    req.onsuccess = () => ok(req.result);
+    req.onerror = req.onblocked = () => { dbReady = null; fail(req.error || new Error("baza")); };
+  });
+  async function table(mode, action) {
+    const tx = (await db()).transaction("img", mode), req = action(tx.objectStore("img"));
+    return new Promise((ok, fail) => {
+      tx.oncomplete = () => ok(req?.result);
+      tx.onerror = tx.onabort = () => fail(tx.error || new Error("zapis"));
+    });
+  }
+  const usedImages = theme => [theme.wall, ...ICON_KEYS.map(k => theme[k]?.startsWith("p:") ? theme[k].slice(2) : "")].filter(Boolean);
+  async function remember(id, item) {
+    let url = URL.createObjectURL(item.blob);
+    const probe = new Image();
+    probe.src = url;
+    try { await probe.decode(); } catch (_) { // strona może nie dopuszczać adresów blob:
+      URL.revokeObjectURL(url);
+      url = await new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = fail; r.readAsDataURL(item.blob); });
+    }
+    images.set(id, { url, w: item.w, h: item.h });
+  }
+  async function loadImages() {
+    const ids = [...new Set([state.theme, ...state.saved.map(it => it.theme)].flatMap(usedImages))];
+    if (!ids.length) return;
+    for (const id of ids) {
+      try { const item = await table("readonly", st => st.get(id)); if (item?.blob) await remember(id, item); } catch (_) {}
+    }
+    apply(host ? draft : state.theme);
+    if (host) updateSample([]);
+  }
+  /** Usuwa obrazy, których nie używa żaden zapisany motyw. */
+  async function dropUnused() {
+    if (!images.size) return;
+    const used = new Set([state.theme, ...state.saved.map(it => it.theme), ...(host ? [draft] : [])].flatMap(usedImages));
+    for (const [id, item] of images) {
+      if (used.has(id)) continue;
+      images.delete(id);
+      if (item.url.startsWith("blob:")) URL.revokeObjectURL(item.url);
+      try { await table("readwrite", st => st.delete(id)); } catch (_) {}
+    }
+  }
+  /** Zmniejsza zdjęcie do potrzebnego rozmiaru; przy okazji znikają z niego dane o miejscu. */
+  async function importImage(file, icon) {
+    if (!file || file.size > 40e6) throw new Error("plik");
+    const src = URL.createObjectURL(file), img = new Image();
+    try {
+      img.src = src;
+      await img.decode();
+      const iw = img.naturalWidth || 256, ih = img.naturalHeight || 256;
+      const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d", { willReadFrequently: icon });
+      if (icon) {
+        const n = canvas.width = canvas.height = 144;
+        const fit = Math.min(n / iw, n / ih);
+        ctx.drawImage(img, (n - iw * fit) / 2, (n - ih * fit) / 2, iw * fit, ih * fit);
+        const data = ctx.getImageData(0, 0, n, n).data, x0 = Math.ceil((n - iw * fit) / 2) + 2, y0 = Math.ceil((n - ih * fit) / 2) + 2;
+        const see = (x, y) => data[(y * n + x) * 4 + 3] < 200;
+        if (![[x0, y0], [n - 1 - x0, y0], [x0, n - 1 - y0], [n - 1 - x0, n - 1 - y0]].some(([x, y]) => see(x, y))) {
+          // zwykłe zdjęcie: wypełnia kwadrat i dostaje zaokrąglone rogi
+          const fill = Math.max(n / iw, n / ih);
+          ctx.clearRect(0, 0, n, n);
+          ctx.beginPath();
+          ctx.roundRect(0, 0, n, n, 34);
+          ctx.clip();
+          ctx.drawImage(img, (n - iw * fill) / 2, (n - ih * fill) / 2, iw * fill, ih * fill);
+        }
+      } else {
+        const k = Math.min(1, Math.max(1200 / iw, 2400 / ih), 4096 / Math.max(iw, ih));
+        canvas.width = Math.max(1, Math.round(iw * k));
+        canvas.height = Math.max(1, Math.round(ih * k));
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      }
+      const blob = await new Promise(ok => canvas.toBlob(ok, icon ? "image/png" : "image/webp", 0.86));
+      if (!blob) throw new Error("obraz");
+      const known = new Set([...images.keys(), ...[state.theme, ...state.saved.map(it => it.theme)].flatMap(usedImages)]);
+      for (const old of await table("readonly", st => st.getAllKeys())) if (!known.has(old)) await table("readwrite", st => st.delete(old)); // po przerwanej edycji
+      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8).padEnd(6, "0"), item = { blob, w: canvas.width, h: canvas.height };
+      await table("readwrite", st => st.put(item, id));
+      await remember(id, item);
+      return id;
+    } finally { URL.revokeObjectURL(src); }
+  }
+  const drawn = new Map(); // emoji -> obrazek
+  function iconUrl(value) {
+    if (!value) return "";
+    if (value.startsWith("p:")) return images.get(value.slice(2))?.url || "";
+    if (!drawn.has(value)) {
+      const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d");
+      canvas.width = canvas.height = 96;
+      ctx.font = "76px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#f1f5f7";
+      const m = ctx.measureText(value.slice(2));
+      ctx.fillText(value.slice(2), 48, 48 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2, 94);
+      drawn.set(value, canvas.toDataURL());
+    }
+    return drawn.get(value);
+  }
 
   // ------------------------------------------- zmienne kolorystyczne strony
   // Nazwy zmiennych WhatsAppa się zmieniają, dlatego rozpoznajemy je po wartości.
@@ -153,6 +303,14 @@
     if (!/background|surface|panel|-bg/i.test(name) || s > 50) return "";
     return l <= 10 ? "app" : l <= 22 ? "surface" : "";
   }
+  /** Kolory dymków z prawdziwego czatu, żeby podgląd "bez zmian" wyglądał jak u użytkownika. */
+  function learn() {
+    for (const side of ["in", "out"]) {
+      const el = document.querySelector(`#main [data-wak-th-b="${side}"]`), kind = el?.dataset.wakThK;
+      const color = el && solid(getComputedStyle(el, kind === "before" || kind === "after" ? "::" + kind : null).backgroundColor);
+      if (color) seen[side] = color;
+    }
+  }
   function readPageVars() {
     if (typeof root.computedStyleMap !== "function" || !document.body) return;
     const found = new Map();
@@ -166,18 +324,17 @@
           if (kind) found.set(name, { name, kind, form: color.form });
         }
       }
-      // Kolory dymków z prawdziwego czatu, żeby podgląd "bez zmian" wyglądał jak u użytkownika.
-      for (const side of ["in", "out"]) {
-        const el = document.querySelector(`#main [data-wak-th-b="${side}"]`), kind = el?.dataset.wakThK;
-        const color = el && solid(getComputedStyle(el, kind === "before" || kind === "after" ? "::" + kind : null).backgroundColor);
-        if (color) seen[side] = color;
-      }
+      learn();
     } catch (_) {} finally { style.disabled = false; }
     pageVars = Array.from(found.values()).slice(0, 1500);
   }
 
   // -------------------------------------------------------------------- CSS
-  function buildCss(t) {
+  const hideLayer = (on, attr) => [`${on} [${attr}~="own"]{background-image:none !important}`, `${on} [${attr}~="hide"]{visibility:hidden !important}`,
+    `${on} [${attr}~="before"]::before,${on} [${attr}~="after"]::after{background-image:none !important;-webkit-mask-image:none !important;mask-image:none !important;background-color:transparent !important}`];
+  const screen0 = () => ({ w: Math.max(innerWidth, 1), h: Math.max(innerHeight, innerWidth < innerHeight || innerWidth < 600 ? window.screen?.height || 0 : 0, 1) });
+  function buildCss(raw) {
+    const t = effective(raw), wall = images.get(t.wall);
     const vars = [], rules = [];
     const on = "html.wak-th-on";
     const put = (name, value) => vars.push(`${name}:${value} !important;`);
@@ -206,8 +363,26 @@
     // Nagłówek czatu bywa zagnieżdżony, a jego wnętrze ma czasem własne tło.
     if (t.bar || t.app) rules.push(`${on} :is(#main,#side) header{background-color:${t.bar || t.app} !important}`, `${on} :is(#main,#side) header > *{background-color:transparent !important}`);
     if (t.chat) rules.push(`${on} #main,${on} #main [data-wak-th-chat]{background-color:${t.chat} !important}`);
-    if (!t.pattern) rules.push(`${on} [data-wak-th-wall~="own"]{background-image:none !important}`, `${on} [data-wak-th-wall~="hide"]{visibility:hidden !important}`,
-      `${on} [data-wak-th-wall~="before"]::before,${on} [data-wak-th-wall~="after"]::after{background-image:none !important;-webkit-mask-image:none !important;mask-image:none !important;background-color:transparent !important}`);
+    if (t.chat || wall) rules.push(...hideLayer(on, "data-wak-th-photo")); // kolorowa tapeta z motywu WhatsAppa
+    if (!t.pattern || wall) rules.push(...hideLayer(on, "data-wak-th-wall"));
+    else if (locked(raw)) rules.push(`${on} [data-wak-th-wall~="hide"]{filter:grayscale(1) !important}`);
+    if (wall) {
+      // Rozmiar liczony od ekranu, nie od okna: klawiatura nie przeskalowuje wtedy zdjęcia.
+      const k = Math.max(screen0().w / wall.w, screen0().h / wall.h), shade = `rgba(0,0,0,${t.dim / 100})`;
+      rules.push(`${on} #main{background-image:linear-gradient(${shade},${shade}),url("${wall.url}") !important;background-size:auto,${Math.ceil(wall.w * k)}px ${Math.ceil(wall.h * k)}px !important;` +
+        `background-position:center top !important;background-repeat:no-repeat !important}`, `${on} #main [data-wak-th-chat]{background-color:transparent !important}`);
+      if (!t.bar && !t.app) rules.push(`${on} #main header{background-color:${COLORS.bar.base} !important}`);
+    }
+    for (const [name, info] of Object.entries(ICONS)) {
+      const url = iconUrl(t["i_" + name]);
+      if (!url) continue;
+      // WAk pokazuje czasem Wyślij na przycisku mikrofonu, ten stan ma własny znacznik.
+      const forced = '[data-wak-force-send="1"]', at = info.at || (name === "mic" ? `#main [data-wak-th-i="mic"]:not(${forced})` : `#main [data-wak-th-i="${name}"]`);
+      const all = name === "send" ? [at, `#main [data-wak-th-i="mic"]${forced}`] : [at], size = info.size || 27;
+      rules.push(`${all.map(q => `${on} ${q}`).join()}{background-image:url("${url}") !important;background-size:${size}px ${size}px !important;background-position:center !important;background-repeat:no-repeat !important}`,
+        `${all.map(q => `${on} ${q} ${info.at?.includes(".wbn-pill") ? ":is(svg,.wbn-avatar)" : "> *"}`).join()}{opacity:0 !important}`);
+      if (name === "send") rules.push(`${on} #main ${forced}::after{opacity:0 !important}`);
+    }
     if (t.icon) {
       // Kolor bywa ustawiony dopiero na samym rysunku ikony, więc obejmujemy też jej wnętrze.
       const b = `${on} :is(#main header,#main footer,#side header) :is(button,[role="button"]):not(.wak-send-fab,#wak-newchat-fab,:has(span[title],img))`;
@@ -240,7 +415,9 @@
     return rules.join("\n");
   }
 
+  let ownWall = false;
   function apply(theme) {
+    ownWall = images.has(theme.wall);
     const css = buildCss(theme);
     if (style.textContent !== css) style.textContent = css;
     root.classList.toggle("wak-th-on", !!css);
@@ -323,46 +500,117 @@
       found.setAttribute("data-wak-th-corner", "");
     }
   }
-  /** Wzorek bywa tłem, maską, pseudoelementem albo zwykłym obrazem, także obok #main. */
+  /** Warstwy tła rozmowy. "wall" to delikatny wzorek, "photo" to kolorowa tapeta z motywu
+   *  WhatsAppa, "chat" to jednolity kolor. Lista wiadomości nie jest przeglądana. */
+  const ROW = '[role="row"], [data-id], .message-in, .message-out';
+  const addKinds = (el, attr, kinds) => {
+    const now = (el.getAttribute(attr) || "").split(" ").filter(Boolean), next = [...new Set([...now, ...kinds])].join(" ");
+    if (kinds.length && next !== now.join(" ")) el.setAttribute(attr, next);
+  };
   function markWall(main) {
-    if (main.querySelector("[data-wak-th-wall]") || main.closest("[data-wak-th-wall]") || main.parentElement?.querySelector(":scope > [data-wak-th-wall]")) return;
     const mw = main.offsetWidth, mh = main.offsetHeight;
-    if (mw < 100 || mh < 100) return;
-    const near = main.parentElement ? Array.from(main.parentElement.children).filter(el => el !== main) : [];
-    for (const el of [main, ...near, ...main.querySelectorAll("div, span, img, canvas, svg")]) {
-      if (el.closest('[role="row"], [data-id], header, footer, .message-in, .message-out')) continue;
+    if (mw < 100 || mh < 100) { wallDirty = true; return; } // rozmowa jest jeszcze schowana
+    let budget = 250;
+    const check = el => {
       const r = el.getBoundingClientRect();
-      if (r.width < mw * 0.8 || r.height < mh * 0.5) continue;
-      const kinds = [], cs = getComputedStyle(el), leaf = !el.querySelector('[role="row"], [data-id], header, footer');
-      if (cs.backgroundImage.includes("url(")) kinds.push("own");
-      if (leaf && (/url\(/.test(cs.maskImage || cs.webkitMaskImage || "") || /^(IMG|CANVAS|svg)$/.test(el.tagName))) kinds.push("hide");
+      if (r.width < mw * 0.8 || r.height < mh * 0.5) return;
+      const decor = !el.textContent.length && !el.querySelector("button, input, [role=button], [contenteditable]");
+      const around = el === main || !!el.querySelector(ROW + ', [role="application"], [data-testid="conversation-panel-messages"]') || el.matches('[role="application"]');
+      if (!decor && !around) return; // np. okno wysyłania zdjęcia
+      const cs = getComputedStyle(el), image = el === main && ownWall ? "none" : cs.backgroundImage, wall = [], photo = [];
+      const strong = Number(cs.opacity) > 0.6;
+      if (image.includes("url(")) (strong && (cs.backgroundSize === "cover" || cs.backgroundRepeat === "no-repeat") ? photo : wall).push("own");
+      else if (image.includes("gradient(")) photo.push("own");
+      if (decor) {
+        if (/url\(/.test(cs.maskImage || cs.webkitMaskImage || "")) wall.push("hide");
+        else if (/^(IMG|CANVAS|svg)$/.test(el.tagName)) (strong ? photo : wall).push("hide");
+      }
       for (const pseudo of ["before", "after"]) {
         const ps = getComputedStyle(el, "::" + pseudo);
-        if (ps.content !== "none" && ps.content !== "normal" && /url\(/.test(ps.backgroundImage + (ps.maskImage || ps.webkitMaskImage || ""))) kinds.push(pseudo);
+        if (ps.content === "none" || ps.content === "normal" || parseFloat(ps.width) < mw * 0.8 || parseFloat(ps.height) < mh * 0.5) continue;
+        if (/url\(/.test(ps.backgroundImage + (ps.maskImage || ps.webkitMaskImage || ""))) (ps.backgroundSize === "cover" && Number(ps.opacity) > 0.6 ? photo : wall).push(pseudo);
+        else if (paints(ps)) photo.push(pseudo);
       }
-      if (!kinds.length) continue;
-      el.setAttribute("data-wak-th-wall", kinds.join(" "));
-      for (let p = el.parentElement; p && p !== main && main.contains(p); p = p.parentElement) if (alpha(getComputedStyle(p).backgroundColor) > 0.5) p.setAttribute("data-wak-th-chat", "");
+      addKinds(el, "data-wak-th-wall", wall);
+      addKinds(el, "data-wak-th-photo", photo);
+      if (wall.length || photo.length) for (let q = el.parentElement; q && q !== main && main.contains(q); q = q.parentElement) if (alpha(getComputedStyle(q).backgroundColor) > 0.5) q.setAttribute("data-wak-th-chat", "");
+      if (el !== main && main.contains(el) && !wall.includes("hide") && !el.hasAttribute("data-wak-th-chat") && alpha(cs.backgroundColor) > 0.5) el.setAttribute("data-wak-th-chat", "");
+    };
+    const walk = (el, depth) => {
+      if (budget-- <= 0 || depth > 9 || el.matches(`${ROW}, header, footer, script, style`)) return;
+      check(el);
+      for (const child of el.children) {
+        if (child.matches(ROW)) continue;
+        if (child.firstElementChild?.matches(ROW)) { if (budget-- > 0) check(child); continue; }
+        walk(child, depth + 1);
+      }
+    };
+    walk(main, 0);
+    for (const el of main.parentElement?.children || []) if (el !== main && !el.contains(main) && !el.textContent.length) walk(el, 0);
+  }
+  /** Rozpoznaje przycisk po jego nazwie i nazwie rysunku, a nie po miejscu na ekranie. */
+  function iconSlot(btn, inHeader) {
+    const drawing = Array.from(btn.querySelectorAll("[data-icon]"), e => e.getAttribute("data-icon")).join(" ") + " " + (btn.querySelector("svg title")?.textContent || "");
+    const all = `${btn.getAttribute("aria-label") || ""} ${btn.title || ""} ${drawing}`.toLowerCase();
+    if (inHeader) return /szukaj|search/.test(all) ? "" : /wideo|video/.test(all) ? "video" : /głosow|voice|call|phone|zadzwoń|połącz/.test(all) ? "call" : /menu|więcej|more/.test(all) ? "more" : "";
+    if (/send/i.test(drawing)) return "send";
+    if (/ptt|\bmic|-mic|głosow|voice/.test(all)) return "mic";
+    if (/wyślij|send/.test(all)) return "send";
+    if (/emoji|emotik|mood|smiley|wyraż|express|naklej|sticker|gif/.test(all)) return "emoji";
+    return /załącz|attach|plus|clip/.test(all) ? "attach" : "";
+  }
+  function markIcons(main) {
+    for (const btn of main.querySelectorAll(':is(header, footer) :is(button, [role="button"])')) {
+      if (btn.id === "wak-back-btn") continue;
+      const slot = btn.querySelector("button, [role=button], img, span[title]") || !btn.querySelector("svg, [data-icon]") ? "" : iconSlot(btn, !!btn.closest("header"));
+      if ((btn.getAttribute("data-wak-th-i") || "") === slot) continue;
+      if (slot) btn.setAttribute("data-wak-th-i", slot); else btn.removeAttribute("data-wak-th-i");
     }
   }
+  let wallAt = 0, wallTimer = 0, wallOf = null;
+  function scanWall(main, now) {
+    clearTimeout(wallTimer);
+    wallTimer = 0;
+    if (!main.isConnected) return;
+    if (!now && main === wallOf && performance.now() - wallAt < 400) { wallTimer = setTimeout(() => scanWall(main), 420); return; }
+    wallOf = main;
+    wallAt = performance.now();
+    markWall(main);
+  }
+  let wallDirty = true, watched = null;
+  // Ukryta rozmowa nie ma wymiarów. Oznaczamy ją w chwili, gdy pojawia się na ekranie.
+  const sizeWatch = new ResizeObserver(list => { if (list.some(e => e.contentRect.width >= 100) && (wallDirty || watched?.querySelector(ROW) && !watched.querySelector("[data-wak-th-b]"))) mark(); });
   function mark(force) {
     const main = document.getElementById("main");
     if (!main || !(force === true || root.classList.contains("wak-th-on"))) return;
-    markWall(main);
+    if (force === true || wallDirty || main !== wallOf) { wallDirty = false; scanWall(main, force === true); }
+    if (watched !== main) {
+      sizeWatch.disconnect();
+      sizeWatch.observe(watched = main);
+    }
+    markIcons(main);
     messageRows(main).forEach(markBubble);
   }
 
   /** Budowa dymka do zgłoszenia błędu: znaczniki, wymiary i kolory. Nigdy treść ani numery. */
   function report() {
-    const main = document.getElementById("main"), lines = ["Theme Studio 1.1 · " + (navigator.userAgent.match(/Chrome\/\d+/) || ["?"])[0]];
+    const main = document.getElementById("main"), lines = ["Theme Studio 1.2 · " + (navigator.userAgent.match(/Chrome\/\d+/) || ["?"])[0]];
     const rows = main ? messageRows(main) : [];
     lines.push("wiersze: " + rows.length + " · oznaczone: " + (main?.querySelectorAll("[data-wak-th-b]").length || 0));
+    if (main) {
+      const kind = v => v === "none" ? "" : v.includes("url(") ? "obraz" : v.includes("gradient") ? "gradient" : "inne";
+      lines.push("ikony: " + Array.from(main.querySelectorAll("[data-wak-th-i]"), e => e.dataset.wakThI).join(","));
+      for (const el of [main, ...document.querySelectorAll("[data-wak-th-wall],[data-wak-th-photo],[data-wak-th-chat]")].slice(0, 12)) {
+        const cs = getComputedStyle(el), r = el.getBoundingClientRect();
+        lines.push(`tło ${el.tagName.toLowerCase()} ${Math.round(r.width)}x${Math.round(r.height)} bg=${cs.backgroundColor} ${kind(cs.backgroundImage)} op=${cs.opacity} [${el.dataset.wakThWall || ""}|${el.dataset.wakThPhoto || ""}|${el.hasAttribute("data-wak-th-chat") ? "kolor" : ""}]`);
+      }
+    }
     for (const side of ["message-in", "message-out"]) {
       const row = rows.filter(r => r.classList.contains(side)).pop() || (side === "message-out" ? rows.at(-1) : null);
       if (!row) { lines.push(side + ": brak"); continue; }
       lines.push(side + ":");
       const walk = (el, depth) => {
-        if (depth > 8 || lines.length > 70) return;
+        if (depth > 8 || lines.length > 85) return;
         const cs = getComputedStyle(el), r = el.getBoundingClientRect();
         const icon = (el.getAttribute("data-icon") || "").replace(/[^\w-]/g, "").slice(0, 24);
         lines.push(" ".repeat(depth) + el.tagName.toLowerCase() + " " + Math.round(r.width) + "x" + Math.round(r.height) + " bg=" + cs.backgroundColor +
@@ -386,12 +634,24 @@
     }
   }
 
-  let markFrame = 0;
+  let markFrame = 0, lessons = 0;
   new MutationObserver(records => {
     if (host) lockInputs(); // WhatsApp mógł narysować pole pisania od nowa
-    if (markFrame || !root.classList.contains("wak-th-on")) return;
-    if (!records.some(r => r.addedNodes.length && (r.target.id === "main" || r.target.closest?.("#main") || document.getElementById("main")))) return;
-    markFrame = requestAnimationFrame(() => { markFrame = 0; mark(); }); // przed narysowaniem klatki
+    if (markFrame) return;
+    const on = root.classList.contains("wak-th-on");
+    if (!on && (seen.out || lessons >= 30)) return;
+    const main = document.getElementById("main");
+    if (!main || !records.some(r => r.addedNodes.length)) return;
+    // Zmiana rozmowy może przynieść inną tapetę z motywu WhatsAppa.
+    if (records.some(r => r.addedNodes.length && !r.target.closest?.(ROW + ", header, footer"))) wallDirty = true;
+    markFrame = requestAnimationFrame(() => { // przed narysowaniem klatki
+      markFrame = 0;
+      if (on) { mark(); return; }
+      lessons++;
+      messageRows(main).slice(-12).forEach(markBubble);
+      learn();
+      if (seen.out) store();
+    });
   }).observe(document.body, { childList: true, subtree: true });
 
   // ------------------------------------------------------------------ edytor
@@ -424,8 +684,19 @@
     button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;min-height:44px;touch-action:manipulation}
     button:focus-visible,input:focus-visible{outline:2px solid #7dd3fc;outline-offset:2px}
     .ghost{padding:0 14px;border-radius:12px;background:#223048;font-size:14px}
-    .tabs{display:flex;gap:6px;padding:0 12px 8px}
-    .tabs button{flex:1;border-radius:12px;font-size:14px;color:#a9b8cc}
+    .tabs{display:flex;gap:2px;padding:0 10px 8px}
+    .tabs button{flex:1 1 auto;border-radius:12px;font-size:13.5px;color:#a9b8cc;padding:0 3px}
+    @media (max-width:350px){.tabs{gap:0;padding:0 6px 8px}.tabs button{font-size:12.5px;padding:0 2px}}
+    .tog{width:46px;height:27px;border-radius:14px;background:#33425c;flex:none;position:relative;transition:background .15s}
+    .tog::after{content:"";position:absolute;left:3px;top:3px;width:21px;height:21px;border-radius:50%;background:#dbe5f1;transition:transform .15s}
+    [aria-checked=true] .tog{background:#7dd3fc}[aria-checked=true] .tog::after{transform:translateX(19px);background:#08202e}
+    .wide{width:100%;margin:8px 0;min-height:48px;background:#223048;border-radius:14px;font-size:15px;font-weight:600}
+    .thumb{width:40px;height:40px;border-radius:11px;background:#223048 center/27px no-repeat;color:#c3cfde;display:grid;place-items:center;flex:none}
+    .thumb svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+    .emo{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:10px}
+    .emo button{border-radius:12px;background:#1b2638;font-size:23px;min-height:48px;border:2px solid transparent}
+    .emo [aria-pressed=true]{border-color:#7dd3fc}
+    .pair{display:flex;gap:8px;margin-top:10px}.pair button{flex:1}
     .tabs [aria-selected=true]{background:#223048;color:#fff;font-weight:600}
     .body{overflow-y:auto;overscroll-behavior:contain;padding:2px 14px 12px;flex:1 1 auto}
     .row{display:flex;align-items:center;gap:12px;width:100%;padding:8px 4px;text-align:left;border-bottom:1px solid #202b3e}
@@ -467,7 +738,9 @@
     .who b,.who small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.who small{display:block}
     .ic{color:var(--icon)}
     .face{width:38px;height:38px;border-radius:50%;background:#64748b;color:#fff;display:grid;place-items:center;font-weight:600;flex:none}
-    .talk{flex:1;min-height:0;position:relative;background:var(--chat);display:flex;flex-direction:column;justify-content:flex-end;gap:5px;padding:8px 14px;overflow:hidden}
+    .sample [data-screen=chat]{background:linear-gradient(var(--shade),var(--shade)),var(--wall) center top/cover no-repeat,var(--chat)}
+    .own{background-position:center !important;background-size:25px !important;background-repeat:no-repeat !important}.own>*,svg.own *{visibility:hidden}
+    .talk{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;justify-content:flex-end;gap:5px;padding:8px 14px;overflow:hidden}
     .talk::before{content:"";position:absolute;inset:0;opacity:var(--pattern);
       background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' fill='none' stroke='white' stroke-width='1.5'%3E%3Ccircle cx='14' cy='16' r='6'/%3E%3Cpath d='M40 10l8 8m0-8l-8 8M10 46h12M44 40l7 12H37z'/%3E%3C/svg%3E")}
     .msg{position:relative;max-width:82%;padding:7px 10px;border-radius:var(--r);font-size:calc(14.2px*var(--k))}
@@ -479,9 +752,9 @@
     .msg time{font-size:11px;opacity:.7;margin-left:9px;float:right;margin-top:5px}
     .voice{display:flex;align-items:center;gap:9px}
     .voice i{height:4px;width:96px;border-radius:2px;background:linear-gradient(90deg,var(--accent) 45%,rgba(140,150,160,.55) 45%)}
-    .write{display:flex;align-items:center;gap:8px;padding:7px 12px 9px;background:var(--chat);flex:none;position:relative}
+    .write{display:flex;align-items:center;gap:8px;padding:7px 12px 9px;flex:none;position:relative}
     .field{flex:1;display:flex;align-items:center;gap:10px;background:var(--surface);border-radius:24px;height:44px;padding:0 14px}
-    .field span{opacity:.65}
+    .field span{opacity:.65;flex:1}
     .round{width:44px;height:44px;border-radius:50%;background:var(--accent);color:var(--accent-t);display:grid;place-items:center;flex:none}
     .find{margin:6px 14px 4px;flex:none}.find .field{height:40px}
     .rows{flex:1;min-height:0;overflow:hidden;position:relative}
@@ -500,8 +773,8 @@
   `;
   const SWATCHES = ["#21c063", "#14b8a6", "#38bdf8", "#6366f1", "#c084fc", "#f472b6", "#fb7185", "#f97316",
     "#facc15", "#84cc16", "#000000", "#141414", "#1f2c34", "#17457a", "#5b2a92", "#7f1d3a"];
-  const TABS = [["themes", "Motywy"], ["colors", "Kolory"], ["bubbles", "Dymki"], ["text", "Tekst"]];
-  let host = null, shadow = null, sample = null, sheet = null, tab = "themes", openColor = "", low = false, screen = "chat";
+  const TABS = [["themes", "Motywy"], ["colors", "Kolory"], ["wall", "Tapeta"], ["bubbles", "Dymki"], ["icons", "Ikony"], ["text", "Tekst"]];
+  let host = null, shadow = null, sample = null, sheet = null, tab = "themes", openColor = "", openIcon = "", busy = false, low = false, screen = "chat";
 
   // WhatsApp po każdym dotknięciu wraca do pola pisania, a Android otwiera wtedy klawiaturę.
   // Na czas edycji pola strony są nieaktywne (inert), więc nie mogą przejąć zaznaczenia.
@@ -542,9 +815,10 @@
     host.remove();
     host = shadow = sample = sheet = null;
     unlockTimer = setTimeout(unlockInputs, 700); // dopiero po spóźnionym powrocie WhatsAppa do pola
-    openColor = "";
+    openColor = openIcon = "";
     low = false;
     screen = "chat";
+    dropUnused();
     root.classList.remove("wak-theme-open");
   }
   function open() {
@@ -577,8 +851,15 @@
     back: "M19 12H5m6-6-6 6 6 6", video: "M3 7h11v10H3zM14 11l6-4v10l-6-4", phone: "M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z",
     more: "M12 5.5v.1M12 12v.1M12 18.5v.1", mic: "M12 4a2.5 2.5 0 0 0-2.5 2.5v5a2.5 2.5 0 0 0 5 0v-5A2.5 2.5 0 0 0 12 4zM6 11.5a6 6 0 0 0 12 0M12 17.5V21",
     play: "M8 5l11 7-11 7z", find: "M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12zm4.5 10.5L20 20", chat: "M4 5h16v11H9l-5 4z", user: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM5 20a7 7 0 0 1 14 0",
-    plus: "M12 5v14M5 12h14"
+    plus: "M12 5v14M5 12h14", smile: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM8.5 14.5a4.2 4.2 0 0 0 7 0M9 9.5v.1M15 9.5v.1", send: "M4 12l16-7-6 15-3-6.5zM11 13.5l4-4"
   };
+  const GLYPH_OF = { back: "back", video: "video", call: "phone", more: "more", attach: "plus", emoji: "smile", mic: "mic", send: "send", newchat: "plus", chats: "chat", calls: "phone", me: "user" };
+  /** Ikona w podglądzie, którą można podmienić. */
+  function iconPart(slot) {
+    const svg = glyph(GLYPH_OF[slot], "ic", "i_" + slot + " icon");
+    svg.setAttribute("data-i", slot);
+    return svg;
+  }
   function glyph(name, cls, keys) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS("http://www.w3.org/2000/svg", "path");
     svg.setAttribute("viewBox", "0 0 24 24");
@@ -593,25 +874,27 @@
     const say = (cls, text, time) => box("msg " + cls, `${cls.split(" ")[0]} radius font scale`, text, make("time", {}, time));
     const face = letter => make("span", { class: "face" }, letter);
     const line = (name, text, count) => box("line", "", face(name[0]), box("who", "font", make("b", {}, name), make("small", {}, text)), count ? make("span", { class: "count", "data-k": "accent" }, count) : null);
-    const nav = (name, text, on) => box(on ? "on" : "", "", make("span", on ? { "data-k": "accent" } : {}, glyph(name)), text);
+    const nav = (slot, text, on) => box(on ? "on" : "", "", make("span", { "data-i": slot, "data-k": "i_" + slot + (on ? " accent" : "") }, glyph(GLYPH_OF[slot])), text);
     return make("div", { class: "sample", role: "group", "aria-label": "Podgląd motywu na przykładowej rozmowie", onclick: e => {
       const keys = e.target.closest("[data-k]")?.getAttribute("data-k");
       if (keys) goTo(keys.split(" ")[0]);
     } },
       make("div", { "data-screen": "chat" },
-        box("bar", "bar", glyph("back", "ic", "icon"), face("P"), box("who", "bar font", make("b", {}, "Przykładowy czat"), make("small", {}, "Tylko podgląd, nic nie wysyła")),
-          glyph("phone", "ic", "icon"), glyph("more", "ic", "icon")),
-        box("talk", "chat pattern", say("in tail", "Hej, jak wygląda nowy motyw?", "19:52"), say("out tail", "Zobacz sam 🙂", "19:53"),
+        box("bar", "bar", iconPart("back"), face("P"), box("who", "bar font", make("b", {}, "Przykładowy czat"), make("small", {}, "Tylko podgląd, nic nie wysyła")),
+          iconPart("video"), iconPart("call"), iconPart("more")),
+        box("talk", "chat pattern wall dim", say("in tail", "Hej, jak wygląda nowy motyw?", "19:52"), say("out tail", "Zobacz sam 🙂", "19:53"),
           box("msg in voice", "in radius", glyph("play"), make("i", { "data-k": "accent" }), "0:14"), say("out", "Tak będą wyglądać Twoje wiadomości, także te dłuższe.", "19:54")),
-        box("write", "chat", box("field", "surface", glyph("plus", "ic", "icon"), make("span", {}, "Wpisz wiadomość")), box("round", "accent", glyph("mic")))),
+        box("write", "chat", box("field", "surface", iconPart("attach"), iconPart("emoji"), make("span", {}, "Wpisz wiadomość")),
+          make("div", { class: "round", "data-i": "mic", "data-k": "i_mic i_send accent" }, glyph("mic")))),
       make("div", { "data-screen": "list" },
         box("bar", "bar", box("who", "bar font", make("b", {}, "Czaty")), glyph("more", "ic", "icon")),
         box("find", "", box("field", "surface", glyph("find", "ic", "icon"), make("span", {}, "Wyszukaj"))),
-        box("rows", "app", line("Ania", "Do zobaczenia jutro!", "2"), line("Bartek", "Wysłał zdjęcie"), line("Rodzina", "Mama: obiad o 14"), line("Celina", "Dzięki"), box("round new", "accent", glyph("plus"))),
-        box("nav", "bar", nav("chat", "Czaty", true), nav("phone", "Połączenia"), nav("user", "Ty"))),
+        box("rows", "app", line("Ania", "Do zobaczenia jutro!", "2"), line("Bartek", "Wysłał zdjęcie"), line("Rodzina", "Mama: obiad o 14"), line("Celina", "Dzięki"), make("div", { class: "round new", "data-i": "newchat", "data-k": "i_newchat accent" }, glyph("plus"))),
+        box("nav", "bar", nav("chats", "Czaty", true), nav("calls", "Połączenia"), nav("me", "Ty"))),
       make("div", { class: "tip", role: "status" }));
   }
-  const NAMES = { ...Object.fromEntries(Object.entries(COLORS).map(([k, v]) => [k, v.label])), pattern: "Wzorek w tle", radius: "Zaokrąglenie dymków", font: "Czcionka", scale: "Rozmiar tekstu" };
+  const NAMES = { ...Object.fromEntries(Object.entries(COLORS).map(([k, v]) => [k, v.label])), pattern: "Wzorek w tle", radius: "Zaokrąglenie dymków", font: "Czcionka", scale: "Rozmiar tekstu", lock: "Motyw WhatsAppa", wall: "Tapeta", dim: "Przyciemnienie tapety",
+    ...Object.fromEntries(Object.entries(ICONS).map(([k, v]) => ["i_" + k, v.label])) };
   const partsOf = key => Array.from(sample.querySelectorAll(`:scope > [data-screen="${screen}"] [data-k~="${key}"]`));
   let tipTimer = 0;
   /** Pokazuje, której części ekranu dotyczy ustawienie, i w razie potrzeby zmienia ekran. */
@@ -620,7 +903,8 @@
     const list = [].concat(keys);
     if (!list.length) return;
     const whole = list.length > 3;
-    if (!whole && !partsOf(list[0]).length) setScreen(screen === "chat" ? "list" : "chat");
+    const other = screen === "chat" ? "list" : "chat";
+    if (!whole && !partsOf(list[0]).length && sample.querySelector(`:scope > [data-screen="${other}"] [data-k~="${list[0]}"]`)) setScreen(other);
     sample.querySelectorAll(".hit").forEach(el => el.classList.remove("hit"));
     if (!whole) list.flatMap(partsOf).filter((el, _, all) => !all.some(o => o !== el && o.contains(el))).forEach(el => el.classList.add("hit"));
     const tip = sample.querySelector(".tip");
@@ -631,12 +915,22 @@
   }
   function updateSample(changed) {
     if (!sample) return;
-    const v = k => draft[k] || seen[k] || (k === "bar" ? draft.app : "") || COLORS[k].base;
+    const real = effective(draft), v = k => real[k] || seen[k] || (k === "bar" ? draft.app : "") || COLORS[k].base, wall = images.get(draft.wall);
     const soft = draft.accent ? mix(draft.accent, v("app"), 0.26) : "#103529";
     const vars = { app: v("app"), bar: v("bar"), chat: v("chat"), surface: v("surface"), icon: v("icon"), accent: v("accent"), "accent-t": textOn(v("accent")),
       soft, "soft-t": draft.accent ? mix(draft.accent, "#ffffff", 0.35) : "#d9fdd3", in: v("in"), "in-t": textOn(v("in")), out: v("out"), "out-t": textOn(v("out")),
-      r: (draft.radius ?? 8) + "px", k: draft.scale / 100, pattern: draft.pattern ? 0.07 : 0, font: FONTS[draft.font][1] || "Roboto, system-ui, sans-serif" };
+      r: (draft.radius ?? 8) + "px", k: draft.scale / 100, pattern: draft.pattern && !wall ? 0.07 : 0,
+      wall: wall ? `url("${wall.url}")` : "none", shade: `rgba(0,0,0,${wall ? draft.dim / 100 : 0})`, font: FONTS[draft.font][1] || "Roboto, system-ui, sans-serif" };
     for (const [name, value] of Object.entries(vars)) sample.style.setProperty("--" + name, value);
+    for (const el of sample.querySelectorAll("[data-i]")) {
+      if (el.matches(".round:not(.new)")) { // mikrofon i Wyślij to na telefonie jeden przycisk
+        el.dataset.i = openIcon === "send" ? "send" : "mic";
+        el.replaceChildren(glyph(el.dataset.i));
+      }
+      const url = iconUrl(draft["i_" + el.dataset.i]);
+      el.classList.toggle("own", !!url);
+      el.style.backgroundImage = url ? `url("${url}")` : "";
+    }
     point(changed);
   }
   function setScreen(next) {
@@ -647,24 +941,65 @@
   /** Dotknięcie elementu w podglądzie otwiera jego ustawienie. */
   function goTo(key) {
     low = false;
-    tab = ["in", "out", "radius"].includes(key) ? "bubbles" : ["font", "scale"].includes(key) ? "text" : "colors";
+    tab = key.startsWith("i_") ? "icons" : ["in", "out", "radius"].includes(key) ? "bubbles" : ["font", "scale"].includes(key) ? "text" : "colors";
     openColor = COLORS[key] ? key : "";
+    openIcon = key.startsWith("i_") ? key.slice(2) : "";
+    updateSample([]);
     point(key);
     render();
-    sheet.querySelector(`[data-color="${key}"]`)?.scrollIntoView({ block: "start" });
+    sheet.querySelector(`[data-color="${key}"],[data-slot="${openIcon}"]`)?.scrollIntoView({ block: "start" });
   }
 
   function miniature(theme) {
-    const t = normalize(theme), v = k => t[k] || seen[k] || COLORS[k].base;
+    const t = effective(normalize(theme)), v = k => t[k] || seen[k] || COLORS[k].base;
     return make("span", { class: "mini", style: `background:${v("chat")}`, "aria-hidden": "true" },
       make("i", { style: `left:8px;top:8px;width:46%;background:${v("in")}` }),
       make("i", { style: `right:8px;top:26px;width:42%;background:${v("out")}` }),
       make("i", { style: `right:8px;top:8px;width:12px;background:${v("accent")}` }));
   }
   function themeCard(name, theme) {
-    return make("button", { type: "button", class: "card", "aria-pressed": String(same(normalize(theme), draft)),
-      onclick: () => { setDraft(theme); render(); } }, miniature(theme), name);
+    // Gotowy motyw zmienia kolory; własna tapeta i ikonki zostają. "Jak w WhatsAppie" cofa wszystko.
+    const full = normalize(themed(normalize(theme)) ? { ...theme, ...extras(draft) } : theme);
+    return make("button", { type: "button", class: "card", "aria-pressed": String(themed(full) ? same(full, draft) : !themed(draft)),
+      onclick: () => { setDraft(full); render(); } }, miniature(theme), name);
   }
+  const toggle = (act, title, text, on, change) => make("button", { type: "button", class: "row", role: "switch", "aria-checked": String(on), "data-act": act,
+    onclick: () => { change(); render(); } }, make("span", { class: "t" }, make("b", {}, title), make("small", {}, text)), make("span", { class: "tog" }));
+  /** Systemowe okno wyboru; wybrany plik nie opuszcza telefonu. */
+  function pickImage(icon, done) {
+    if (busy) return;
+    const input = make("input", { type: "file", accept: "image/*", style: "position:fixed;left:-99px;top:0;width:1px;height:1px;opacity:0" });
+    input.addEventListener("change", async () => {
+      const file = input.files?.[0];
+      input.remove();
+      if (!file || !host) return;
+      busy = true;
+      try {
+        const id = await importImage(file, icon);
+        if (host) { done(id); render(); } else dropUnused();
+      } catch (_) { toast("Nie udało się wczytać tego obrazu. Wybierz zdjęcie JPG lub PNG"); } finally { busy = false; }
+    });
+    input.addEventListener("cancel", () => input.remove());
+    shadow.append(input);
+    input.click();
+  }
+  function iconRow(slot) {
+    const info = ICONS[slot], key = "i_" + slot, value = draft[key], url = iconUrl(value), open = openIcon === slot;
+    const thumb = make("span", { class: "thumb", style: url ? `background-image:url("${url}")` : "" }, url ? null : glyph(GLYPH_OF[slot]));
+    const row = make("button", { type: "button", class: "row", "aria-expanded": String(open), "data-slot": slot,
+      onclick: () => { openIcon = open ? "" : slot; updateSample([]); if (openIcon) point(key); render(); } },
+      make("span", { class: "t" }, make("b", {}, info.label), make("small", {}, value ? "Własna ikonka" : "Bez zmian")), thumb);
+    if (!open) return [row];
+    const set = v => { preview({ [key]: v }); render(); };
+    const other = make("input", { type: "text", placeholder: "Inna emoji", maxLength: 40, "aria-label": "Inna emoji", autocomplete: "off",
+      onchange: e => { const sign = firstSign(e.target.value); if (sign) set("e:" + sign); } });
+    return [row, make("div", { class: "pick" },
+      make("div", { class: "emo" }, ...info.emoji.map(e => make("button", { type: "button", "aria-label": "Ikonka " + e, "aria-pressed": String(value === "e:" + firstSign(e)), onclick: () => set("e:" + e) }, e))),
+      make("label", {}, other, make("button", { type: "button", class: "ghost", onclick: () => { const sign = firstSign(other.value); if (sign) set("e:" + sign); else toast("Wpisz jedną emoji"); } }, "Ustaw")),
+      make("div", { class: "pair" }, make("button", { type: "button", class: "ghost", "data-act": "icon-file", onclick: () => pickImage(true, id => preview({ [key]: "p:" + id })) }, "Obrazek z galerii"),
+        make("button", { type: "button", class: "ghost", onclick: () => set(null) }, "Bez zmian")))];
+  }
+  const reportButton = () => make("button", { type: "button", class: "ghost", "data-act": "report", onclick: copyReport }, "Kopiuj raport techniczny");
   function slider(text, value, min, max, step, unit, onInput) {
     const out = make("output", {}, value + unit);
     return make("label", {}, make("span", {}, text), make("input", { type: "range", min, max, step, value, "aria-label": text,
@@ -687,13 +1022,23 @@
       dot.style.background = now || "";
       hexField.value = now || "";
     };
-    const slide = (i, v) => { hsl[i] = v; preview({ [key]: fromHsl(...hsl) }); refresh(); };
+    const bars = [];
+    const slide = (i, v) => {
+      hsl[i] = v;
+      // Na czerni i szarości sam odcień nic by nie zmienił, więc od razu dodajemy koloru.
+      if (i === 0 && hsl[1] < 8) hsl[1] = 60;
+      if (i < 2 && hsl[2] < 8) hsl[2] = info.max ? 18 : 50;
+      if (i < 2 && hsl[2] > 96) hsl[2] = 75;
+      bars.forEach((bar, j) => { if (j === i) return; bar.querySelector("input").value = hsl[j]; bar.querySelector("output").textContent = hsl[j] + (j ? "%" : "°"); });
+      preview({ [key]: fromHsl(...hsl) });
+      refresh();
+    };
+    bars.push(slider("Odcień", hsl[0], 0, 359, 1, "°", v => slide(0, v)), slider("Nasycenie", hsl[1], 0, 100, 1, "%", v => slide(1, v)),
+      slider("Jasność", hsl[2], 0, info.max ? 50 : 100, 1, "%", v => slide(2, v)));
     const pick = make("div", { class: "pick" },
       make("div", { class: "sw" }, ...SWATCHES.map(c => make("button", { type: "button", style: `background:${c}`, "aria-label": "Kolor " + c,
         "aria-pressed": String(c === value), onclick: () => { preview({ [key]: c }); render(); } }))),
-      slider("Odcień", hsl[0], 0, 359, 1, "°", v => slide(0, v)),
-      slider("Nasycenie", hsl[1], 0, 100, 1, "%", v => slide(1, v)),
-      slider("Jasność", hsl[2], 0, info.max ? 50 : 100, 1, "%", v => slide(2, v)),
+      ...bars,
       make("label", {}, make("span", {}, "Kod"), hexField,
         make("button", { type: "button", class: "ghost", onclick: () => { preview({ [key]: null }); render(); } }, "Bez zmian")),
       info.max ? make("p", { class: "note" }, "Zbyt jasne tło jest przyciemniane, bo napisy WhatsAppa są tu jasne.") : null);
@@ -714,27 +1059,38 @@
       };
       return [
         make("div", { class: "grid" }, ...PRESETS.map(([n, t]) => themeCard(n, t))),
+        toggle("lock", "Blokuj motyw WhatsAppa", !draft.lock ? "Wyłączone: motyw z WhatsAppa może się mieszać" : themed(draft) ? "Kolory i tapeta z WhatsAppa są pomijane" : "Zadziała, gdy wybierzesz motyw WAka",
+          draft.lock, () => preview({ lock: !draft.lock })),
         make("h3", {}, "Moje motywy"),
         ...state.saved.map(it => make("div", { class: "row" },
           make("button", { type: "button", class: "t", style: "text-align:left", onclick: () => { setDraft(it.theme); render(); } },
             make("b", {}, it.name), make("small", {}, same(it.theme, draft) ? "Wybrany" : "Dotknij, aby zobaczyć")),
           make("button", { type: "button", class: "del", "aria-label": "Usuń motyw " + it.name,
-            onclick: () => { state.saved = state.saved.filter(x => x !== it); store(); render(); } }, "✕"))),
+            onclick: () => { state.saved = state.saved.filter(x => x !== it); store(); dropUnused(); render(); } }, "✕"))),
         make("label", {}, name, make("button", { type: "button", class: "ghost", onclick: save }, "Dodaj")),
         make("button", { type: "button", class: "ghost", style: "width:100%;margin-top:10px", "data-act": "reset",
           onclick: () => { setDraft(null); render(); } }, "Przywróć domyślny wygląd")
       ];
     },
-    colors: () => ["accent", "app", "bar", "surface", "chat", "icon"].flatMap(colorRow).concat(
-      make("button", { type: "button", class: "row", role: "switch", "aria-checked": String(draft.pattern), "data-act": "pattern",
-        onclick: () => { preview({ pattern: !draft.pattern }); render(); } },
-        make("span", { class: "t" }, make("b", {}, "Wzorek w tle rozmowy"), make("small", {}, draft.pattern ? "Włączony" : "Wyłączony")))),
+    colors: () => ["accent", "app", "bar", "surface", "chat", "icon"].flatMap(colorRow),
+    wall: () => [
+      make("button", { type: "button", class: "wide", "data-act": "wall-file", onclick: () => pickImage(false, id => preview({ wall: id })) }, draft.wall ? "Zmień zdjęcie" : "Wybierz zdjęcie z galerii"),
+      ...(draft.wall ? [
+        images.has(draft.wall) ? null : make("p", { class: "note" }, "Nie ma już tego zdjęcia w pamięci. Wybierz je jeszcze raz."),
+        slider("Ciemniej", draft.dim, 0, 80, 5, "%", v => preview({ dim: v })),
+        make("button", { type: "button", class: "ghost", style: "width:100%;margin:4px 0 8px", "data-act": "wall-off", onclick: () => { preview({ wall: null }); render(); } }, "Usuń tapetę")
+      ].filter(Boolean) : []),
+      make("p", { class: "note" }, "Zdjęcie jest w tle każdej rozmowy i zostaje tylko w tym telefonie. Rozmówca go nie widzi."),
+      draft.wall ? null : toggle("pattern", "Wzorek w tle rozmowy", draft.pattern ? "Włączony" : "Wyłączony", draft.pattern, () => preview({ pattern: !draft.pattern }))
+    ].filter(Boolean),
+    icons: () => [make("p", { class: "note" }, "Dotknij przycisku, który chcesz zmienić. Kolor zwykłych ikon ustawisz w zakładce Kolory."),
+      ...Object.keys(ICONS).flatMap(iconRow), make("p", { class: "note" }, "Ikonka się nie zmienia? Skopiuj raport i wyślij go do poprawki."), reportButton()],
     bubbles: () => ["out", "in"].flatMap(colorRow).concat(
       make("h3", {}, "Zaokrąglenie dymków"),
       slider("Rogi", draft.radius ?? 8, 0, 24, 1, " px", v => preview({ radius: v })),
       make("button", { type: "button", class: "ghost", onclick: () => { preview({ radius: null }); render(); } }, "Zaokrąglenie bez zmian"),
       make("p", { class: "note" }, "Dymek się nie zmienia? Skopiuj raport i wyślij go do poprawki. Nie ma w nim treści rozmów."),
-      make("button", { type: "button", class: "ghost", "data-act": "report", onclick: copyReport }, "Kopiuj raport techniczny")),
+      reportButton()),
     text: () => [
       make("h3", {}, "Czcionka"),
       make("div", { class: "chips" }, ...Object.entries(FONTS).map(([key, [title, family]]) => make("button", { type: "button",
@@ -758,7 +1114,7 @@
           "aria-pressed": String(screen === key), onclick: () => setScreen(key) }, title))),
         make("button", { type: "button", class: "ghost", "data-act": "low", onclick: () => { low = !low; render(); } }, low ? "Edytuj" : "Powiększ")),
       make("div", { class: "tabs", role: "tablist" }, ...TABS.map(([key, title]) => make("button", { type: "button", role: "tab", "data-tab": key,
-        "aria-selected": String(tab === key), onclick: () => { tab = key; openColor = ""; render(); } }, title))),
+        "aria-selected": String(tab === key), onclick: () => { tab = key; openColor = openIcon = ""; updateSample([]); render(); } }, title))),
       body,
       make("footer", {}, make("button", { type: "button", "data-act": "cancel", onclick: () => close(false) }, "Anuluj"),
         make("button", { type: "button", class: "save", "data-act": "save", onclick: () => close(true) }, "Zapisz")));
@@ -780,7 +1136,8 @@
       btn.style.top = clamp(y, 4, Math.max(4, innerHeight - 90)) + "px";
     };
     try { const p = JSON.parse(localStorage.getItem(POS_KEY) || "null"); if (Number.isFinite(p?.x) && Number.isFinite(p?.y)) place(p.x, p.y); } catch (_) {}
-    let drag = null;
+    let drag = null, dragged = -1000;
+    btn.addEventListener("click", () => { if (performance.now() - dragged > 350) open(); });
     btn.addEventListener("pointerdown", e => {
       const r = btn.getBoundingClientRect();
       drag = { x: e.clientX, y: e.clientY, left: r.left, top: r.top, moved: false };
@@ -795,7 +1152,8 @@
     btn.addEventListener("pointerup", () => {
       const moved = drag?.moved;
       drag = null;
-      if (!moved) { open(); return; }
+      if (!moved) return; // otwiera dopiero "click", inaczej to samo dotknięcie trafia w podgląd
+      dragged = performance.now();
       const r = btn.getBoundingClientRect();
       try { localStorage.setItem(POS_KEY, JSON.stringify({ x: Math.round(r.left), y: Math.round(r.top) })); } catch (_) {}
     });
@@ -823,6 +1181,9 @@
     apply(host ? draft : state.theme);
   }
   refresh();
+  loadImages();
+  let lastWidth = innerWidth;
+  addEventListener("resize", () => { if (innerWidth !== lastWidth) { lastWidth = innerWidth; if (images.size) apply(host ? draft : state.theme); } });
   floatingButton();
   hookBack();
   [1500, 6000].forEach(ms => setTimeout(() => { refresh(); hookBack(); }, ms)); // style WhatsAppa dochodzą później

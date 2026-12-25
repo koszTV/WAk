@@ -152,3 +152,10 @@ WhatsApp does not let linked devices such as WAk open view-once messages. The op
 The editor opens over its own sample conversation and chat list instead of the user's messages. The part being changed is outlined and named, the right screen is shown automatically, tapping a part opens its setting, and **Mój ekran** switches to the real page. The sample is local markup in the editor's shadow root and sends nothing. Unset bubble colours use the ones seen in the user's own chat (two colour values stored locally).
 
 Also fixed from a recording of 1.1.12: the bar colour now reaches a nested chat header, icon colour covers icons that set their own colour, and switching the wallpaper pattern off handles patterns drawn as a mask, pseudo-element, image or an element beside the conversation.
+
+## Theme Studio — WhatsApp theme lock, own wallpaper and icons (plugin update, no new APK)
+
+- **Blokuj motyw WhatsAppa** (on by default): WhatsApp has its own chat themes that recolour bubbles and the wallpaper, also per chat. While a WAk theme is active, those parts always come from WAk. With no WAk theme (**Jak w WhatsAppie**) nothing is injected.
+- **Tapeta:** a photo from the gallery with adjustable dimming. It is reduced, re-encoded without metadata and kept in a separate local IndexedDB (`wak_theme_images`); photos no saved theme uses are deleted.
+- **Ikony:** an emoji or an image for the chat header, message bar, new chat button and bottom tabs. Buttons are recognised by their names, not position.
+- The hue slider now works on black, vivid bubbles get light text, and a chat that was hidden when the theme loaded is themed as soon as it appears.

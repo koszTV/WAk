@@ -1,7 +1,8 @@
-import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
 import assert from 'node:assert/strict';
 
 // Synthetic page only: WhatsApp-like variables, bubbles and wallpaper.
@@ -24,10 +25,11 @@ const varOf = n => getComputedStyle(document.documentElement).getPropertyValue(n
 const add = (id, side) => { const d = document.createElement('div'); d.innerHTML = '<div class="message-' + side + '" id="' + id + '"><div><span data-icon="tail-' + side + '"><svg><path fill="red"></path></svg></span><div class="b"><div data-pre-plain-text="x"><span class="selectable-text">Treść</span></div></div></div></div>'; document.getElementById('list').append(d); };
 add('m1', 'in'); add('m2', 'out');
 const KEY = 'wak_theme_studio_v1';
-window.WAk = { toast() {}, hubTools: () => true };
+window.toasts = [];
+window.WAk = { toast: t => toasts.push(t), hubTools: () => true };
 const snapshot = () => [...document.querySelectorAll('#app, #app *')].map(e => { const s = getComputedStyle(e); return [s.backgroundColor, s.color, s.borderRadius, s.fontFamily, s.fontSize, s.backgroundImage].join('|'); }).join('\\n') + varOf('--WDS-accent') + varOf('--page-background');
 const before = snapshot();
-localStorage.setItem(KEY, '{"theme":{"out":"red;}body{display:none","app":"#ffffff","font":"constructor","radius":"9","scale":999},"saved":[{"name":"","theme":{}},{"name":"Dobry","theme":{"in":"#112233"}}]}');
+localStorage.setItem(KEY, '{"theme":{"out":"red;}body{display:none","app":"#ffffff","font":"constructor","radius":"9","scale":999,"wall":"x);}body{display:none","i_back":"p:../x","dim":900},"saved":[{"name":"","theme":{}},{"name":"Dobry","theme":{"in":"#112233"}}]}');
 </script>
 <script>try { ${source} } catch (e) { window.failed = e.message; }</script>
 <script>
@@ -57,7 +59,7 @@ localStorage.setItem(KEY, '{"theme":{"out":"red;}body{display:none","app":"#ffff
 
     open(); tap('[data-tab=bubbles]'); tap('[data-color=out]'); tap('[aria-label="Kolor #facc15"]');
     check(css('#m2 .b', 'backgroundColor') === 'rgb(250, 204, 21)' && css('#m2 .selectable-text', 'color') === 'rgb(11, 20, 26)', 'light bubble needs dark text');
-    check(css('#m2 path', 'fill') === 'rgb(250, 204, 21)' && css('#m1 .b', 'backgroundColor') === 'rgb(36, 38, 38)', 'tail or other side');
+    check(css('#m2 path', 'fill') === 'rgb(250, 204, 21)' && css('#m1 .b', 'backgroundColor') === 'rgb(31, 44, 52)', 'tail or other side');
     const corner = ui().querySelector('[aria-label=Rogi]'); corner.value = 20; corner.dispatchEvent(new Event('input'));
     check(css('#m2 .b', 'borderTopLeftRadius') === '20px' && css('#m2 .b', 'borderTopRightRadius') === '0px', 'corners');
     add('m3', 'out'); await wait(120);
@@ -97,9 +99,54 @@ localStorage.setItem(KEY, '{"theme":{"out":"red;}body{display:none","app":"#ffff
     wall.style.backgroundImage = 'none';
     for (const [name, build] of Object.entries(walls)) {
       document.querySelectorAll('[data-wak-th-wall]').forEach(e => e.removeAttribute('data-wak-th-wall'));
-      const [node, hidden] = build(); open(); tap('[data-tab=colors]'); tap('[data-act=pattern]'); check(hidden(), 'wallpaper still visible: ' + name); tap('[data-act=cancel]'); check(!hidden(), 'wallpaper not restored: ' + name); node.remove();
+      const [node, hidden] = build(); open(); tap('[data-tab=wall]'); tap('[data-act=pattern]'); check(hidden(), 'wallpaper still visible: ' + name); tap('[data-act=cancel]'); check(!hidden(), 'wallpaper not restored: ' + name); node.remove();
     }
     document.querySelectorAll('[data-wak-th-wall]').forEach(e => e.removeAttribute('data-wak-th-wall')); wall.style.backgroundImage = '';
+
+    // WhatsApp's own chat theme (bubble colour + wallpaper) must not mix with a WAk theme.
+    document.querySelectorAll('[data-wak-th-photo]').forEach(e => e.removeAttribute('data-wak-th-photo'));
+    const wa = document.createElement('style'); wa.textContent = '.message-out .b{background:rgb(122,16,80)}#wall{background:linear-gradient(#a02060,#402080)}#shell{background:rgb(64,16,48) !important}'; document.head.append(wa);
+    const themedPage = snapshot();
+    open(); check(snapshot() === themedPage, 'lock alone must not change anything');
+    tap('[data-tab=bubbles]'); tap('[data-color=in]'); tap('[aria-label="Kolor #17457a"]');
+    check(css('#m2 .b', 'backgroundColor') === 'rgb(20, 77, 55)' && css('#wall', 'backgroundImage') === 'none' && css('#shell', 'backgroundColor') === 'rgb(11, 20, 26)', 'WhatsApp theme leaks into the WAk theme');
+    tap('[data-tab=themes]'); tap('[data-act=lock]'); check(css('#m2 .b', 'backgroundColor') === 'rgb(122, 16, 80)' && css('#wall', 'backgroundImage').includes('gradient'), 'lock cannot be turned off');
+    tap('[data-act=cancel]'); check(snapshot() === themedPage, 'cancel after lock'); wa.remove();
+
+    // Hue does something on black, and vivid pink gets light text.
+    open(); tap('[data-tab=colors]'); tap('[data-color=app]'); tap('[aria-label="Kolor #000000"]');
+    const hue = ui().querySelector('[aria-label=Odcień]'); hue.value = 212; hue.dispatchEvent(new Event('input'));
+    check(varOf('--wak-app-bg') !== '#000000' && ui().querySelector('[aria-label=Nasycenie]').value === '60', 'hue does nothing on black');
+    tap('[data-tab=bubbles]'); tap('[data-color=out]'); const code = ui().querySelector('[aria-label="Kod koloru"]'); code.value = '#fa1474'; code.dispatchEvent(new Event('change'));
+    check(getComputedStyle([...ui().querySelectorAll('.msg.out')][0]).color === 'rgb(241, 245, 247)', 'dark text on vivid pink'); tap('[data-act=cancel]');
+
+    // Own icons: recognised by name, follow the microphone / send switch.
+    const svg = t => '<svg width="24" height="24"><title>' + t + '</title></svg>';
+    const bar = document.createElement('header'); bar.innerHTML = '<button id="v" aria-label="Rozmowa wideo">' + svg('x') + '</button><button id="s" aria-label="Szukaj">' + svg('ic-search') + '</button><button id="mm" aria-label="Menu">' + svg('ic-more-vert') + '</button>'; main.append(bar);
+    const foot = document.querySelector('#main footer'), act = document.createElement('button'); act.id = 'act'; act.setAttribute('aria-label', 'Wiadomość głosowa'); act.innerHTML = svg('wds-ic-mic'); foot.append(act);
+    open(); tap('[data-tab=icons]'); tap('[data-slot=mic]'); tap('[aria-label="Ikonka 🎤"]'); tap('[data-slot=send]'); tap('[aria-label="Ikonka 🚀"]'); tap('[data-slot=more]');
+    const own = ui().querySelector('[aria-label="Inna emoji"]'); own.value = '👨‍👩‍👧 x'; own.dispatchEvent(new Event('change'));
+    const pic = q => css(q, 'backgroundImage'); const micPic = pic('#act');
+    check(micPic.startsWith('url("data:image/png') && css('#act svg', 'opacity') === '0' && pic('#mm').startsWith('url(') && pic('#v') === 'none' && pic('#s') === 'none', 'own icons');
+    tap('[data-act=save]'); check(JSON.parse(localStorage.getItem(KEY)).theme.i_more === 'e:👨‍👩‍👧', 'emoji not stored whole');
+    act.setAttribute('aria-label', 'Wyślij'); act.innerHTML = svg('wds-ic-send-filled'); await wait(120); check(pic('#act') !== micPic && pic('#act') !== 'none', 'send icon does not follow');
+    act.setAttribute('aria-label', 'Wiadomość głosowa'); act.innerHTML = svg('wds-ic-mic'); await wait(120); act.dataset.wakForceSend = '1'; check(pic('#act') !== micPic, 'forced send state'); delete act.dataset.wakForceSend;
+
+    // Own wallpaper: local database, survives a colour preset, removed when unused.
+    const stored = () => new Promise(ok => { const r = indexedDB.open('wak_theme_images', 1); r.onupgradeneeded = () => r.result.createObjectStore('img'); r.onsuccess = () => { const q = r.result.transaction('img').objectStore('img').getAll(); q.onsuccess = () => { r.result.close(); ok(q.result); }; }; });
+    const until = async (f, why) => { for (let i = 0; i < 200; i++) { if (f()) return; await wait(50); } check(false, why); };
+    const canvas = document.createElement('canvas'); canvas.width = 3000; canvas.height = 6000; canvas.getContext('2d').fillRect(0, 0, 3000, 6000);
+    const photo = await new Promise(ok => canvas.toBlob(ok, 'image/jpeg'));
+    const give = (q, file) => { const real = HTMLInputElement.prototype.click; HTMLInputElement.prototype.click = function () { const d = new DataTransfer(); d.items.add(file); this.files = d.files; this.dispatchEvent(new Event('change')); }; tap(q); HTMLInputElement.prototype.click = real; };
+    open(); tap('[data-tab=wall]'); give('[data-act=wall-file]', new File(['to nie obraz'], 'x.jpg', { type: 'image/jpeg' })); await until(() => toasts.at(-1).includes('Nie udało się wczytać'), 'no message about a broken file'); await wait(50); check(!pic('#main').includes('url('), 'broken file accepted');
+    give('[data-act=wall-file]', new File([photo], 'a.jpg', { type: 'image/jpeg' })); await until(() => pic('#main').includes('blob:') || pic('#main').includes('data:'), 'wallpaper not shown');
+    check(css('#wall', 'backgroundImage') === 'none' && css('#shell', 'backgroundColor') === 'rgba(0, 0, 0, 0)', 'WhatsApp wallpaper covers the photo');
+    const dark = ui().querySelector('[aria-label=Ciemniej]'); dark.value = 60; dark.dispatchEvent(new Event('input')); check(pic('#main').includes('0.6'), 'dimming');
+    tap('[data-tab=themes]'); text('Granat'); check(pic('#main').includes('url(') && pic('#act') !== 'none', 'preset removed the photo or icons');
+    tap('[data-act=save]'); let kept = await stored(); check(kept.length === 1 && kept[0].w === 1200 && kept[0].h === 2400, 'photo not stored or not reduced ' + kept.length);
+    open(); tap('[data-tab=wall]'); tap('[data-act=wall-off]'); check(!pic('#main').includes('url('), 'photo not removed'); tap('[data-act=cancel]'); check(pic('#main').includes('url('), 'cancel lost the photo'); await wait(100); check((await stored()).length === 1, 'cancel deleted the photo');
+    open(); tap('[data-tab=themes]'); text('Jak w WhatsAppie'); tap('[data-act=save]'); await wait(200); check((await stored()).length === 0 && !document.querySelector('html.wak-th-on') && pic('#act') === 'none', 'full reset');
+    bar.remove(); act.remove(); document.querySelectorAll('[data-wak-th-photo]').forEach(e => e.removeAttribute('data-wak-th-photo'));
 
     // Real bubbles are built in several ways; a phone recording showed 1.1.11 missing them.
     const list = document.getElementById('list'); list.replaceChildren();
@@ -126,19 +173,32 @@ localStorage.setItem(KEY, '{"theme":{"out":"red;}body{display:none","app":"#ffff
     check(writes === 0, 'idle writes ' + writes);
     document.body.setAttribute('data-result', 'pass');
   } catch (e) { document.body.setAttribute('data-result', 'fail'); document.body.setAttribute('data-reason', e.message); }
+  await fetch('/done');
 })();
-</script></body></html>`;
+</script><img src="/hold" alt="" hidden></body></html>`;
 const dir = mkdtempSync(join(tmpdir(), 'wak-theme-'));
 try {
-  const file = join(dir, 'fixture.html');
-  writeFileSync(file, html);
+  // Saving a photo needs real time, so the page stays "loading" until its test reports the end.
+  let hold = null, done = false;
+  const server = createServer((req, res) => {
+    if (req.url === '/hold') { if (done) res.end(); else hold = res; return; }
+    if (req.url === '/done') { done = true; res.end(); hold?.end(); return; }
+    res.setHeader('content-type', 'text/html; charset=utf-8');
+    res.end(req.url === '/' ? html : '');
+  });
+  await new Promise(ok => server.listen(0, '127.0.0.1', ok));
   const candidates = [process.env.CHROMIUM_BIN, 'chromium', 'google-chrome', 'google-chrome-stable', 'chromium-browser'].filter(Boolean);
   const browser = candidates.find(c => spawnSync(c, ['--version'], { stdio: 'ignore' }).status === 0);
   assert.ok(browser, 'Install Chromium or set CHROMIUM_BIN');
-  const res = spawnSync(browser, ['--headless', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--disable-background-networking',
-    '--no-first-run', '--window-size=500,860', '--virtual-time-budget=20000', '--user-data-dir=' + join(dir, 'profile'), '--dump-dom', 'file://' + file],
-    { encoding: 'utf8', timeout: 60000, maxBuffer: 8 * 1024 * 1024 });
-  assert.equal(res.status, 0, res.error?.message || res.stderr);
-  assert.match(res.stdout, /<body[^>]*data-result="pass"/, (/<body[^>]*>/.exec(res.stdout) || ['no page'])[0]);
-  console.log('Theme Studio: validated values, live colours, readable text, save, cancel and exact reset, no idle work.');
-} finally { rmSync(dir, { recursive: true, force: true }); }
+  const child = spawn(browser, ['--headless', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--disable-background-networking', '--no-first-run',
+    '--window-size=500,860', '--user-data-dir=' + join(dir, 'profile'), '--dump-dom', `http://127.0.0.1:${server.address().port}/`], { stdio: ['ignore', 'pipe', 'ignore'] });
+  let out = '';
+  child.stdout.setEncoding('utf8').on('data', part => { out += part; });
+  const limit = setTimeout(() => child.kill('SIGKILL'), 60000);
+  await new Promise(ok => child.on('close', ok));
+  clearTimeout(limit);
+  server.close();
+  server.closeAllConnections();
+  assert.match(out, /<body[^>]*data-result="pass"/, (/<body[^>]*>/.exec(out) || ['no page'])[0]);
+  console.log('Theme Studio: validated values, live colours, WhatsApp theme lock, own wallpaper and icons, readable text, save, cancel and exact reset, no idle work.');
+} finally { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }

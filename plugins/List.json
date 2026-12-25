@@ -50,7 +50,7 @@
   {
     "name": "Theme Studio 🎨",
     "file": "theme-studio.js",
-    "description": "Edytor wyglądu: kolory, dymki, czcionka i motyw AMOLED",
+    "description": "Edytor wyglądu: kolory, dymki, czcionka, własna tapeta i ikonki",
     "tool": "Otwórz edytor wyglądu",
     "optional": true,
     "enabled": true
