@@ -74,6 +74,27 @@ localStorage.setItem(KEY, '{"theme":{"out":"red;}body{display:none","app":"#ffff
     open(); check(window.__wakHandleBack() === true && !document.getElementById('wak-theme-studio-host') && window.__wakHandleBack() === false, 'back button');
     open(); tap('[data-act=reset]'); tap('[data-act=save]'); document.getElementById('m3').parentElement.remove();
     check(snapshot() === before, 'final reset');
+    // Real bubbles are built in several ways; a phone recording showed 1.1.11 missing them.
+    const list = document.getElementById('list'); list.replaceChildren();
+    const T = '<div data-pre-plain-text="x"><span class="selectable-text">Treść wiadomości</span></div>';
+    const cases = { mix: '<div class="p" style="background:color-mix(in srgb,#062e59 90%,#000)">' + T + '</div>', oklch: '<div class="p" style="background:oklch(.3 .09 255)">' + T + '</div>',
+      gradient: '<div class="p" style="background:linear-gradient(#062e59,#0a3a70)">' + T + '</div>', pseudo: '<div class="p ps">' + T + '</div>',
+      layer: '<div class="p" style="position:relative"><div style="position:absolute;inset:0;background:#062e59"></div>' + T + '</div>', unpainted: '<div class="p">' + T + '</div>' };
+    const extra = document.createElement('style'); extra.textContent = '.w{display:table}.p{padding:10px}.ps{position:relative}.ps::before{content:"";position:absolute;inset:0;background:#062e59}'; document.head.append(extra);
+    for (const [name, inner] of Object.entries(cases)) { const row = document.createElement('div'); row.className = 'message-out'; row.id = 'c-' + name; row.innerHTML = '<div class="w" style="margin-left:auto">' + inner + '</div>'; list.append(row); }
+    const compose = document.querySelector('[contenteditable]'); let grabbed = 0;
+    compose.addEventListener('focus', () => grabbed++);
+    const grab = () => [0, 60, 250].forEach(ms => setTimeout(() => compose.focus(), ms)); // WhatsApp returns to its text box after every tap
+    document.addEventListener('click', grab, true); document.addEventListener('focusout', grab, true);
+    await wait(800); compose.focus(); check(document.activeElement === compose, 'text box unusable after closing'); grabbed = 0;
+    open(); check(document.activeElement !== compose, 'keyboard stays open behind the editor'); await wait(320);
+    tap('[data-tab=bubbles]'); tap('[data-color=out]'); tap('[aria-label="Kolor #facc15"]'); await wait(320);
+    for (const name of Object.keys(cases)) { const el = document.querySelector('#c-' + name + ' [data-wak-th-b=out]'); check(el, 'bubble not found: ' + name);
+      const cs = getComputedStyle(el, name === 'pseudo' ? '::before' : null); check(cs.backgroundColor === 'rgb(250, 204, 21)' && cs.backgroundImage === 'none', 'bubble not painted: ' + name); }
+    tap('[data-tab=themes]'); await wait(320); tap('[data-act=reset]'); await wait(320); tap('[data-act=save]'); await wait(320);
+    check(grabbed === 0, 'keyboard opened ' + grabbed + ' times'); await wait(700);
+    check(!document.querySelector('[data-wak-th-inert]'), 'text box left locked'); compose.focus(); check(document.activeElement === compose, 'text box still locked');
+    document.removeEventListener('click', grab, true); document.removeEventListener('focusout', grab, true); await wait(400);
     let writes = 0; const o = new MutationObserver(m => { writes += m.length; }); o.observe(document, { childList: true, subtree: true, attributes: true }); await wait(2500);
     check(writes === 0, 'idle writes ' + writes);
     document.body.setAttribute('data-result', 'pass');

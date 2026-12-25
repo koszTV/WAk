@@ -14,6 +14,9 @@ import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
 import javax.net.ssl.HttpsURLConnection
 
 internal data class PackPlugin(
@@ -125,7 +128,26 @@ internal class PluginPackRepository(private val context: Context) {
             return bytes
         }
         val catalog = verified("List.json", MAX_CATALOG)
-        return parsePack(revision, catalog) { verified(it, MAX_SCRIPT) }
+        // Files already on the phone with the same Git blob hash need no download.
+        val known = HashMap<String, ByteArray>()
+        (bundled.entries + loadActive().entries).forEach { known[gitBlobSha(it.bytes)] = it.bytes }
+        val list = JSONArray(catalog.decodeUtf8())
+        require(list.length() in 1..64) { "Nieprawidłowa lista dodatków" }
+        val wanted = (0 until list.length()).map { list.getJSONObject(it).getString("file") }.distinct()
+        require(wanted.all { FILE.matches(it) }) { "Nieprawidłowa nazwa dodatku" }
+        val missing = wanted.filter { blobs["plugins/$it"] !in known }
+        val pool = Executors.newFixedThreadPool(4)
+        val fetched = try {
+            missing.map { file -> file to pool.submit(Callable { verified(file, MAX_SCRIPT) }) }
+                .associate { (file, job) ->
+                    file to try { job.get() } catch (e: ExecutionException) { throw e.cause ?: e }
+                }
+        } finally {
+            pool.shutdownNow()
+        }
+        return parsePack(revision, catalog) { file ->
+            fetched[file] ?: known[blobs["plugins/$file"]] ?: error("Brak pliku w rewizji: $file")
+        }
     }
 
     @Synchronized

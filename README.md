@@ -140,3 +140,9 @@ WhatsApp does not let linked devices such as WAk open view-once messages. The op
 **Plugin fixes:** the browser keeps the previous screen while WhatsApp has neither settings nor the chat list on screen (at most 350 ms), instead of showing an empty one; floating icons and the penguin also yield to the open mini console.
 
 **APK:** a plugin can declare `"tool": "Button label"` in `List.json` and register `window.__wakHubTools["file.js"]`; WAk Hub then shows a button opening its panel. On older APKs Theme Studio adds a draggable icon instead.
+
+## WAk 1.1.12 — Theme Studio fixes from a phone recording
+
+**Plugin:** WhatsApp Web returns to its message box after every tap, so Android kept opening the keyboard over the editor. Page text fields are now `inert` while the editor is open and for 0.7 s after it closes. Bubbles are found by the layer that really paints them (any CSS colour format, gradient, pseudo-element, separate layer) or, failing that, by their box, with or without the message classes; 1.1.11 changed neither colour nor corners on a real chat. **Kopiuj raport techniczny** copies the bubble structure (tags, sizes, colours; never text, names or numbers) if a future WhatsApp version changes it again.
+
+**APK:** a script update downloads only files whose Git blob hash is not already on the phone, four at a time. Every file is still verified against the commit tree and the pack is still saved atomically.

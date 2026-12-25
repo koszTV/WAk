@@ -195,15 +195,16 @@
       const color = t[side], b = `${on} [data-wak-th-b="${side}"]`;
       if (!color) continue;
       const text = textOn(color);
-      rules.push(`${b}{background-color:${color} !important;color:${text} !important}`);
-      rules.push(`${on} .message-${side} [data-icon^="tail"],${on} .message-${side} [data-icon^="tail"] path{color:${color} !important;fill:${color} !important}`);
+      const paint = `background-color:${color} !important;background-image:none !important`;
+      rules.push(`${b}{${paint};color:${text} !important}`, `${b}[data-wak-th-k="before"]::before,${b}[data-wak-th-k="after"]::after{${paint}}`);
+      rules.push(`${on} [data-wak-th-tail="${side}"],${on} [data-wak-th-tail="${side}"] path{color:${color} !important;fill:${color} !important}`);
       if (text === DARK_TEXT) rules.push(`${b} :is(span,div,p):not(a, a *){color:${text} !important}`);
     }
     if (t.radius !== null) {
       const r = t.radius + "px";
-      rules.push(`${on} [data-wak-th-b]{border-radius:${r} !important}`,
-        `${on} .message-in:has([data-icon^="tail"]) [data-wak-th-b]{border-top-left-radius:0 !important}`,
-        `${on} .message-out:has([data-icon^="tail"]) [data-wak-th-b]{border-top-right-radius:0 !important}`,
+      rules.push(`${on} [data-wak-th-b],${on} [data-wak-th-k="before"]::before,${on} [data-wak-th-k="after"]::after{border-radius:${r} !important}`,
+        `${on} [data-wak-th-b="in"][data-wak-th-corner]{border-top-left-radius:0 !important}`,
+        `${on} [data-wak-th-b="out"][data-wak-th-corner]{border-top-right-radius:0 !important}`,
         `${on} [data-wak-th-b] .wak-media-el{border-radius:${Math.max(0, t.radius - 3)}px !important}`);
     }
     const family = FONTS[t.font][1];
@@ -224,25 +225,79 @@
   }
 
   // ------------------------------- oznaczanie dymków i tła (bez czytania treści)
-  const isOpaque = el => {
-    const m = /rgba?\(([^)]+)\)/.exec(getComputedStyle(el).backgroundColor);
-    const parts = m ? m[1].split(/[ ,/]+/) : [];
-    return parts.length >= 3 && (parts[3] === undefined || parseFloat(parts[3]) > 0.5);
-  };
+  // Budowa dymka zmienia się między wersjami WhatsAppa, więc szukamy warstwy, która go
+  // naprawdę maluje. Gdy jej nie widać, kolor dostaje element o wymiarach dymka.
+  function alpha(color) {
+    if (!color || color === "transparent") return 0;
+    const m = /\/\s*([\d.]+)(%?)\s*\)$/.exec(color) || /^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)(%?)\s*\)$/.exec(color);
+    return m ? parseFloat(m[1]) / (m[2] ? 100 : 1) : 1;
+  }
+  const paints = cs => alpha(cs.backgroundColor) > 0.5 || cs.backgroundImage.includes("gradient(");
+  function paintKind(el) {
+    const cs = getComputedStyle(el);
+    if (cs.visibility === "hidden" || Number(cs.opacity) < 0.5) return "";
+    if (paints(cs)) return "own";
+    for (const pseudo of ["::before", "::after"]) {
+      const ps = getComputedStyle(el, pseudo);
+      if (ps.content !== "none" && ps.content !== "normal" && ps.position === "absolute" && paints(ps) &&
+        parseFloat(ps.width) >= el.offsetWidth * 0.9 && parseFloat(ps.height) >= el.offsetHeight * 0.8) return pseudo.slice(2);
+    }
+    return "";
+  }
+  function messageRows(main) {
+    const rows = main.querySelectorAll(".message-in, .message-out");
+    if (rows.length) return Array.from(rows);
+    return Array.from(main.querySelectorAll("[data-id]")).filter(el => !el.parentElement.closest("#main [data-id]") && el.querySelector("[data-pre-plain-text], .copyable-text, audio, video, img"));
+  }
+  /** Element o wymiarach dymka: od treści w górę, dopóki nie zajmie całego wiersza. */
+  function bubbleBox(row, rowRect) {
+    let el = row.querySelector("[data-pre-plain-text], .copyable-text");
+    if (!el) return null;
+    let best = null;
+    for (; el && el !== row; el = el.parentElement) {
+      const r = el.getBoundingClientRect();
+      if (r.width >= 40 && r.height >= 22 && r.width < rowRect.width * 0.965) best = el;
+    }
+    return best;
+  }
+  function sideOf(row, rect, rowRect) {
+    if (row.classList.contains("message-out")) return "out";
+    if (row.classList.contains("message-in")) return "in";
+    const id = row.getAttribute("data-id") || "";
+    if (id.startsWith("true_")) return "out";
+    if (id.startsWith("false_")) return "in";
+    return rect.left - rowRect.left > rowRect.right - rect.right ? "out" : "in";
+  }
   const tries = new WeakMap();
-  function markBubble(msg) {
-    if (msg.querySelector("[data-wak-th-b]")) return;
-    const n = tries.get(msg) || 0;
-    if (n >= 4) return;
-    tries.set(msg, n + 1);
-    const queue = [msg];
-    for (let i = 0; i < queue.length && i < 24; i++) {
-      const el = queue[i];
-      if (i && el.offsetWidth >= 40 && el.offsetHeight >= 26 && isOpaque(el)) {
-        el.setAttribute("data-wak-th-b", msg.classList.contains("message-out") ? "out" : "in");
-        return;
-      }
-      for (const child of el.children) if (child.tagName === "DIV" || child.tagName === "SPAN") queue.push(child);
+  function markBubble(row) {
+    if (row.querySelector("[data-wak-th-b]")) return;
+    const rowRect = row.getBoundingClientRect();
+    const n = tries.get(row) || 0;
+    if (rowRect.width < 60 || rowRect.height < 20 || n >= 4) return; // jeszcze nieułożony albo bez dymka
+    tries.set(row, n + 1);
+    const box = bubbleBox(row, rowRect), boxRect = box?.getBoundingClientRect();
+    let found = null, area = 0, kind = "";
+    for (const el of Array.from(row.querySelectorAll("div, span")).slice(0, 80)) {
+      const r = el.getBoundingClientRect();
+      if (r.width < 40 || r.height < 26 || r.width * r.height <= area * 1.02) continue;
+      if (boxRect && (r.width < boxRect.width * 0.9 || r.height < boxRect.height * 0.8)) continue;
+      if (r.width >= rowRect.width * 0.98 && (!boxRect || r.width > boxRect.width * 1.1)) continue; // tło całego wiersza
+      const k = paintKind(el);
+      if (k) { found = el; kind = k; area = r.width * r.height; }
+    }
+    if (!found && box) { found = box; kind = "box"; }
+    if (!found) return;
+    const rect = found.getBoundingClientRect();
+    found.setAttribute("data-wak-th-b", sideOf(row, rect, rowRect));
+    found.setAttribute("data-wak-th-k", kind);
+    for (const svg of row.querySelectorAll("svg")) {
+      const holder = svg.closest("[data-icon]"), r = svg.getBoundingClientRect();
+      const named = /tail/i.test((holder?.getAttribute("data-icon") || "") + (svg.querySelector("title")?.textContent || ""));
+      const beside = r.width > 0 && r.width <= 14 && r.height <= 20 && Math.abs(r.top - rect.top) <= 4 &&
+        (Math.abs(r.left - rect.right) <= 4 || Math.abs(r.right - rect.left) <= 4);
+      if (!named && !beside) continue;
+      svg.setAttribute("data-wak-th-tail", found.getAttribute("data-wak-th-b"));
+      found.setAttribute("data-wak-th-corner", "");
     }
   }
   function markWall(main) {
@@ -252,7 +307,7 @@
       if (el.offsetWidth < main.offsetWidth * 0.8 || el.offsetHeight < main.offsetHeight * 0.5) continue;
       if (!getComputedStyle(el).backgroundImage.includes("url(")) continue;
       el.setAttribute("data-wak-th-wall", "");
-      for (let p = el.parentElement; p && p !== main; p = p.parentElement) if (isOpaque(p)) p.setAttribute("data-wak-th-chat", "");
+      for (let p = el.parentElement; p && p !== main; p = p.parentElement) if (alpha(getComputedStyle(p).backgroundColor) > 0.5) p.setAttribute("data-wak-th-chat", "");
       return;
     }
   }
@@ -260,10 +315,46 @@
     const main = document.getElementById("main");
     if (!main || !root.classList.contains("wak-th-on")) return;
     markWall(main);
-    main.querySelectorAll(".message-in, .message-out").forEach(markBubble);
+    messageRows(main).forEach(markBubble);
   }
+
+  /** Budowa dymka do zgłoszenia błędu: znaczniki, wymiary i kolory. Nigdy treść ani numery. */
+  function report() {
+    const main = document.getElementById("main"), lines = ["Theme Studio 1.1 · " + (navigator.userAgent.match(/Chrome\/\d+/) || ["?"])[0]];
+    const rows = main ? messageRows(main) : [];
+    lines.push("wiersze: " + rows.length + " · oznaczone: " + (main?.querySelectorAll("[data-wak-th-b]").length || 0));
+    for (const side of ["message-in", "message-out"]) {
+      const row = rows.filter(r => r.classList.contains(side)).pop() || (side === "message-out" ? rows.at(-1) : null);
+      if (!row) { lines.push(side + ": brak"); continue; }
+      lines.push(side + ":");
+      const walk = (el, depth) => {
+        if (depth > 8 || lines.length > 70) return;
+        const cs = getComputedStyle(el), r = el.getBoundingClientRect();
+        const icon = (el.getAttribute("data-icon") || "").replace(/[^\w-]/g, "").slice(0, 24);
+        lines.push(" ".repeat(depth) + el.tagName.toLowerCase() + " " + Math.round(r.width) + "x" + Math.round(r.height) + " bg=" + cs.backgroundColor +
+          (cs.backgroundImage !== "none" ? " obraz=" + cs.backgroundImage.split("(")[0] : "") + " r=" + cs.borderTopLeftRadius + (icon ? " ikona=" + icon : "") +
+          (el.dataset.wakThB ? " <" + el.dataset.wakThB + "/" + el.dataset.wakThK + ">" : ""));
+        for (const child of el.children) if (child.tagName === "DIV" || child.tagName === "SPAN") walk(child, depth + 1);
+      };
+      walk(row, 0);
+    }
+    return lines.join("\n");
+  }
+  async function copyReport() {
+    const text = report();
+    try { await navigator.clipboard.writeText(text); toast("Skopiowano raport"); }
+    catch (_) {
+      const area = make("textarea", { value: text, readOnly: true, style: "position:fixed;left:-9999px;top:0" });
+      shadow.append(area);
+      area.select();
+      toast(document.execCommand("copy") ? "Skopiowano raport" : "Nie udało się skopiować raportu");
+      area.remove();
+    }
+  }
+
   let markFrame = 0;
   new MutationObserver(records => {
+    if (host) lockInputs(); // WhatsApp mógł narysować pole pisania od nowa
     if (markFrame || !root.classList.contains("wak-th-on")) return;
     if (!records.some(r => r.addedNodes.length && (r.target.id === "main" || r.target.closest?.("#main") || document.getElementById("main")))) return;
     markFrame = requestAnimationFrame(() => { markFrame = 0; mark(); }); // przed narysowaniem klatki
@@ -288,7 +379,7 @@
     :host{all:initial;position:fixed;left:0;right:0;bottom:0;z-index:2147483200;display:block;font-family:system-ui,Roboto,sans-serif}
     *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
     .sheet{background:#141b26;color:#eef4fa;border-radius:20px 20px 0 0;border-top:1px solid #2c3a52;box-shadow:0 -10px 34px rgba(0,0,0,.55);
-      display:flex;flex-direction:column;max-height:62vh;max-height:62dvh;padding-bottom:env(safe-area-inset-bottom,0)}
+      display:flex;flex-direction:column;max-height:56vh;max-height:56dvh;padding-bottom:env(safe-area-inset-bottom,0)}
     .sheet.low .body,.sheet.low .tabs{display:none}
     header{display:flex;align-items:center;gap:8px;padding:10px 12px 8px 18px}
     h2{font-size:17px;font-weight:600;margin:0;flex:1}
@@ -331,6 +422,27 @@
   const TABS = [["themes", "Motywy"], ["colors", "Kolory"], ["bubbles", "Dymki"], ["text", "Tekst"]];
   let host = null, shadow = null, tab = "themes", openColor = "", low = false;
 
+  // WhatsApp po każdym dotknięciu wraca do pola pisania, a Android otwiera wtedy klawiaturę.
+  // Na czas edycji pola strony są nieaktywne (inert), więc nie mogą przejąć zaznaczenia.
+  let unlockTimer = 0;
+  function lockInputs() {
+    document.querySelectorAll('#main footer, #app [contenteditable="true"], #app input, #app textarea').forEach(el => {
+      if (el.inert) return;
+      el.inert = true;
+      el.setAttribute("data-wak-th-inert", "");
+    });
+  }
+  function unlockInputs() {
+    unlockTimer = 0;
+    document.querySelectorAll("[data-wak-th-inert]").forEach(el => {
+      el.inert = false;
+      el.removeAttribute("data-wak-th-inert");
+    });
+  }
+  document.addEventListener("focusin", e => {
+    if ((host || unlockTimer) && e.target !== host && e.target?.closest?.("#app") && (e.target.isContentEditable || /^(INPUT|TEXTAREA)$/.test(e.target.tagName))) e.target.blur();
+  }, true);
+
   function preview(change) {
     draft = normalize({ ...draft, ...change });
     apply(draft);
@@ -345,17 +457,25 @@
     apply(draft);
     host.remove();
     host = shadow = null;
+    unlockTimer = setTimeout(unlockInputs, 700); // dopiero po spóźnionym powrocie WhatsAppa do pola
     openColor = "";
     low = false;
     root.classList.remove("wak-theme-open");
   }
   function open() {
     if (host) return true;
+    clearTimeout(unlockTimer);
+    unlockTimer = 0;
+    document.activeElement?.blur?.(); // zamyka klawiaturę, jeśli była otwarta
+    lockInputs();
     readPageVars();
     draft = { ...state.theme };
     apply(draft);
     host = make("div", { id: HOST_ID });
     shadow = host.attachShadow({ mode: "open" });
+    // Przyciski nie zabierają zaznaczenia, a pisanie w edytorze nie trafia do WhatsAppa.
+    shadow.addEventListener("mousedown", e => { if (!e.target.closest("input")) e.preventDefault(); });
+    for (const name of ["keydown", "keypress", "keyup", "beforeinput", "input", "paste"]) host.addEventListener(name, e => e.stopPropagation());
     document.body.appendChild(host);
     root.classList.add("wak-theme-open");
     render();
@@ -440,7 +560,9 @@
     bubbles: () => ["out", "in"].flatMap(colorRow).concat(
       make("h3", {}, "Zaokrąglenie dymków"),
       slider("Rogi", draft.radius ?? 8, 0, 24, 1, " px", v => preview({ radius: v })),
-      make("button", { type: "button", class: "ghost", onclick: () => { preview({ radius: null }); render(); } }, "Zaokrąglenie bez zmian")),
+      make("button", { type: "button", class: "ghost", onclick: () => { preview({ radius: null }); render(); } }, "Zaokrąglenie bez zmian"),
+      make("p", { class: "note" }, "Dymek się nie zmienia? Skopiuj raport i wyślij go do poprawki. Nie ma w nim treści rozmów."),
+      make("button", { type: "button", class: "ghost", "data-act": "report", onclick: copyReport }, "Kopiuj raport techniczny")),
     text: () => [
       make("h3", {}, "Czcionka"),
       make("div", { class: "chips" }, ...Object.entries(FONTS).map(([key, [title, family]]) => make("button", { type: "button",
