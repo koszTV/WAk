@@ -58,7 +58,7 @@ class MainActivity : AppCompatActivity() {
     private var injectedGeneration = -1L
     private var callDiagnostics: CallDiagnosticsDialog? = null
     private lateinit var callIsolation: CallIsolationExperiment
-    private var callMic = CallMic.RAW
+    private var callMic = CallMic.AUTO
     private var callBanner: CallLiveBanner? = null
     private var callAudioRoute: CallAudioRouteSession? = null
     private var callMicMonitor: CallMicMonitor? = null
@@ -1004,7 +1004,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         // Not persisted: crashes, process restarts and ordinary recreations default to OFF.
         private var pendingCallCompatibility: Boolean? = null
-        private var pendingCallMic: CallMic = CallMic.RAW
+        private var pendingCallMic: CallMic = CallMic.AUTO
         private const val WA_URL = "https://web.whatsapp.com"
         private const val NOTIF_CHANNEL_ID = "wak_messages"
         private const val BG_HEARTBEAT_MS = 10_000L

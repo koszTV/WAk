@@ -10,9 +10,10 @@
   // with Android RECORD_AUDIO already granted. Other origins/permissions unchanged.
   const adaptPermission = false;
   const systemMic = false;
-  // Default variant: no echo cancellation, noise suppression or gain control. On
-  // Android 14+ Chromium can deliver all-zero microphone samples while any of them
-  // is on (Chromium issue 502356103).
+  // Default variant: phones differ in which settings give real sound. Some deliver only
+  // zeros with processing (Chromium issue 502356103), others only without it. Open the
+  // microphone, check for real samples and hand the page the first one that works.
+  const autoMic = false;
   const rawMic = false;
   const own3A = new WeakSet(); // constraints of WAk's own explicit comparison test
   // Same local measurement as the manual one, started by itself during a call.
@@ -108,9 +109,60 @@
     for (const key of Object.keys(constraints)) if (/^goog/.test(key)) delete constraints[key];
     return Object.assign(constraints, { echoCancellation: false, noiseSuppression: false, autoGainControl: false });
   }
-  // The page could switch the processing back on for a running call.
-  if (rawMic) patch(window.MediaStreamTrack?.prototype, "applyConstraints", original => function (...args) {
-    if (observed.has(this) && args[0]) try { args[0] = plainAudio(args[0]); } catch (_) {}
+  const PROCESSING = ["echoCancellation", "noiseSuppression", "autoGainControl"];
+  const allSet = value => Object.fromEntries(PROCESSING.map(key => [key, value]));
+  const picked = new WeakMap(); // track -> processing that was checked to give sound
+  /** True as soon as one sample is not exactly zero. Unknown counts as working. */
+  async function hasSamples(stream) {
+    let ctx;
+    try {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      ctx = new Audio();
+      own.add(ctx);
+      await Promise.race([ctx.resume(), new Promise(r => setTimeout(r, 600))]);
+      if (ctx.state !== "running") return true;
+      const analyser = ctx.createAnalyser(), buffer = new Float32Array(analyser.fftSize = 1024);
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      for (const until = Date.now() + 1000; Date.now() < until;) {
+        analyser.getFloatTimeDomainData(buffer);
+        const real = buffer.some(sample => sample !== 0);
+        buffer.fill(0);
+        if (real) return true;
+        await new Promise(r => setTimeout(r, 80));
+      }
+      return false;
+    } catch (_) { return true; }
+    finally { try { ctx?.close()?.catch?.(() => {}); } catch (_) {} }
+  }
+  async function openWorking(self, original, input) {
+    const open = ask => Reflect.apply(original, self, [ask]);
+    const tries = [["system", { ...input, audio: allSet(true) }], ["page", input], ["raw", { ...input, audio: allSet(false) }]];
+    const keep = (stream, name) => {
+      add("capture:auto-" + name);
+      if (name !== "page") for (const track of stream.getAudioTracks()) picked.set(track, allSet(name === "system"));
+      return stream;
+    };
+    // Reopening would make the camera blink, so a video call takes the first variant.
+    if (input.video) return keep(await open(tries[0][1]), "system");
+    let failure = null;
+    for (const [name, ask] of tries) {
+      let stream;
+      try { stream = await open(ask); } catch (e) {
+        failure ||= e;
+        if (e?.name === "NotAllowedError" || e?.name === "SecurityError") throw e;
+        continue;
+      }
+      if (await hasSamples(stream)) return keep(stream, name);
+      add("capture:auto-zero");
+      stream.getTracks().forEach(track => track.stop());
+    }
+    if (failure) throw failure;
+    return keep(await open(tries[0][1]), "system"); // nothing better, the page still gets a microphone
+  }
+  // The page could change the processing of a running call to one that gives no sound.
+  if (rawMic || autoMic) patch(window.MediaStreamTrack?.prototype, "applyConstraints", original => function (...args) {
+    if (rawMic && observed.has(this) && args[0]) try { args[0] = plainAudio(args[0]); } catch (_) {}
+    if (picked.has(this) && args[0]) try { args[0] = { ...plainAudio(args[0]), ...picked.get(this) }; } catch (_) {}
     return Reflect.apply(original, this, args);
   });
   // Return the original capture promise; never request capture ourselves.
@@ -144,7 +196,7 @@
       } catch (_) {}
     }
     let result;
-    try { result = Reflect.apply(original, this, args); }
+    try { result = audio && autoMic ? openWorking(this, original, args[0]) : Reflect.apply(original, this, args); }
     catch (e) { if (audio) { forget(); add("capture-error:" + errorKind(e)); } throw e; }
     if (audio) try {
       result.then(stream => {
@@ -225,13 +277,14 @@
   patch(window.MediaStreamTrack?.prototype, "clone", original => function (...args) {
     const clone = Reflect.apply(original, this, args);
     if (observed.has(this)) try { watch(clone); } catch (_) {}
+    if (picked.has(this)) try { picked.set(clone, picked.get(this)); } catch (_) {}
     return clone;
   });
   // Where the captured audio goes next. Observes objects the page creates itself:
   // no new connection, no changed argument, no SDP/address/content is read out.
   const peers = new Set(), inputs = new Set();
   const own = new WeakSet();
-  let worklets = 0, lastOutbound = null;
+  let worklets = 0, lastOutbound = null, lastZero = -1;
   const keep = (set, value) => {
     if (set.size >= 16) set.delete(set.values().next().value);
     set.add(value);
@@ -335,7 +388,7 @@
         // One silent check may just be a pause in talking.
         const best = lastCall?.signal === "signal-present" ? "signal-present" : signal;
         if (!lastCall || signal === "signal-present" || lastCall.signal !== "signal-present")
-          lastCall = { signal: best, checks: (lastCall?.checks || 0) + 1, outbound: lastOutbound };
+          lastCall = { signal: best, checks: (lastCall?.checks || 0) + 1, outbound: lastOutbound, zero: lastZero };
         else lastCall.checks++;
         lastOutbound = manual;
       }
@@ -394,6 +447,7 @@
       }
       if (state?.cancelled) return "cancelled";
       if (sampled < 3) return "no-live-track";
+      lastZero = Math.round(100 * zero / sampled);
       return loud >= 2 ? "signal-present" : zero >= sampled * .9 ? "signal-zero" : "signal-silent";
     } catch (_) { return "signal-unavailable"; }
     finally {

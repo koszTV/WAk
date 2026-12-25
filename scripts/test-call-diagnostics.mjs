@@ -408,6 +408,45 @@ assert.equal(rawArgs, testAsk, 'the explicit comparison can open the processed v
 await rawNavigator.mediaDevices.getUserMedia({ video: true });
 assert.deepEqual(clean(rawArgs), { video: true }, 'camera only is untouched');
 console.log('Raw microphone: processing off, other constraints and camera kept.');
+// Automatic variant: hands over the first setting with real samples. A phone report showed
+// 100% zeros without processing and real sound with it; other phones are the other way round.
+const autoMicSource = traceSource.replace('const autoMic = false;', 'const autoMic = true;');
+const tryPhone = async works => {
+  const asked = [], stopped = [];
+  let clockNow = 0, current;
+  class AutoTrack extends FakeAudioTrack { constructor(name) { super(); this.name = name; } stop() { stopped.push(this.name); } applyConstraints(value) { this.applied = value; } }
+  class AutoAudio { constructor() { this.state = 'running'; } async resume() {} async close() {}
+    createMediaStreamSource(stream) { current = stream; return { connect() {} }; }
+    createAnalyser() { return { getFloatTimeDomainData(buffer) { buffer.fill(current.sound ? .01 : 0); } }; } }
+  const w = { MediaStreamTrack: AutoTrack, AudioContext: AutoAudio };
+  w.top = w;
+  const nav = { mediaDevices: { getUserMedia: async arg => {
+    const ec = arg.audio.echoCancellation, name = arg.audio.deviceId ? 'page' : ec ? 'system' : 'raw';
+    asked.push(name);
+    if (works === 'denied') throw Object.assign(Error(secret), { name: 'NotAllowedError' });
+    if (works === 'busy' && name === 'system') throw Object.assign(Error(secret), { name: 'NotReadableError' });
+    const track = new AutoTrack(name);
+    return { sound: works === name || works === 'busy', track, getAudioTracks: () => [track], getTracks: () => [track] };
+  } } };
+  runInNewContext(autoMicSource, { window: w, navigator: nav, location: traceContext.location, Date: { now: () => clockNow }, setTimeout(fn, ms) { if (ms === 80) clockNow += ms; return setTimeout(fn, 0); } });
+  const request = { audio: { deviceId: 'x', echoCancellation: true } };
+  const got = await nav.mediaDevices.getUserMedia(request).catch(e => e);
+  assert.equal(request.audio.deviceId, 'x');
+  return { asked, stopped, got, events: clean(w.__wakCallAudioTraceV1()).events.filter(e => e.startsWith('capture:auto')) };
+};
+let phone = await tryPhone('system');
+assert.deepEqual([phone.asked, phone.stopped, phone.events], [['system'], [], ['capture:auto-system']], 'a working microphone is opened once');
+phone.got.track.applyConstraints({ echoCancellation: false, channelCount: 1 });
+assert.deepEqual(clean(phone.got.track.applied), { echoCancellation: true, channelCount: 1, noiseSuppression: true, autoGainControl: true }, 'the page cannot switch to a silent setting');
+phone = await tryPhone('raw');
+assert.deepEqual([phone.asked, phone.stopped, phone.got.track.name], [['system', 'page', 'raw'], ['system', 'page'], 'raw']);
+phone = await tryPhone('none');
+assert.deepEqual([phone.asked, phone.got.track.name], [['system', 'page', 'raw', 'system'], 'system'], 'the page still gets a microphone');
+phone = await tryPhone('busy');
+assert.equal(phone.got.track.name, 'page');
+phone = await tryPhone('denied');
+assert.deepEqual([phone.asked, phone.got.name], [['system'], 'NotAllowedError'], 'a refusal is final');
+console.log('Automatic microphone: first setting with real samples, one open microphone at a time, refusal respected.');
 console.log('Automatic call check: opt-in, three short local checks, kept after the call, no second capture.');
 
 // Grey call button: a tap only explains; working buttons and other controls are left alone.

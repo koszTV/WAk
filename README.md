@@ -187,3 +187,11 @@ A phone recording of 1.1.13 showed a connected call in which the other person he
 ## Theme Studio — separate button colours (plugin update, no new APK)
 
 **Kolory** now has **Wyślij i mikrofon**, **Nowy czat na dole** and **Nowy czat u góry**. Left empty, each follows the main colour. The drawing on a button gets a readable colour automatically. WhatsApp's own top button is recognised by its shape and place, not by name. Empty margins of own icons are cropped when shown, including icons added earlier; the stored image is unchanged.
+
+## WAk 1.1.15 — microphone chosen by real sound
+
+The comparison test on the owner's phone (WebView 159, API 37) gave 100% zero samples without processing and real sound with it, the opposite of the 1.1.14 assumption. The 1.1.14 default therefore could not work on that phone.
+
+- New default **Automatyczny**: call mode opens the microphone, waits up to a second for a sample that is not exactly zero and hands WhatsApp the first setting that works (processed, WhatsApp's own, unprocessed). One microphone is open at a time, a refusal is final, and the page cannot switch the running call to another processing. Video calls take the processed variant without retries.
+- The call bar also shows whether WhatsApp reads the microphone (running, suspended, not seen) and the share of empty samples.
+- Working capture in this test does not yet prove that the other person hears the user; earlier versions already used processing. The bar is meant to show where the sound stops.
