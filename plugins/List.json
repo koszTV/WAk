@@ -50,7 +50,7 @@
   {
     "name": "Theme Studio 🎨",
     "file": "theme-studio.js",
-    "description": "Edytor wyglądu: kolory, dymki, czcionka, własna tapeta i ikonki",
+    "description": "Edytor wyglądu: kolory, dymki, czcionka, tapeta, ikonki, osobny wygląd rozmowy i kopia",
     "tool": "Otwórz edytor wyglądu",
     "optional": true,
     "enabled": true

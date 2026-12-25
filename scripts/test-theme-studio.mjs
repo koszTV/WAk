@@ -133,7 +133,7 @@ localStorage.setItem(KEY, '{"theme":{"out":"red;}body{display:none","app":"#ffff
     act.setAttribute('aria-label', 'Wiadomość głosowa'); act.innerHTML = svg('wds-ic-mic'); await wait(120); act.dataset.wakForceSend = '1'; check(pic('#act') !== micPic, 'forced send state'); delete act.dataset.wakForceSend;
 
     // Own wallpaper: local database, survives a colour preset, removed when unused.
-    const stored = () => new Promise(ok => { const r = indexedDB.open('wak_theme_images', 1); r.onupgradeneeded = () => r.result.createObjectStore('img'); r.onsuccess = () => { const q = r.result.transaction('img').objectStore('img').getAll(); q.onsuccess = () => { r.result.close(); ok(q.result); }; }; });
+    const stored = () => new Promise(ok => { const r = indexedDB.open('wak_theme_images', 1); r.onupgradeneeded = () => r.result.createObjectStore('img'); r.onsuccess = () => { const q = r.result.transaction('img').objectStore('img').getAll(); q.onsuccess = () => { r.result.close(); ok(q.result.filter(x => x.blob)); }; }; });
     const until = async (f, why) => { for (let i = 0; i < 200; i++) { if (f()) return; await wait(50); } check(false, why); };
     const canvas = document.createElement('canvas'); canvas.width = 3000; canvas.height = 6000; canvas.getContext('2d').fillRect(0, 0, 3000, 6000);
     const photo = await new Promise(ok => canvas.toBlob(ok, 'image/jpeg'));
@@ -146,6 +146,36 @@ localStorage.setItem(KEY, '{"theme":{"out":"red;}body{display:none","app":"#ffff
     tap('[data-act=save]'); let kept = await stored(); check(kept.length === 1 && kept[0].w === 1200 && kept[0].h === 2400, 'photo not stored or not reduced ' + kept.length);
     open(); tap('[data-tab=wall]'); tap('[data-act=wall-off]'); check(!pic('#main').includes('url('), 'photo not removed'); tap('[data-act=cancel]'); check(pic('#main').includes('url('), 'cancel lost the photo'); await wait(100); check((await stored()).length === 1, 'cancel deleted the photo');
     open(); tap('[data-tab=themes]'); text('Jak w WhatsAppie'); tap('[data-act=save]'); await wait(200); check((await stored()).length === 0 && !document.querySelector('html.wak-th-on') && pic('#act') === 'none', 'full reset');
+
+    // Backup file: everything comes back after a reinstall, nothing unknown gets in.
+    let file = null; window.WAk.saveBase64File = (data, name, mime) => { file = { data, name, mime }; };
+    open(); tap('[data-act=backup]'); await until(() => file, 'no backup file'); check(/^WAk-wyglad-\\d{4}-\\d\\d-\\d\\d_\\d{4}\\.json$/.test(file.name) && ui().textContent.includes('jest aktualna'), 'backup name or status ' + file.name);
+    text('Fiolet'); file = null; tap('[data-act=backup]'); await wait(60); check(!file && toasts.at(-1).includes('Najpierw'), 'backup of unsaved changes'); tap('[data-act=save]');
+    open(); tap('[data-tab=wall]'); give('[data-act=wall-file]', new File([photo], 'a.jpg', { type: 'image/jpeg' })); await until(() => pic('#main').includes('url('), 'photo');
+    tap('[data-tab=icons]'); tap('[data-slot=more]'); tap('[aria-label="Ikonka ⚙️"]'); tap('[data-act=save]');
+    open(); tap('[data-tab=themes]'); check(ui().textContent.includes('coś się zmieniło'), 'outdated backup not reported'); tap('[data-act=backup]'); await until(() => file, 'second backup');
+    const bytes = Uint8Array.from(atob(file.data.split(',')[1]), c => c.charCodeAt(0)), raw = JSON.parse(new TextDecoder().decode(bytes)); check(raw.saved.some(x => x.name === '<b>Mój</b>') && Object.keys(raw.images).length === 1 && raw.theme.i_more === 'e:⚙️', 'backup content');
+    tap('[data-tab=themes]'); text('Jak w WhatsAppie'); tap('[data-act=save]'); localStorage.removeItem(KEY); await wait(150); check((await stored()).length === 0, 'photo left');
+    open(); give('[data-act=restore-file]', new File(['{"app":"x"}'], 'x.json')); await until(() => toasts.at(-1).includes('To nie jest plik'), 'foreign file accepted');
+    const evil = structuredClone(raw), pid = Object.keys(raw.images)[0]; evil.theme.out = 'red;}'; evil.extra = 1; evil.chats = { '../x': { out: '#ffffff' }, abcdef12: { out: '#facc15', accent: '#ffffff' } }; evil.places = { wak_ghost_mode_cfg_v1: { x: 1, y: 1 }, wak_ghost_mode_pos_v1: { x: 44, y: 55, z: 1 } }; evil.images.zlyobraz1 = { w: 9, h: 9, data: 'data:text/html;base64,PGI+' };
+    give('[data-act=restore-file]', new File([JSON.stringify(evil)], 'b.json')); await until(() => ui().querySelector('[data-act=restore]'), 'no restore question'); check(!pic('#main').includes('url('), 'restored without asking');
+    tap('[data-act=restore]'); await until(() => toasts.at(-1) === 'Wczytano kopię wyglądu', 'restore'); tap('[data-act=cancel]');
+    const back = JSON.parse(localStorage.getItem(KEY)); check(pic('#main').includes('url(') && pic('#mm').startsWith('url(') && back.theme.wall === pid && back.theme.out === null && back.saved.length === 2, 'look not restored');
+    check(JSON.stringify(back.chats) === '{"abcdef12":{"out":"#facc15"}}' && !localStorage.getItem('wak_ghost_mode_cfg_v1') && localStorage.getItem('wak_ghost_mode_pos_v1') === '{"x":44,"y":55}' && (await stored()).length === 1, 'unknown data restored');
+    const twin = await new Promise(ok => { const r = indexedDB.open('wak_theme_images', 1); r.onsuccess = () => { const q = r.result.transaction('img').objectStore('img').get('_state'); q.onsuccess = () => { r.result.close(); ok(q.result); }; }; }); check(JSON.stringify(twin.theme) === JSON.stringify(back.theme), 'second copy of the settings');
+
+    // One conversation with its own look.
+    let active = { id: { _serialized: '48123456789@c.us' }, formattedTitle: 'Ola' }; const all = [active, { id: { _serialized: '1-2@g.us' }, formattedTitle: 'Praca' }];
+    window.require = n => { if (n === 'WAWebCollections') return { Chat: { getActive: () => active, getModelsArray: () => all } }; throw Error(n); };
+    await wait(1600); open(); check(!ui().querySelector('[data-scope]'), 'chat choice without an open chat'); text('Jak w WhatsAppie'); tap('[data-act=save]');
+    document.documentElement.classList.add('wak-mode-chat'); const move = async to => { active = to; add('mx' + Math.random(), 'in'); await wait(30); };
+    open(); text('Granat'); tap('[data-scope=chat]'); check(ui().querySelector('[data-scope=all]').getAttribute('aria-pressed') === 'true' && toasts.at(-1).includes('Najpierw'), 'unsaved changes lost'); tap('[data-act=save]');
+    open(); tap('[data-scope=chat]'); check(ui().querySelectorAll('[role=tab]').length === 3 && ui().textContent.includes('Tylko: Ola'), 'chat scope'); tap('[data-tab=bubbles]'); tap('[data-color=out]'); tap('[aria-label="Kolor #facc15"]'); tap('[data-act=save]');
+    const own2 = JSON.parse(localStorage.getItem(KEY)); check(own2.theme.out === '#17457a' && !JSON.stringify(own2).includes('48123456789') && Object.values(own2.chats).some(c => JSON.stringify(c) === '{"out":"#facc15"}'), 'only the difference, no number');
+    check(css('#m2 .b', 'backgroundColor') === 'rgb(250, 204, 21)', 'own look'); await move(all[1]); check(css('#m2 .b', 'backgroundColor') === 'rgb(23, 69, 122)', 'look leaks to another chat'); await move(all[0]); check(css('#m2 .b', 'backgroundColor') === 'rgb(250, 204, 21)', 'own look not back');
+    open(); tap('[data-tab=themes]'); check(ui().textContent.includes('Rozmowy z własnym wyglądem'), 'list of chats'); tap('[data-scope=chat]'); tap('[data-act=same]'); tap('[data-act=save]'); check(css('#m2 .b', 'backgroundColor') === 'rgb(23, 69, 122)' && Object.keys(JSON.parse(localStorage.getItem(KEY)).chats).length === 1, 'own look not removed');
+    open(); tap('[data-tab=themes]'); text('Jak w WhatsAppie'); while (ui().querySelector('[aria-label="Usuń wygląd rozmowy"]')) tap('[aria-label="Usuń wygląd rozmowy"]'); tap('[data-act=save]'); document.documentElement.classList.remove('wak-mode-chat'); delete window.require; delete window.WAk.saveBase64File;
+    document.querySelectorAll('[id^=mx]').forEach(e => e.parentElement.remove()); await wait(200); check(!document.querySelector('html.wak-th-on') && (await stored()).length === 0, 'clean end');
     bar.remove(); act.remove(); document.querySelectorAll('[data-wak-th-photo]').forEach(e => e.removeAttribute('data-wak-th-photo'));
 
     // Real bubbles are built in several ways; a phone recording showed 1.1.11 missing them.
@@ -200,5 +230,5 @@ try {
   server.close();
   server.closeAllConnections();
   assert.match(out, /<body[^>]*data-result="pass"/, (/<body[^>]*>/.exec(out) || ['no page'])[0]);
-  console.log('Theme Studio: validated values, live colours, WhatsApp theme lock, own wallpaper and icons, readable text, save, cancel and exact reset, no idle work.');
+  console.log('Theme Studio: validated values, live colours, WhatsApp theme lock, own wallpaper and icons, backup and restore, own look for one chat, readable text, save, cancel and exact reset, no idle work.');
 } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }

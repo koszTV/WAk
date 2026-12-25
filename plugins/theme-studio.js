@@ -69,7 +69,7 @@
   };
   // Przyciski, którym można dać własną ikonkę. "find" rozpoznaje przycisk WhatsAppa po nazwie.
   const ICONS = {
-    back: { label: "Wyjście z czatu", at: "#wak-back-btn", emoji: ["🚪", "⬅️", "🔙", "🏠", "❌"] },
+    back: { label: "Wyjście z czatu", at: "#wak-back-btn", emoji: ["🚪", "⬅️", "👈", "🏠", "❌"] },
     video: { label: "Rozmowa wideo", emoji: ["🎥", "📹", "🎬", "👀", "🤳"] },
     call: { label: "Rozmowa głosowa", emoji: ["📞", "☎️", "📱", "🔔", "🗣️"] },
     more: { label: "Menu czatu", emoji: ["⚙️", "🔧", "📋", "➕", "🍔"] },
@@ -145,22 +145,85 @@
   const same = (a, b) => Object.keys(DEFAULTS).every(k => a[k] === b[k]);
   const cleanName = v => String(v || "").replace(/\s+/g, " ").trim().slice(0, 24);
 
+  // Rozmowa może mieć własne dymki i tło; reszta wyglądu jest wspólna.
+  const CHAT_KEYS = ["chat", "in", "out", "wall", "dim", "pattern"];
+  const CHAT_ID = /^[a-z0-9]{6,12}$/;
+  const pick = (obj, keys) => Object.fromEntries(keys.filter(k => Object.hasOwn(obj, k)).map(k => [k, obj[k]]));
+  const normalizeChat = raw => raw && typeof raw === "object" ? pick(normalize(raw), CHAT_KEYS.filter(k => Object.hasOwn(raw, k))) : {};
+  const plain = v => !!v && typeof v === "object" && !Array.isArray(v);
+  function parseState(raw) {
+    const saved = Array.isArray(raw?.saved) ? raw.saved.slice(0, 12)
+      .map(it => ({ name: cleanName(it?.name), theme: normalize(it?.theme) })).filter(it => it.name) : [];
+    const seen = Object.fromEntries(["in", "out"].map(k => [k, raw?.seen?.[k]]).filter(([, v]) => HEX.test(v)));
+    const chats = Object.fromEntries(Object.entries(plain(raw?.chats) ? raw.chats : {}).slice(0, 200).filter(([id]) => CHAT_ID.test(id))
+      .map(([id, look]) => [id, normalizeChat(look)]).filter(([, look]) => Object.keys(look).length));
+    const bak = Number.isFinite(raw?.bak?.at) && typeof raw.bak.sig === "string" ? { at: raw.bak.at, sig: raw.bak.sig.slice(0, 20) } : null;
+    return { theme: normalize(raw?.theme), saved, seen, chats, bak };
+  }
+  let hadState = false;
   function load() {
-    try {
-      const raw = JSON.parse(localStorage.getItem(KEY) || "null");
-      const saved = Array.isArray(raw?.saved) ? raw.saved.slice(0, 12)
-        .map(it => ({ name: cleanName(it?.name), theme: normalize(it?.theme) })).filter(it => it.name) : [];
-      const seen = Object.fromEntries(["in", "out"].map(k => [k, raw?.seen?.[k]]).filter(([, v]) => HEX.test(v)));
-      return { theme: normalize(raw?.theme), saved, seen };
-    } catch (_) { return { theme: normalize(null), saved: [], seen: {} }; }
+    let raw = null;
+    try { raw = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (_) {}
+    hadState = plain(raw);
+    return parseState(raw);
   }
+  const allThemes = () => [state.theme, ...state.saved.map(it => it.theme), ...Object.values(state.chats)];
   function store() {
-    try {
-      localStorage.setItem(KEY, JSON.stringify({ v: 1, theme: state.theme, saved: state.saved, seen: state.seen }));
-      return true;
-    } catch (_) { return false; }
+    const data = { v: 1, theme: state.theme, saved: state.saved, seen: state.seen, chats: state.chats, bak: state.bak };
+    // Drugi zapis: WhatsApp przy wylogowaniu może wyczyścić pierwszy.
+    table("readwrite", st => st.put(data, MIRROR)).catch(() => {});
+    try { localStorage.setItem(KEY, JSON.stringify(data)); return true; } catch (_) { return false; }
   }
+  const MIRROR = "_state";
   const state = load();
+  /** Krótki skrót tekstu. Zamiast numeru rozmówcy zapisujemy tylko taki skrót. */
+  function digest(text) {
+    let a = 0xdeadbeef, b = 0x41c6ce57;
+    for (let i = 0; i < text.length; i++) {
+      const c = text.charCodeAt(i);
+      a = Math.imul(a ^ c, 2654435761);
+      b = Math.imul(b ^ c, 1597334677);
+    }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+    b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+    return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36).padStart(6, "0");
+  }
+
+  // ------------------------------------------------------- która to rozmowa
+  let chatStore = null, chatStoreAt = -9999, activeKey = "";
+  function chatList() {
+    if (chatStore || performance.now() - chatStoreAt < 1500) return chatStore;
+    chatStoreAt = performance.now();
+    const get = name => { try { return typeof window.require === "function" ? window.require(name) : null; } catch (_) { return null; } };
+    const own = get("WAWebChatCollection"), found = get("WAWebCollections")?.Chat || own?.ChatCollection || own?.default;
+    return chatStore = typeof found?.getActive === "function" ? found : null;
+  }
+  const chatId = chat => { try { const id = chat?.id, text = typeof id === "string" ? id : id?._serialized || ""; return text.includes("@") ? digest(text) : ""; } catch (_) { return ""; } };
+  const activeChat = () => { try { return chatId(chatList()?.getActive?.()); } catch (_) { return ""; } };
+  function chatOnScreen() {
+    const main = document.getElementById("main");
+    return !!main && main.offsetWidth >= 100 && (!root.classList.contains("wak-v62") || root.classList.contains("wak-mode-chat"));
+  }
+  /** Nazwy tylko do pokazania w edytorze; nie są nigdzie zapisywane. */
+  function chatNames() {
+    const names = new Map();
+    try {
+      const list = chatList(), models = list?.getModelsArray?.() || list?._models || [];
+      for (const chat of models) { const id = chatId(chat); if (state.chats[id]) names.set(id, cleanName(chat.formattedTitle || chat.name || "")); }
+    } catch (_) {}
+    return names;
+  }
+  const lookOf = id => id && state.chats[id] ? { ...state.theme, ...state.chats[id] } : state.theme;
+  /** Wygląd zapisany dla otwartej rozmowy albo wspólny. */
+  const current = () => lookOf(activeKey);
+  function follow() {
+    if (!Object.keys(state.chats).length) return;
+    const id = activeChat();
+    if (!id || id === activeKey) return;
+    const before = JSON.stringify(current());
+    activeKey = id;
+    if (!host && JSON.stringify(current()) !== before) apply(current());
+  }
   let draft = { ...state.theme };
 
   // ------------------------------------------- własne obrazy (tylko w telefonie)
@@ -192,18 +255,23 @@
     images.set(id, { url, w: item.w, h: item.h });
   }
   async function loadImages() {
-    const ids = [...new Set([state.theme, ...state.saved.map(it => it.theme)].flatMap(usedImages))];
-    if (!ids.length) return;
+    if (!hadState) { // pierwszy zapis zniknął, a drugi został
+      try {
+        const copy = await table("readonly", st => st.get(MIRROR));
+        if (plain(copy) && !host) { Object.assign(state, parseState(copy)); hadState = true; store(); readPageVars(); follow(); }
+      } catch (_) {}
+    }
+    const ids = [...new Set(allThemes().flatMap(usedImages))];
     for (const id of ids) {
       try { const item = await table("readonly", st => st.get(id)); if (item?.blob) await remember(id, item); } catch (_) {}
     }
-    apply(host ? draft : state.theme);
+    apply(host ? draft : current());
     if (host) updateSample([]);
   }
   /** Usuwa obrazy, których nie używa żaden zapisany motyw. */
   async function dropUnused() {
     if (!images.size) return;
-    const used = new Set([state.theme, ...state.saved.map(it => it.theme), ...(host ? [draft] : [])].flatMap(usedImages));
+    const used = new Set([...allThemes(), ...(host ? [draft] : [])].flatMap(usedImages));
     for (const [id, item] of images) {
       if (used.has(id)) continue;
       images.delete(id);
@@ -243,7 +311,7 @@
       }
       const blob = await new Promise(ok => canvas.toBlob(ok, icon ? "image/png" : "image/webp", 0.86));
       if (!blob) throw new Error("obraz");
-      const known = new Set([...images.keys(), ...[state.theme, ...state.saved.map(it => it.theme)].flatMap(usedImages)]);
+      const known = new Set([MIRROR, ...images.keys(), ...allThemes().flatMap(usedImages)]);
       for (const old of await table("readonly", st => st.getAllKeys())) if (!known.has(old)) await table("readwrite", st => st.delete(old)); // po przerwanej edycji
       const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8).padEnd(6, "0"), item = { blob, w: canvas.width, h: canvas.height };
       await table("readwrite", st => st.put(item, id));
@@ -251,6 +319,57 @@
       return id;
     } finally { URL.revokeObjectURL(src); }
   }
+  // ------------------------------------------- kopia wyglądu w pliku
+  const POSITIONS = [POS_KEY, "wak_ghost_mode_pos_v1", "wak_antidelete_fab_pos_v1"]; // miejsca ruchomych ikon
+  const signature = () => digest(JSON.stringify([state.theme, state.saved, state.chats]));
+  const toDataUrl = blob => new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = fail; r.readAsDataURL(blob); });
+  async function makeBackup() {
+    const pics = {};
+    for (const id of new Set(allThemes().flatMap(usedImages))) {
+      const item = await table("readonly", st => st.get(id));
+      if (item?.blob) pics[id] = { w: item.w, h: item.h, data: await toDataUrl(item.blob) };
+    }
+    const places = {};
+    for (const key of POSITIONS) { try { const v = JSON.parse(localStorage.getItem(key) || "null"); if (Number.isFinite(v?.x) && Number.isFinite(v?.y)) places[key] = { x: v.x, y: v.y }; } catch (_) {} }
+    return JSON.stringify({ app: "WAk", type: "wyglad", v: 1, at: Date.now(), theme: state.theme, saved: state.saved, chats: state.chats, places, images: pics });
+  }
+  async function saveBackup() {
+    if (typeof window.WAk?.saveBase64File !== "function") { toast("Ta wersja WAka nie umie zapisywać plików"); return; }
+    try {
+      const text = (await makeBackup()).replace(/[\u0080-\uffff]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+      const d = new Date(), two = n => String(n).padStart(2, "0");
+      const name = `WAk-wyglad-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}_${two(d.getHours())}${two(d.getMinutes())}.json`;
+      window.WAk.saveBase64File("data:application/json;base64," + btoa(text), name, "application/json"); // o wyniku mówi aplikacja
+      state.bak = { at: Date.now(), sig: signature() };
+      store();
+      render();
+    } catch (_) { toast("Nie udało się zrobić kopii"); }
+  }
+  /** Plik kopii jest traktowany jak obcy: przechodzą tylko znane pola i zwykłe obrazy. */
+  function readBackup(text) {
+    const raw = JSON.parse(text);
+    if (raw?.app !== "WAk" || raw.type !== "wyglad" || raw.v !== 1) throw new Error("typ");
+    const next = parseState(raw), pics = new Map();
+    for (const [id, item] of Object.entries(plain(raw.images) ? raw.images : {}).slice(0, 100)) {
+      const m = /^data:(image\/(?:png|webp|jpeg));base64,([A-Za-z0-9+/=]+)$/.exec(typeof item?.data === "string" ? item.data : "");
+      if (!IMAGE_ID.test(id) || !m || m[2].length > 16e6 || ![item.w, item.h].every(n => Number.isInteger(n) && n > 0 && n <= 8192)) continue;
+      pics.set(id, { blob: new Blob([Uint8Array.from(atob(m[2]), c => c.charCodeAt(0))], { type: m[1] }), w: item.w, h: item.h });
+    }
+    const places = Object.fromEntries(POSITIONS.map(k => [k, raw.places?.[k]]).filter(([, v]) => Number.isFinite(v?.x) && Number.isFinite(v?.y)).map(([k, v]) => [k, { x: v.x, y: v.y }]));
+    return { ...next, pics, places, at: Number.isFinite(raw.at) ? raw.at : 0 };
+  }
+  async function useBackup(copy) {
+    for (const [id, item] of copy.pics) {
+      await table("readwrite", st => st.put(item, id));
+      await remember(id, item);
+    }
+    Object.assign(state, { theme: copy.theme, saved: copy.saved, chats: copy.chats });
+    activeKey = activeChat() || activeKey;
+    state.bak = { at: copy.at || Date.now(), sig: signature() };
+    for (const [key, v] of Object.entries(copy.places)) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (_) {} }
+    return store();
+  }
+
   const drawn = new Map(); // emoji -> obrazek
   function iconUrl(value) {
     if (!value) return "";
@@ -579,7 +698,7 @@
   }
   let wallDirty = true, watched = null;
   // Ukryta rozmowa nie ma wymiarów. Oznaczamy ją w chwili, gdy pojawia się na ekranie.
-  const sizeWatch = new ResizeObserver(list => { if (list.some(e => e.contentRect.width >= 100) && (wallDirty || watched?.querySelector(ROW) && !watched.querySelector("[data-wak-th-b]"))) mark(); });
+  const sizeWatch = new ResizeObserver(list => { follow(); if (list.some(e => e.contentRect.width >= 100) && (wallDirty || watched?.querySelector(ROW) && !watched.querySelector("[data-wak-th-b]"))) mark(); });
   function mark(force) {
     const main = document.getElementById("main");
     if (!main || !(force === true || root.classList.contains("wak-th-on"))) return;
@@ -634,9 +753,14 @@
     }
   }
 
-  let markFrame = 0, lessons = 0;
+  let markFrame = 0, lessons = 0, followTimer = 0;
   new MutationObserver(records => {
     if (host) lockInputs(); // WhatsApp mógł narysować pole pisania od nowa
+    if (records.some(r => r.addedNodes.length && r.target.closest?.("#app"))) {
+      follow(); // przed narysowaniem klatki, więc bez mignięcia poprzednim wyglądem
+      clearTimeout(followTimer);
+      followTimer = setTimeout(follow, 250);
+    }
     if (markFrame) return;
     const on = root.classList.contains("wak-th-on");
     if (!on && (seen.out || lessons >= 30)) return;
@@ -681,6 +805,8 @@
     .seg{display:flex;flex:1;min-width:0;background:#0c121b;border-radius:13px;padding:3px}
     .seg button{flex:1;min-height:40px;border-radius:10px;font-size:14px;color:#a9b8cc;white-space:nowrap;padding:0 4px}
     .seg [aria-pressed=true]{background:#7dd3fc;color:#08202e;font-weight:600}
+    .scope{flex:0 0 auto;margin:0 12px 8px}.scope button{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;min-height:36px;font-size:13.5px;padding:0 8px}
+    .scope [aria-pressed=true]{background:#223048;color:#fff}.sheet.low .scope{display:none}
     button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;min-height:44px;touch-action:manipulation}
     button:focus-visible,input:focus-visible{outline:2px solid #7dd3fc;outline-offset:2px}
     .ghost{padding:0 14px;border-radius:12px;background:#223048;font-size:14px}
@@ -797,9 +923,25 @@
     if ((host || unlockTimer) && e.target !== host && e.target?.closest?.("#app") && (e.target.isContentEditable || /^(INPUT|TEXTAREA)$/.test(e.target.tagName))) e.target.blur();
   }, true);
 
+  /** Zmiany dotyczą wszystkich rozmów albo tylko otwartej; wtedy rusza się tylko tło i dymki. */
+  let scope = "all", chatNow = "", chatName = "", incoming = null;
+  const base = () => scope === "chat" ? lookOf(chatNow) : state.theme;
+  const dirty = () => !same(draft, base());
+  function setScope(next) {
+    if (next === scope) return;
+    if (dirty()) { toast("Najpierw zapisz albo anuluj zmiany"); return; }
+    scope = next;
+    if (scope === "chat" && !["themes", "wall", "bubbles"].includes(tab)) tab = "wall";
+    openColor = openIcon = "";
+    draft = { ...base() };
+    apply(draft);
+    if (scope === "chat") setScreen("chat");
+    updateSample([]);
+    render();
+  }
   function setDraft(next) {
     const before = draft;
-    draft = normalize(next);
+    draft = normalize(scope === "chat" ? { ...state.theme, ...pick(normalize(next), CHAT_KEYS) } : next);
     apply(draft);
     updateSample(Object.keys(DEFAULTS).filter(k => before[k] !== draft[k]));
   }
@@ -807,10 +949,18 @@
   function close(commit) {
     if (!host) return;
     if (commit) {
-      state.theme = { ...draft };
-      toast(store() ? "Zapisano wygląd" : "Nie udało się zapisać wyglądu");
-    } else if (!same(draft, state.theme)) toast("Cofnięto niezapisane zmiany");
-    draft = { ...state.theme };
+      if (scope === "chat") {
+        // Zapamiętujemy tylko różnice, więc reszta dalej idzie za wspólnym motywem.
+        const own = pick(draft, CHAT_KEYS.filter(k => draft[k] !== state.theme[k]));
+        if (Object.keys(own).length) state.chats[chatNow] = own; else delete state.chats[chatNow];
+        activeKey = chatNow;
+      } else state.theme = { ...draft };
+      const done = scope === "chat" ? "Zapisano wygląd tej rozmowy" : state.bak ? "Zapisano wygląd" : "Zapisano wygląd. Kopię zrobisz w zakładce Motywy";
+      toast(store() ? done : "Nie udało się zapisać wyglądu");
+    } else if (dirty()) toast("Cofnięto niezapisane zmiany");
+    scope = "all";
+    incoming = null;
+    draft = { ...current() };
     apply(draft);
     host.remove();
     host = shadow = sample = sheet = null;
@@ -829,6 +979,9 @@
     lockInputs();
     mark(true);
     readPageVars();
+    scope = "all";
+    chatNow = chatOnScreen() ? activeChat() : "";
+    chatName = chatNow ? cleanName(document.querySelector("#main header span[title]")?.getAttribute("title") || chatList()?.getActive?.()?.formattedTitle) || "ta rozmowa" : "";
     draft = { ...state.theme };
     apply(draft);
     host = make("div", { id: HOST_ID });
@@ -880,7 +1033,7 @@
       if (keys) goTo(keys.split(" ")[0]);
     } },
       make("div", { "data-screen": "chat" },
-        box("bar", "bar", iconPart("back"), face("P"), box("who", "bar font", make("b", {}, "Przykładowy czat"), make("small", {}, "Tylko podgląd, nic nie wysyła")),
+        box("bar", "bar", iconPart("back"), face("P"), box("who", "bar font", make("b", { class: "title" }, "Przykładowy czat"), make("small", {}, "Tylko podgląd, nic nie wysyła")),
           iconPart("video"), iconPart("call"), iconPart("more")),
         box("talk", "chat pattern wall dim", say("in tail", "Hej, jak wygląda nowy motyw?", "19:52"), say("out tail", "Zobacz sam 🙂", "19:53"),
           box("msg in voice", "in radius", glyph("play"), make("i", { "data-k": "accent" }), "0:14"), say("out", "Tak będą wyglądać Twoje wiadomości, także te dłuższe.", "19:54")),
@@ -931,6 +1084,7 @@
       el.classList.toggle("own", !!url);
       el.style.backgroundImage = url ? `url("${url}")` : "";
     }
+    sample.querySelector(".title").textContent = scope === "chat" ? chatName : "Przykładowy czat";
     point(changed);
   }
   function setScreen(next) {
@@ -940,8 +1094,9 @@
   }
   /** Dotknięcie elementu w podglądzie otwiera jego ustawienie. */
   function goTo(key) {
+    if (scope === "chat" && !["chat", "in", "out", "wall", "dim", "pattern", "radius"].includes(key)) { toast("To ustawienie jest wspólne dla wszystkich rozmów"); return; }
     low = false;
-    tab = key.startsWith("i_") ? "icons" : ["in", "out", "radius"].includes(key) ? "bubbles" : ["font", "scale"].includes(key) ? "text" : "colors";
+    tab = scope === "chat" && key === "chat" ? "wall" : key.startsWith("i_") ? "icons" : ["in", "out", "radius"].includes(key) ? "bubbles" : ["font", "scale"].includes(key) ? "text" : "colors";
     openColor = COLORS[key] ? key : "";
     openIcon = key.startsWith("i_") ? key.slice(2) : "";
     updateSample([]);
@@ -957,27 +1112,69 @@
       make("i", { style: `right:8px;top:26px;width:42%;background:${v("out")}` }),
       make("i", { style: `right:8px;top:8px;width:12px;background:${v("accent")}` }));
   }
-  function themeCard(name, theme) {
+  function themeCard(name, theme, whole) {
     // Gotowy motyw zmienia kolory; własna tapeta i ikonki zostają. "Jak w WhatsAppie" cofa wszystko.
-    const full = normalize(themed(normalize(theme)) ? { ...theme, ...extras(draft) } : theme);
-    return make("button", { type: "button", class: "card", "aria-pressed": String(themed(full) ? same(full, draft) : !themed(draft)),
+    const full = normalize(!whole && themed(normalize(theme)) ? { ...theme, ...extras(draft) } : theme);
+    const chosen = scope === "chat" ? CHAT_KEYS.every(k => full[k] === draft[k]) : themed(full) ? same(full, draft) : !themed(draft);
+    return make("button", { type: "button", class: "card", "aria-pressed": String(chosen),
       onclick: () => { setDraft(full); render(); } }, miniature(theme), name);
   }
   const toggle = (act, title, text, on, change) => make("button", { type: "button", class: "row", role: "switch", "aria-checked": String(on), "data-act": act,
     onclick: () => { change(); render(); } }, make("span", { class: "t" }, make("b", {}, title), make("small", {}, text)), make("span", { class: "tog" }));
+  const day = at => new Date(at).toLocaleString("pl-PL", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  const count = (n, one, few, many) => `${n} ${n === 1 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many}`;
+  function backupView() {
+    if (incoming) return [make("div", { class: "pick", "data-act": "incoming" },
+      make("p", { class: "note" }, `Kopia${incoming.at ? " z " + day(incoming.at) : ""}: ${count(incoming.saved.length, "mój motyw", "moje motywy", "moich motywów")}, ${count(incoming.pics.size, "obraz", "obrazy", "obrazów")}, ` +
+        `${count(Object.keys(incoming.chats).length, "rozmowa", "rozmowy", "rozmów")} z własnym wyglądem. Zastąpi obecny wygląd.`),
+      make("div", { class: "pair" }, make("button", { type: "button", class: "ghost", onclick: () => { incoming = null; render(); } }, "Nie teraz"),
+        make("button", { type: "button", class: "ghost", style: "background:#7dd3fc;color:#08202e;font-weight:600", "data-act": "restore", onclick: async () => {
+          const copy = incoming;
+          incoming = null;
+          try {
+            if (!await useBackup(copy)) throw new Error("zapis");
+            toast("Wczytano kopię wyglądu");
+          } catch (_) { toast("Nie udało się wczytać całej kopii"); }
+          if (!host) { apply(current()); return; }
+          draft = { ...state.theme };
+          apply(draft);
+          updateSample([]);
+          render();
+        } }, "Wczytaj")))];
+    const status = !state.bak ? "Nie masz jeszcze kopii." : state.bak.sig === signature() ? `Kopia z ${day(state.bak.at)} jest aktualna.` : `Od kopii z ${day(state.bak.at)} coś się zmieniło.`;
+    return [
+      make("p", { class: "note" }, status + " Aktualizacje niczego nie kasują, ale odinstalowanie WAka kasuje wszystko. Kopia to plik w Pobrane/WAk, który wczytasz po ponownej instalacji."),
+      make("div", { class: "pair" }, make("button", { type: "button", class: "ghost", "data-act": "backup", onclick: () => { if (dirty()) toast("Najpierw kliknij Zapisz, potem zrób kopię"); else saveBackup(); } }, "Zapisz kopię"),
+        make("button", { type: "button", class: "ghost", "data-act": "restore-file", onclick: () => pickFile("", async file => {
+          if (file.size > 120e6) throw new Error("plik");
+          incoming = readBackup(await file.text());
+        }, "To nie jest plik kopii wyglądu WAka") }, "Wczytaj kopię"))
+    ];
+  }
+  function chatsView() {
+    const ids = Object.keys(state.chats);
+    if (!ids.length) return [];
+    const names = chatNames();
+    return [make("h3", {}, "Rozmowy z własnym wyglądem"), ...ids.map(id => make("div", { class: "row" }, make("span", { class: "t" }, make("b", {}, names.get(id) || "Rozmowa")),
+      make("button", { type: "button", class: "del", "aria-label": "Usuń wygląd rozmowy", onclick: () => { delete state.chats[id]; store(); dropUnused(); render(); } }, "✕")))];
+  }
+  const pickImage = (icon, done) => pickFile("image/*", async file => {
+    const id = await importImage(file, icon);
+    if (host) done(id); else dropUnused();
+  }, "Nie udało się wczytać tego obrazu. Wybierz zdjęcie JPG lub PNG");
   /** Systemowe okno wyboru; wybrany plik nie opuszcza telefonu. */
-  function pickImage(icon, done) {
+  function pickFile(accept, use, problem) {
     if (busy) return;
-    const input = make("input", { type: "file", accept: "image/*", style: "position:fixed;left:-99px;top:0;width:1px;height:1px;opacity:0" });
+    const input = make("input", { type: "file", accept, style: "position:fixed;left:-99px;top:0;width:1px;height:1px;opacity:0" });
     input.addEventListener("change", async () => {
       const file = input.files?.[0];
       input.remove();
       if (!file || !host) return;
       busy = true;
       try {
-        const id = await importImage(file, icon);
-        if (host) { done(id); render(); } else dropUnused();
-      } catch (_) { toast("Nie udało się wczytać tego obrazu. Wybierz zdjęcie JPG lub PNG"); } finally { busy = false; }
+        await use(file);
+        render();
+      } catch (_) { toast(problem); } finally { busy = false; }
     });
     input.addEventListener("cancel", () => input.remove());
     shadow.append(input);
@@ -1057,6 +1254,11 @@
         toast(store() ? "Dodano do moich motywów" : "Nie udało się zapisać motywu");
         render();
       };
+      if (scope === "chat") return [
+        make("div", { class: "grid" }, ...PRESETS.slice(1).map(([n, t]) => themeCard(n, t)), ...state.saved.map(it => themeCard(it.name, it.theme, true))),
+        make("p", { class: "note" }, "W tej rozmowie zmieniają się dymki i tło. Paski, ikony i czcionka są wspólne."),
+        make("button", { type: "button", class: "ghost", style: "width:100%", "data-act": "same", onclick: () => { setDraft(state.theme); render(); } }, "Taki sam wygląd jak wszędzie")
+      ];
       return [
         make("div", { class: "grid" }, ...PRESETS.map(([n, t]) => themeCard(n, t))),
         toggle("lock", "Blokuj motyw WhatsAppa", !draft.lock ? "Wyłączone: motyw z WhatsAppa może się mieszać" : themed(draft) ? "Kolory i tapeta z WhatsAppa są pomijane" : "Zadziała, gdy wybierzesz motyw WAka",
@@ -1069,7 +1271,10 @@
             onclick: () => { state.saved = state.saved.filter(x => x !== it); store(); dropUnused(); render(); } }, "✕"))),
         make("label", {}, name, make("button", { type: "button", class: "ghost", onclick: save }, "Dodaj")),
         make("button", { type: "button", class: "ghost", style: "width:100%;margin-top:10px", "data-act": "reset",
-          onclick: () => { setDraft(null); render(); } }, "Przywróć domyślny wygląd")
+          onclick: () => { setDraft(null); render(); } }, "Przywróć domyślny wygląd"),
+        ...chatsView(),
+        make("h3", {}, "Kopia wyglądu"),
+        ...backupView()
       ];
     },
     colors: () => ["accent", "app", "bar", "surface", "chat", "icon"].flatMap(colorRow),
@@ -1080,12 +1285,13 @@
         slider("Ciemniej", draft.dim, 0, 80, 5, "%", v => preview({ dim: v })),
         make("button", { type: "button", class: "ghost", style: "width:100%;margin:4px 0 8px", "data-act": "wall-off", onclick: () => { preview({ wall: null }); render(); } }, "Usuń tapetę")
       ].filter(Boolean) : []),
-      make("p", { class: "note" }, "Zdjęcie jest w tle każdej rozmowy i zostaje tylko w tym telefonie. Rozmówca go nie widzi."),
+      make("p", { class: "note" }, (scope === "chat" ? "Zdjęcie będzie tylko w tej rozmowie" : "Zdjęcie jest w tle każdej rozmowy") + " i zostaje w tym telefonie. Rozmówca go nie widzi."),
+      ...(scope === "chat" ? colorRow("chat") : chatNow ? [] : [make("p", { class: "note" }, "Chcesz inne tło w jednej rozmowie? Wejdź w nią i otwórz edytor stamtąd.")]),
       draft.wall ? null : toggle("pattern", "Wzorek w tle rozmowy", draft.pattern ? "Włączony" : "Wyłączony", draft.pattern, () => preview({ pattern: !draft.pattern }))
     ].filter(Boolean),
     icons: () => [make("p", { class: "note" }, "Dotknij przycisku, który chcesz zmienić. Kolor zwykłych ikon ustawisz w zakładce Kolory."),
       ...Object.keys(ICONS).flatMap(iconRow), make("p", { class: "note" }, "Ikonka się nie zmienia? Skopiuj raport i wyślij go do poprawki."), reportButton()],
-    bubbles: () => ["out", "in"].flatMap(colorRow).concat(
+    bubbles: () => scope === "chat" ? ["out", "in"].flatMap(colorRow) : ["out", "in"].flatMap(colorRow).concat(
       make("h3", {}, "Zaokrąglenie dymków"),
       slider("Rogi", draft.radius ?? 8, 0, 24, 1, " px", v => preview({ radius: v })),
       make("button", { type: "button", class: "ghost", onclick: () => { preview({ radius: null }); render(); } }, "Zaokrąglenie bez zmian"),
@@ -1113,7 +1319,9 @@
         ...[["chat", "Czat"], ["list", "Lista"], ["page", "Mój ekran"]].map(([key, title]) => make("button", { type: "button", "data-show": key,
           "aria-pressed": String(screen === key), onclick: () => setScreen(key) }, title))),
         make("button", { type: "button", class: "ghost", "data-act": "low", onclick: () => { low = !low; render(); } }, low ? "Edytuj" : "Powiększ")),
-      make("div", { class: "tabs", role: "tablist" }, ...TABS.map(([key, title]) => make("button", { type: "button", role: "tab", "data-tab": key,
+      ...(chatNow ? [make("div", { class: "seg scope", role: "group", "aria-label": "Dla kogo" }, ...[["all", "Wszystkie rozmowy"], ["chat", "Tylko: " + chatName]].map(([key, title]) =>
+        make("button", { type: "button", "data-scope": key, "aria-pressed": String(scope === key), onclick: () => setScope(key) }, title)))] : []),
+      make("div", { class: "tabs", role: "tablist" }, ...TABS.filter(([key]) => scope === "all" || ["themes", "wall", "bubbles"].includes(key)).map(([key, title]) => make("button", { type: "button", role: "tab", "data-tab": key,
         "aria-selected": String(tab === key), onclick: () => { tab = key; openColor = openIcon = ""; updateSample([]); render(); } }, title))),
       body,
       make("footer", {}, make("button", { type: "button", "data-act": "cancel", onclick: () => close(false) }, "Anuluj"),
@@ -1176,14 +1384,15 @@
   }
 
   function refresh() {
-    if (!host && same(state.theme, DEFAULTS)) return;
+    follow();
+    if (!host && same(current(), DEFAULTS)) return;
     readPageVars();
-    apply(host ? draft : state.theme);
+    apply(host ? draft : current());
   }
   refresh();
   loadImages();
   let lastWidth = innerWidth;
-  addEventListener("resize", () => { if (innerWidth !== lastWidth) { lastWidth = innerWidth; if (images.size) apply(host ? draft : state.theme); } });
+  addEventListener("resize", () => { if (innerWidth !== lastWidth) { lastWidth = innerWidth; if (images.size) apply(host ? draft : current()); } });
   floatingButton();
   hookBack();
   [1500, 6000].forEach(ms => setTimeout(() => { refresh(); hookBack(); }, ms)); // style WhatsAppa dochodzą później

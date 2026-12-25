@@ -159,3 +159,10 @@ Also fixed from a recording of 1.1.12: the bar colour now reaches a nested chat 
 - **Tapeta:** a photo from the gallery with adjustable dimming. It is reduced, re-encoded without metadata and kept in a separate local IndexedDB (`wak_theme_images`); photos no saved theme uses are deleted.
 - **Ikony:** an emoji or an image for the chat header, message bar, new chat button and bottom tabs. Buttons are recognised by their names, not position.
 - The hue slider now works on black, vivid bubbles get light text, and a chat that was hidden when the theme loaded is themed as soon as it appears.
+
+## Theme Studio — look backup and per-chat look (plugin update, no new APK)
+
+- **What survives:** script updates and installing a newer APK over the old one keep every setting. Uninstalling removes all app data, including the WhatsApp pairing.
+- **Motywy → Kopia wyglądu:** saves the theme, own themes, wallpapers, icons, per-chat looks and floating icon positions as one JSON file in `Pobrane/WAk`; **Wczytaj kopię** restores it after a confirmation. Imported files are treated as untrusted: only known fields and PNG/WebP/JPEG images pass. Add-on switches from the Hub, custom scripts, messages and the WhatsApp session are not included.
+- Settings are also mirrored in the local `wak_theme_images` database and restored if `localStorage` gets cleared.
+- **Wszystkie rozmowy / Tylko: …** (editor opened from inside a chat): own wallpaper, background and bubbles for that chat. Only differences are stored, under a short digest instead of the number or name.
