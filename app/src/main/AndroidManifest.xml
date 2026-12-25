@@ -48,6 +48,8 @@
 
         </activity>
         
+        <receiver android:name=".WakReplyReceiver" android:exported="false" />
+
         <service
             android:name=".KeepAliveService"
             android:exported="false"
@@ -55,3 +57,4 @@
 
     </application>
 </manifest>
+

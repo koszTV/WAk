@@ -39,6 +39,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.webkit.ScriptHandler
 import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
@@ -75,6 +76,11 @@ class MainActivity : AppCompatActivity() {
     private var pendingWebPermissionRequest: PermissionRequest? = null
     private var lastBackPressTime = 0L
     private var notifCounter = 100
+    private var nativeNotifications: WakNotifications? = null
+    private var notificationScript: ScriptHandler? = null
+    private val notificationSecret = java.util.UUID.randomUUID().toString()
+    private var notificationBridgeReady = false
+    private var pendingNotificationChat: String? = null
 
     private val bgHandler = Handler(Looper.getMainLooper())
     private var isAppInBackground = false
@@ -82,7 +88,7 @@ class MainActivity : AppCompatActivity() {
         override fun run() {
             if (!isAppInBackground || isFinishing || isDestroyed) return
             try {
-                webView.evaluateJavascript("void 0", null)
+                webView.evaluateJavascript("window.__wakNotificationsV3?.scan?.()", null)
             } catch (_: Exception) {
             }
             bgHandler.postDelayed(this, BG_HEARTBEAT_MS)
@@ -189,8 +195,9 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(root)
 
-        wakFeatures = WakFeatures(this, root, webView, desktopUa)
+        wakFeatures = WakFeatures(this, root, webView, desktopUa) { openPendingNotificationChat() }
         wakFeatures.setupAll(intent)
+        captureNotificationChat(intent)
 
         requestNotificationPermissionIfNeeded()
         setupBackNavigation()
@@ -373,7 +380,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
         // No native JS bridge is exposed in the relaxed isolation experiment.
-        if (!callCompatibilityRestricted) wv.addJavascriptInterface(WakBridge(), "WAk")
+        if (!callCompatibilityRestricted) {
+            wv.addJavascriptInterface(WakBridge(), "WAk")
+            setupNativeNotifications(wv)
+        }
 
         wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -401,6 +411,7 @@ class MainActivity : AppCompatActivity() {
                     view?.stopLoading()
                     return
                 }
+                nativeNotifications?.resetPage()
                 pageGeneration++
                 documentPluginCount = 0
                 documentCustomCount = 0
@@ -418,6 +429,7 @@ class MainActivity : AppCompatActivity() {
                     documentPackFingerprint = activePack.fingerprint.take(12)
                     if (!comparisonCleanActive) injectPlugins()
                     if (!callCompatibilityActive) wakFeatures.onPageFinished()
+                    openPendingNotificationChat()
                 }
             }
         }
@@ -509,7 +521,7 @@ class MainActivity : AppCompatActivity() {
             if (entry.optional) !safe && scriptStore.isRemotePluginEnabled(entry.asRemotePlugin()) else entry.enabled
         }
         val custom = if (safe) emptyList() else scriptStore.loadAll().filter { it.enabled && it.code.isNotBlank() }
-        documentPluginCount = entries.size
+        documentPluginCount = entries.count { it.file != "notify-bridge.js" || notificationScript == null }
         documentCustomCount = custom.size
         // Each navigation gets a token. Queued JavaScript from an old document cannot run in a new one.
         val token = JSONObject.quote(java.util.UUID.randomUUID().toString())
@@ -536,9 +548,12 @@ class MainActivity : AppCompatActivity() {
             })();
         """.trimIndent(), null)
 
-        // No network requests between plugins. Preserve the tested order from List.json,
-        // isolate each script and apply custom overrides only after the core is ready.
-        for (entry in entries) evalSafe(entry.name, entry.code, token)
+        // The richer notification bridge is bundled and origin-scoped; never let a
+        // remote/older plugin overwrite its document-start Notification handler.
+        for (entry in entries) {
+            if (entry.file == "notify-bridge.js" && notificationScript != null) continue
+            evalSafe(entry.name, entry.code, token)
+        }
         for (s in custom) evalSafe(s.name, s.code, token)
     }
 
@@ -642,6 +657,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openHubTool(tool: String) {
+        if (tool == "notification-settings") {
+            openNotificationSettings()
+            return
+        }
         if (tool == "call-diagnostics") {
             openCallDiagnostics()
             return
@@ -692,6 +711,10 @@ class MainActivity : AppCompatActivity() {
             },
             switchClean = { enable ->
                 comparisonCleanRequested = enable
+                if (enable) {
+                    notificationScript?.remove()
+                    notificationScript = null
+                } else installNotificationScript(webView)
                 injectedGeneration = -1L
                 webView.reload()
                 Toast.makeText(this, if (enable)
@@ -718,13 +741,117 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    private fun captureNotificationChat(intent: Intent?) {
+        val chat = intent?.getStringExtra(WakNotifications.EXTRA_CHAT)
+        intent?.removeExtra(WakNotifications.EXTRA_CHAT)
+        if (chat != null && WakNotifications.validChat(chat)) pendingNotificationChat = chat
+    }
+
+    private fun openPendingNotificationChat() {
+        val chat = pendingNotificationChat ?: return
+        if (!::wakFeatures.isInitialized || wakFeatures.isUiLocked() || !notificationsReady() ||
+            injectedGeneration != pageGeneration) return
+        pendingNotificationChat = null
+        webView.postDelayed({
+            if (!notificationsReady() || wakFeatures.isUiLocked()) return@postDelayed
+            val args = listOf(notificationSecret, chat).joinToString(",") { JSONObject.quote(it) }
+            webView.evaluateJavascript("window.__wakNotificationsV3?.open($args) === true", null)
+        }, 500L)
+    }
+
+    private fun notificationsReady() = notificationBridgeReady && notificationScript != null &&
+        !callCompatibilityRestricted && !comparisonCleanRequested &&
+        isWhatsAppOrigin(webView.url) && !isDestroyed && !isFinishing
+
+    private fun setupNativeNotifications(wv: WebView) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
+            !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        runCatching {
+            nativeNotifications = WakNotifications(
+                this, wv,
+                canReceive = { notificationsReady() &&
+                    (isAppInBackground || !hasWindowFocus() || (::wakFeatures.isInitialized && wakFeatures.isUiLocked())) },
+                canReply = { notificationsReady() && injectedGeneration == pageGeneration },
+                secret = notificationSecret
+            )
+            WebViewCompat.addWebMessageListener(wv, "WakNativeNotifications", setOf("https://web.whatsapp.com:443")) { view, message, origin, mainFrame, _ ->
+                if (view === webView && mainFrame && isWhatsAppOrigin(origin.toString()) &&
+                    isWhatsAppOrigin(wv.url) && notificationsReady()) {
+                    message.data?.let { nativeNotifications?.receive(it) }
+                }
+            }
+            notificationBridgeReady = true
+            installNotificationScript(wv)
+        }
+    }
+
+    private fun installNotificationScript(wv: WebView) {
+        if (!notificationBridgeReady || callCompatibilityRestricted || comparisonCleanRequested || notificationScript != null) return
+        runCatching {
+            val source = assets.open("wak-notifications-v3.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+                .replace("\"__WAk_NOTIFICATION_SECRET__\"", JSONObject.quote(notificationSecret))
+            notificationScript = WebViewCompat.addDocumentStartJavaScript(wv, source, setOf("https://web.whatsapp.com:443"))
+        }
+    }
+
+    private fun openNotificationSettings() {
+        val enabled = androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()
+        val channel = getSystemService(NotificationManager::class.java)?.getNotificationChannel(NOTIF_CHANNEL_ID)
+        val power = getSystemService(android.os.PowerManager::class.java)
+        val unrestricted = power?.isIgnoringBatteryOptimizations(packageName) == true
+        val content = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(8))
+        }
+        content.addView(android.widget.TextView(this).apply {
+            text = "Powiadomienia Androida: " + (if (enabled && channel?.importance != NotificationManager.IMPORTANCE_NONE) "włączone" else "wyłączone") +
+                "\nOptymalizacja baterii: " + (if (unrestricted) "bez ograniczeń Doze" else "aktywna") +
+                "\n\nWAk może dostarczać wiadomości, gdy WhatsApp Web pozostaje połączony. Android może uśpić proces. Treść na ekranie blokady kontrolują ustawienia systemu."
+            textSize = 14f
+        })
+        val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Powiadomienia")
+            .setView(content)
+            .setNegativeButton("Zamknij", null)
+            .create()
+        fun action(title: String, run: () -> Unit) {
+            content.addView(android.widget.Button(this).apply {
+                text = title; setAllCaps(false)
+                setOnClickListener { dialog.dismiss(); run() }
+            })
+        }
+        action("Powiadomienie próbne za 5 sekund") {
+            val app = applicationContext
+            Toast.makeText(this, "Zablokuj ekran — test za 5 sekund", Toast.LENGTH_SHORT).show()
+            Handler(Looper.getMainLooper()).postDelayed({
+                val person = androidx.core.app.Person.Builder().setName("Test WAk").build()
+                val style = NotificationCompat.MessagingStyle(androidx.core.app.Person.Builder().setName("Ty").build())
+                    .addMessage("To jest lokalny test powiadomień, nie prawdziwa wiadomość.", System.currentTimeMillis(), person)
+                val n = NotificationCompat.Builder(app, NOTIF_CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_wak_fab).setContentTitle("Test WAk")
+                    .setContentText("Lokalny test powiadomień").setStyle(style)
+                    .setCategory(NotificationCompat.CATEGORY_MESSAGE).setAutoCancel(true)
+                    .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                    .build()
+                runCatching { androidx.core.app.NotificationManagerCompat.from(app).notify(1002, n) }
+            }, 5000L)
+        }
+        action("Ustawienia powiadomień Androida") {
+            startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
+        }
+        action("Ustawienia baterii WAk") {
+            startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
+        dialog.show()
+    }
+
     private fun createNotificationChannel() {
         val channel = NotificationChannel(
             NOTIF_CHANNEL_ID,
             "Wiadomości WAk",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Powiadomienia ze skryptów WAk"
+            description = "Wiadomości, awatary i szybkie odpowiedzi"
         }
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(channel)
@@ -748,7 +875,6 @@ class MainActivity : AppCompatActivity() {
         val reqCode = notifCounter++
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(WakFeatures.EXTRA_CHAT_NAME, title)
         }
         val pi = PendingIntent.getActivity(
             this,
@@ -761,6 +887,8 @@ class MainActivity : AppCompatActivity() {
             .setSmallIcon(R.drawable.ic_wak_fab)
             .setContentTitle(title.ifBlank { "WAk" })
             .setContentText(body)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
             .setContentIntent(pi)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -790,7 +918,10 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun notify(title: String, body: String) {
-            runOnUiThread { showNativeNotification(title, body) }
+            runOnUiThread {
+                if (notificationScript == null && !callCompatibilityRestricted && !comparisonCleanRequested &&
+                    isWhatsAppOrigin(webView.url)) showNativeNotification(title.take(120), body.take(2000))
+            }
         }
 
         @JavascriptInterface
@@ -802,7 +933,9 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        captureNotificationChat(intent)
         wakFeatures.handleIntent(intent)
+        openPendingNotificationChat()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -817,6 +950,8 @@ class MainActivity : AppCompatActivity() {
         bgHandler.removeCallbacks(bgHeartbeatRunnable)
         startKeepAliveService()
         wakFeatures.onActivityResume()
+        openPendingNotificationChat()
+        if (notificationsReady()) webView.evaluateJavascript("window.__wakNotificationsV3?.scan?.()", null)
     }
 
     override fun onStop() {
@@ -842,6 +977,8 @@ class MainActivity : AppCompatActivity() {
             stopService(Intent(this, KeepAliveService::class.java))
         }
         callDiagnostics?.dispose()
+        nativeNotifications?.dispose()
+        notificationScript?.remove()
         // The new Activity also clears the allowlist before navigation.
         if (::callIsolation.isInitialized && callCompatibilityRestricted) callIsolation.close()
         webView.destroy()

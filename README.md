@@ -95,3 +95,12 @@ The updater checks file consistency and the cached SHA-256 fingerprint, not inde
 
 - Signed installable builds are available under Actions → successful trusted build → Artifacts → WAk-apk. Pull-request runs are validation only.
 - Stable builds are avaliable in Releases tab
+
+
+## WAk 1.1.6 — native notifications
+
+Notification delivery uses a bundled document-start bridge scoped to the exact WhatsApp Web origin (main frame only), a listener for incoming message-store events, a browser notification fallback, and a multi-row unread observer. The legacy remote Notify Bridge is skipped when the native bridge is available, even with an older downloaded plugin pack. Notifications use Android MessagingStyle, a small locally decoded avatar when available (initials otherwise), grouping per verified chat ID, and private lock-screen visibility. No new backend, cloud relay, or external access to message content.
+
+Direct reply is offered only for verified conversation IDs with an available send function, requires Android device authentication when locked, and uses an explicit non-exported receiver with one-use session tokens. The live page verifies the exact chat again before handing a user-entered reply to WhatsApp. It never uses a name to send, automatically retries, marks messages read, or claims server delivery. If the page reloads, the action expires; reopen WAk to reply. Tapping the notification opens WAk and attempts exact-ID navigation only when the matching row is present.
+
+The Hub now includes **Powiadomienia**, with a local five-second lock-screen test and links to Android notification/battery settings. A local test checks the Android notification channel independently of WhatsApp connectivity. Actual background delivery depends on the still-running WebView and network access. The existing keep-alive service cannot guarantee delivery during Doze, process termination or force-stop; no extra wakelocks or battery exemption are requested. Experimental call compatibility and clean comparison modes do not run the rich notification script. APK version and signing identity remain compatible with existing installs.

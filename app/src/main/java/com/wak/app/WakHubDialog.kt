@@ -45,6 +45,10 @@ internal class WakHubDialog(
             dialog?.dismiss()
             onOpenTool("call-diagnostics")
         })
+        content.addView(action("Powiadomienia") {
+            dialog?.dismiss()
+            onOpenTool("notification-settings")
+        })
         content.addView(label("Dodatki", 16f, true))
         content.addView(label("Włącz lub wyłącz funkcje. Zmiany zastosujesz jednym przeładowaniem.", 12f))
         optionalList = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
@@ -80,7 +84,7 @@ internal class WakHubDialog(
         })
         status = label("Aktywna paczka: ${pack.label} · ${pack.entries.size} dodatków\nDziała także offline.", 12f)
         content.addView(status)
-        content.addView(action("Sprawdź aktualizację") { checkUpdate() })
+        content.addView(action("Sprawdź aktualizację skryptów") { checkUpdate() })
         if (pack.revision != null) {
             content.addView(action("Przywróć wersję z APK") {
                 if (busy) return@action

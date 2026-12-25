@@ -1,0 +1,67 @@
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import assert from 'node:assert/strict';
+const src = readFileSync(new URL('../app/src/main/assets/wak-notifications-v3.js', import.meta.url), 'utf8');
+const secret = '__WAk_NOTIFICATION_SECRET__';
+const alice = { id: { _serialized: '111@c.us' }, name: 'Kontakt A' };
+const bob = { id: { _serialized: '222@lid' }, name: 'Kontakt B' };
+let listener;
+const messages = { on(event, fn) { assert.equal(event, 'add'); listener = fn; } };
+const chats = new Map([[alice.id._serialized, alice], [bob.id._serialized, bob]]);
+const sent = [], posted = [];
+const modules = {
+  WAWebCollections: { Chat: chats, Msg: messages },
+  WAWebSendTextMsgChatAction: { async sendTextMsgToChat(chat, text) { sent.push({ chat, text }); } }
+};
+let badges = [];
+const pane = { querySelectorAll: () => badges };
+const document = {
+  readyState: 'complete', addEventListener() {},
+  getElementById: () => pane, querySelectorAll: () => []
+};
+class Observer { observe() {} disconnect() {} }
+const win = { WakNativeNotifications: { postMessage: value => posted.push(JSON.parse(value)) },
+  require(name) { if (!modules[name]) throw Error('missing'); return modules[name]; } };
+win.top = win;
+const context = { window: win, document, location: { origin: 'https://web.whatsapp.com' }, EventTarget,
+  MutationObserver: Observer, setInterval() {}, setTimeout, clearTimeout, URL };
+runInNewContext(src, { ...context, location: { origin: 'https://example.com' } });
+assert.equal(win.__wakNotificationsV3, undefined);
+runInNewContext(src, context);
+const api = win.__wakNotificationsV3;
+assert.ok(api);
+assert.equal(typeof listener, 'function');
+const msg = (id, fromMe, key, body) => ({ id: { remote: id, fromMe, _serialized: key },
+  t: Math.floor(Date.now()/1000), isNewMsg: true, body });
+listener(msg('111@c.us', false, 'm1', 'A'));
+listener(msg('111@c.us', false, 'm1', 'A'));
+listener(msg('222@lid', false, 'm2', 'B'));
+listener(msg('111@c.us', true, 'm3', 'outgoing'));
+listener(msg('status@broadcast', false, 'm4', 'status'));
+listener({ ...msg('111@c.us', false, 'old', 'old'), t: 1 });
+await Promise.resolve();
+assert.deepEqual(posted.filter(x => x.type === 'message').map(x => [x.chat, x.body]), [['111@c.us','A'], ['222@lid','B']]);
+function unread(title, body, count, id = '') {
+  const row = { getAttribute: name => name === 'data-id' ? id : null,
+    querySelector: selector => selector === 'img' ? null : { getAttribute: () => title },
+    querySelectorAll: () => [{ textContent: body }] };
+  return { textContent: String(count), closest: () => row, getAttribute: () => '' };
+}
+badges = [unread('Inny A', 'wiadomość A', 1), unread('Inny B', 'wiadomość B', 2)];
+api.scan();
+assert.deepEqual(posted.filter(x => x.source === 'dom').map(x => x.title), ['Inny A','Inny B']);
+api.scan();
+assert.equal(posted.filter(x => x.source === 'dom').length, 2);
+assert.ok(posted.filter(x => x.source === 'dom').every(x => x.chat === ''));
+await api.reply('wrong-secret', 'r0', '111@c.us', 'should never send');
+await api.reply(secret, 'r1', 'Kontakt A', 'wrong recipient');
+await api.reply(secret, 'r2', '111@c.us', 'moja odpowiedź');
+await api.reply(secret, 'r2', '111@c.us', 'duplicate');
+await api.reply(secret, 'r3', '999@c.us', 'unknown');
+assert.deepEqual(sent, [{ chat: alice, text: 'moja odpowiedź' }]);
+assert.deepEqual(posted.filter(x => x.type === 'reply').map(x => x.status), ['unavailable','submitted','unavailable']);
+// Browser notification fallback must not treat a tag/display name as a chat ID.
+new win.Notification('Kontakt A', { body: 'fallback', tag: '111@c.us' });
+await Promise.resolve();
+assert.equal(posted.filter(x => x.source === 'web').at(-1).chat, '');
+console.log('Notification fixture: both chats, deduplication, historical/outgoing skipped, exact-ID reply, secret and duplicate guard OK.');
