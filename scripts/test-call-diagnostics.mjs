@@ -339,3 +339,66 @@ peer.connectionState = 'closed';
 await pathWindow.__wakCallMeasureAudioV1({ cancelled: false });
 assert.equal(clean(pathWindow.__wakCallAudioTraceV1()).outbound.peers, 0);
 console.log('Outbound call path: page objects unchanged, sending/suspended/closed distinguished, codes and rates only.');
+
+// Automatic check: only when enabled natively, only during a call, survives hanging up.
+const autoTimers = [];
+const autoRun = async (enabled, withCall) => {
+  const track = new FakeAudioTrack(), stream = { getAudioTracks: () => [track] };
+  const w = { MediaStreamTrack: FakeAudioTrack, AudioContext: PathAudio, RTCPeerConnection: FakePeer,
+    MediaStream: class { constructor(tracks) { this.tracks = tracks; } getAudioTracks() { return this.tracks; } } };
+  w.top = w;
+  let requests = 0;
+  const nav = { mediaDevices: { getUserMedia: async () => { requests++; return stream; } } };
+  autoTimers.length = 0;
+  runInNewContext(enabled ? systemSource.replace('const autoCheck = false;', 'const autoCheck = true;') : systemSource,
+    { window: w, navigator: nav, location: traceContext.location, Date: PathClock, setTimeout(fn, ms) {
+      if (ms >= 5000) { autoTimers.push([fn, ms]); return autoTimers.length; }
+      if (ms === 80) { pathClock += ms; sentBytes += 240; sentEnergy += .01; }
+      return setTimeout(fn, 0);
+    } });
+  await nav.mediaDevices.getUserMedia({ audio: true });
+  if (withCall) { new w.RTCPeerConnection({}); new w.AudioContext(); }
+  return { w, track, requests: () => requests, call: () => clean(w.__wakCallAudioTraceV1()).call };
+};
+let auto = await autoRun(false, true);
+assert.equal(autoTimers.length, 0, 'off unless native code enables it');
+auto = await autoRun(true, false);
+await autoTimers.shift()[0]();
+assert.equal(auto.call(), null, 'a permission probe is not a call');
+auto = await autoRun(true, true);
+assert.equal(autoTimers[0][1], 8000);
+signalValue = 0;
+await autoTimers.shift()[0]();
+assert.equal(auto.call().signal, 'signal-silent');
+signalValue = .02;
+await autoTimers.shift()[0]();
+signalValue = 0;
+await autoTimers.shift()[0]();
+assert.deepEqual([auto.call().signal, auto.call().checks], ['signal-present', 3], 'one pause in talking does not hide a working microphone');
+assert.equal(clean(auto.w.__wakCallAudioTraceV1()).outbound, null, 'the manual result stays separate');
+auto.track.readyState = 'ended';
+await autoTimers.shift()[0]();
+assert.equal(auto.call().signal, 'signal-present', 'result is kept after hanging up');
+assert.equal(auto.requests(), 1, 'never opens another microphone');
+assert.ok(!JSON.stringify(auto.call()).includes(secret));
+console.log('Automatic call check: opt-in, three short local checks, kept after the call, no second capture.');
+
+// Grey call button: a tap only explains; working buttons and other controls are left alone.
+const buttonSource = readFileSync(new URL('../plugins/call-buttons.js', import.meta.url), 'utf8');
+const handlers = {};
+let offered = 0, now = 0;
+const headerButton = (label, disabled, left) => ({ disabled, title: '', getAttribute: k => k === 'aria-label' ? label : null, querySelector: () => null,
+  querySelectorAll: () => [], getBoundingClientRect: () => ({ left, right: left + 40, top: 0, bottom: 40, width: 40 }), contains(x) { return x === this; } });
+const headerButtons = [headerButton('Rozmowa głosowa', true, 0), headerButton('Rozmowa wideo', false, 50), headerButton('Szukaj', true, 100)];
+let covered = null;
+runInNewContext(buttonSource, { window: { WAk: { offerCalls() { offered++; } }, addEventListener: (name, fn) => { handlers[name] = fn; } }, performance: { now: () => now },
+  document: { querySelector: () => ({ querySelectorAll: () => headerButtons }), elementFromPoint: x => covered || headerButtons.find(b => x >= b.getBoundingClientRect().left && x <= b.getBoundingClientRect().right) } });
+const touch = (x, moved = 0) => { now += 2000; handlers.pointerdown({ isPrimary: true, clientX: x, clientY: 20 }); handlers.pointerup({ clientX: x + moved, clientY: 20 }); return offered; };
+assert.equal(touch(10), 1);
+assert.equal(touch(60), 1, 'a working button is untouched');
+assert.equal(touch(110), 1, 'not a call button');
+assert.equal(touch(10, 25), 1, 'scrolling is not a tap');
+covered = headerButton('okno', false, 0);
+assert.equal(touch(10), 1, 'a window on top');
+assert.ok(!/\.click\(|disabled *=|removeAttribute/.test(buttonSource), 'never enables or presses the control');
+console.log('Grey call button: explains on tap, never enables or presses anything.');

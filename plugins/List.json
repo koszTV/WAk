@@ -9,6 +9,7 @@
   { "name": "Enter Newline Fix", "file": "enter-newline-fix.js", "enabled": true },
   { "name": "Left Rail Fix", "file": "left-rail-fix.js", "enabled": true },
   { "name": "Auto Chat Fix", "file": "auto-chat-fix.js", "enabled": true },
+  { "name": "Call Buttons", "file": "call-buttons.js", "enabled": true },
   { "name": "Calls Tab Fix", "file": "calls-tab-fix.js", "enabled": true },
   { "name": "Msg Actions (Swipe & Hold)", "file": "msg-actions.js", "enabled": true },
   { "name": "Modal Fix (Przekaż i okna)", "file": "modal-fix.js", "enabled": true },

@@ -166,3 +166,10 @@ Also fixed from a recording of 1.1.12: the bar colour now reaches a nested chat 
 - **Motywy → Kopia wyglądu:** saves the theme, own themes, wallpapers, icons, per-chat looks and floating icon positions as one JSON file in `Pobrane/WAk`; **Wczytaj kopię** restores it after a confirmation. Imported files are treated as untrusted: only known fields and PNG/WebP/JPEG images pass. Add-on switches from the Hub, custom scripts, messages and the WhatsApp session are not included.
 - Settings are also mirrored in the local `wak_theme_images` database and restored if `localStorage` gets cleared.
 - **Wszystkie rozmowy / Tylko: …** (editor opened from inside a chat): own wallpaper, background and bubbles for that chat. Only differences are stored, under a short digest instead of the number or name.
+
+## WAk 1.1.13 — clearer call mode
+
+- Tapping the grey call button in the normal mode explains why WhatsApp disables it and offers the call mode with the same informed consent. Nothing is enabled, pressed or dialled automatically.
+- In call mode WAk watches Android's recording configurations. When Android feeds one of the recordings with silence, for example because a screen recorder with sound took the microphone, WAk shows a warning and notes it in the report. Only counts and source types are read; Android does not reveal the other app.
+- The local signal and outbound check now runs by itself up to three times per call and is kept after hanging up. The report starts with a plain conclusion. It still does not prove that the other person hears you, and it is not a confirmed microphone fix.
+- Same package ID and signing key; install over the existing app.

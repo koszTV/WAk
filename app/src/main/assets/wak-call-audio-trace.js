@@ -10,6 +10,8 @@
   // with Android RECORD_AUDIO already granted. Other origins/permissions unchanged.
   const adaptPermission = false;
   const systemMic = false;
+  // Same local measurement as the manual one, started by itself during a call.
+  const autoCheck = false;
   const events = [];
   const liveTracks = new Set();
   const captureTracks = new Set();
@@ -73,6 +75,7 @@
       if (liveTracks.size < 32) liveTracks.add(track);
     }
     status("track-start", track);
+    planCheck();
     for (const event of ["mute", "unmute", "ended"]) {
       track.addEventListener(event, () => {
         if (event === "ended") { liveTracks.delete(track); captureTracks.delete(track); }
@@ -287,6 +290,37 @@
         after.energy - Math.max(before.energy, 0) > 1e-5 ? "sound" : "silence" };
     return result;
   }
+  // Up to three short checks per call, so the result survives hanging up.
+  const CHECKS = [8000, 17000, 35000];
+  let lastCall = null, checkTimer = 0, checkStep = 0;
+  function planCheck() {
+    if (!autoCheck || checkTimer) return;
+    if (checkStep >= CHECKS.length) return;
+    checkTimer = setTimeout(async () => {
+      const live = active();
+      // A short capture used only to test access is not a call.
+      const inCall = live.length > 0 && (inputs.size > 0 || peers.size > 0);
+      if (!live.length) { checkTimer = 0; checkStep = 0; return; }
+      if (inCall && live.some(track => track.enabled && !track.muted)) {
+        const manual = lastOutbound;
+        const signal = await measureCall(null);
+        if (checkStep === 0) lastCall = null;
+        // One silent check may just be a pause in talking.
+        const best = lastCall?.signal === "signal-present" ? "signal-present" : signal;
+        if (!lastCall || signal === "signal-present" || lastCall.signal !== "signal-present")
+          lastCall = { signal: best, checks: (lastCall?.checks || 0) + 1, outbound: lastOutbound };
+        else lastCall.checks++;
+        lastOutbound = manual;
+      }
+      checkStep++;
+      checkTimer = 0;
+      if (checkStep >= CHECKS.length) checkTimer = setTimeout(function wait() {
+        if (active().length) { checkTimer = setTimeout(wait, 5000); return; }
+        checkTimer = 0; checkStep = 0;
+      }, 5000);
+      else planCheck();
+    }, CHECKS[checkStep]);
+  }
   const active = () => {
     for (const track of captureTracks) if (track.readyState !== "live") captureTracks.delete(track);
     return Array.from(captureTracks);
@@ -339,7 +373,7 @@
     Object.defineProperty(window, "__wakCallAudioTraceV1", {
       configurable: false, value: () => ({
         media, permission, enabled, adapter: adaptPermission, systemMic, liveAudio: active().length, events: events.slice(),
-        outbound: lastOutbound
+        outbound: lastOutbound, call: lastCall
       })
     });
   } catch (_) {}

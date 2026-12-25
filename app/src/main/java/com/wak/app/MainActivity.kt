@@ -60,6 +60,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var callIsolation: CallIsolationExperiment
     private var useSystemMic = true
     private var callAudioRoute: CallAudioRouteSession? = null
+    private var callMicMonitor: CallMicMonitor? = null
+    private var callModeOffered = false
     private val callCompatibilityActive get() = callIsolation.status == CallIsolationStatus.ACTIVE
     private val callCompatibilityBlocked get() = callIsolation.status == CallIsolationStatus.BLOCKED
     private val callCompatibilityRestricted get() = callCompatibilityActive || callCompatibilityBlocked
@@ -193,6 +195,9 @@ class MainActivity : AppCompatActivity() {
             callCompatibilityActive && !isAppInBackground && !isFinishing && !isDestroyed &&
                 isWhatsAppOrigin(webView.url) && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         }
+        if (callCompatibilityActive) callMicMonitor = CallMicMonitor(this) {
+            Toast.makeText(this, "Android wyciszył jedno z nagrań. Jeśli nagrywasz ekran, wyłącz to, bo rozmówca może Cię nie słyszeć.", Toast.LENGTH_LONG).show()
+        }.also { it.start() }
         configureWebView(webView)
         root.addView(webView)
 
@@ -229,7 +234,7 @@ class MainActivity : AppCompatActivity() {
             }
             if (requestedMode == true) {
                 Toast.makeText(this, if (callCompatibilityActive)
-                    "Tryb zgodności aktywny. Otwórz czat i sprawdź słuchawkę."
+                    "Tryb połączeń włączony. Otwórz czat i dotknij słuchawki."
                     else "Nie włączono trybu zgodności: ${callIsolation.status.label}", Toast.LENGTH_LONG).show()
             } else if (requestedMode == false) {
                 Toast.makeText(this, "Przywrócono zwykły tryb WAk.", Toast.LENGTH_SHORT).show()
@@ -279,6 +284,7 @@ class MainActivity : AppCompatActivity() {
                 val trace = assets.open("wak-call-audio-trace.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
                     .let { if (canAdaptAudio) it.replace("const adaptPermission = false;", "const adaptPermission = true;") else it }
                     .let { if (useSystemMic) it.replace("const systemMic = false;", "const systemMic = true;") else it }
+                    .replace("const autoCheck = false;", "const autoCheck = true;")
                 WebViewCompat.addDocumentStartJavaScript(wv, trace, setOf("https://web.whatsapp.com:443"))
             }
         }
@@ -615,6 +621,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** WhatsApp disables calls in the normal mode; explain it and ask before switching. */
+    private fun offerCallMode() {
+        if (isFinishing || isDestroyed || callModeOffered) return
+        if (callIsolation.status != CallIsolationStatus.OFF && callIsolation.status != CallIsolationStatus.FAILED) {
+            Toast.makeText(this, "Połączenia niedostępne: ${callIsolation.status.label}", Toast.LENGTH_LONG).show()
+            return
+        }
+        callModeOffered = true
+        bgHandler.postDelayed({ callModeOffered = false }, 1500L)
+        CallDiagnosticsDialog.confirmCompatibility(this, true) {
+            pendingCallCompatibility = true
+            recreate()
+        }
+    }
+
     private fun openCallDiagnostics() {
         if (callDiagnostics?.isShowing == true) return
         callDiagnostics = CallDiagnosticsDialog(
@@ -631,7 +652,8 @@ class MainActivity : AppCompatActivity() {
                     systemMic = callCompatibilityActive && useSystemMic,
                     pluginCount = documentPluginCount,
                     customCount = documentCustomCount,
-                    packFingerprint = documentPackFingerprint.ifBlank { activePack.fingerprint.take(12) }
+                    packFingerprint = documentPackFingerprint.ifBlank { activePack.fingerprint.take(12) },
+                    micUse = callMicMonitor?.use
                 )
             },
             switchCompatibility = { enable ->
@@ -881,6 +903,12 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun hubTools(): Boolean = true
 
+        /** Only shows a question; the user decides. */
+        @JavascriptInterface
+        fun offerCalls() {
+            runOnUiThread { offerCallMode() }
+        }
+
         @JavascriptInterface
         fun setOverlayOpen(open: Boolean) {
             runOnUiThread { setHubButtonCovered(open) }
@@ -952,6 +980,7 @@ class MainActivity : AppCompatActivity() {
         isAppInBackground = false
         bgHandler.removeCallbacks(bgHeartbeatRunnable)
         callAudioRoute?.release()
+        callMicMonitor?.stop()
         callDiagnostics?.dispose()
         nativeNotifications?.dispose()
         notificationScript?.remove()
