@@ -183,3 +183,7 @@ A phone recording of 1.1.13 showed a connected call in which the other person he
 - During a call a bar shows whether the microphone delivers sound and how much data leaves the phone. "Same zera" (exact zeros) is distinguished from a quiet room.
 - The keep-alive service uses the microphone type only during a call, so Android does not mute WAk after switching to another app. A live microphone keeps its verified status on a hidden page.
 - This addresses a documented cause that matches the symptoms. It is not confirmed on the phone yet.
+
+## Theme Studio — separate button colours (plugin update, no new APK)
+
+**Kolory** now has **Wyślij i mikrofon**, **Nowy czat na dole** and **Nowy czat u góry**. Left empty, each follows the main colour. The drawing on a button gets a readable colour automatically. WhatsApp's own top button is recognised by its shape and place, not by name. Empty margins of own icons are cropped when shown, including icons added earlier; the stored image is unchanged.

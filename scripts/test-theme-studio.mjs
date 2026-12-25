@@ -166,10 +166,34 @@ localStorage.setItem(KEY, '{"theme":{"out":"red;}body{display:none","app":"#ffff
     check(JSON.stringify(back.chats) === '{"abcdef12":{"out":"#facc15"}}' && !localStorage.getItem('wak_ghost_mode_cfg_v1') && localStorage.getItem('wak_ghost_mode_pos_v1') === '{"x":44,"y":55}' && (await stored()).length === 1, 'unknown data restored');
     const twin = await new Promise(ok => { const r = indexedDB.open('wak_theme_images', 1); r.onsuccess = () => { const q = r.result.transaction('img').objectStore('img').get('_state'); q.onsuccess = () => { r.result.close(); ok(q.result); }; }; }); check(JSON.stringify(twin.theme) === JSON.stringify(back.theme), 'second copy of the settings');
 
+    // Separate colours of the green buttons: message bar, bottom and WhatsApp's own top button.
+    open(); tap('[data-tab=themes]'); text('Jak w WhatsAppie'); tap('[data-act=save]');
+    const greens = document.createElement('div'); greens.style.cssText = 'position:fixed;top:20px;right:10px;display:flex;gap:8px';
+    greens.innerHTML = '<button id="dots3" style="width:40px;height:40px;border-radius:50%;background:none">' + svg('more') + '</button><div id="ring" style="width:44px;height:44px;border-radius:50%;background:#21c063"><button id="topnew" style="width:44px;height:44px;background:none;border:0">' + svg('chat-plus') + '</button></div>';
+    document.getElementById('app').prepend(greens); document.documentElement.classList.add('wak-mode-list');
+    const fabEl = document.createElement('button'); fabEl.id = 'wak-newchat-fab'; fabEl.style.background = '#21c063'; fabEl.innerHTML = '<svg><path fill="currentColor"></path></svg>'; document.body.append(fabEl);
+    act.className = 'wak-send-fab'; act.innerHTML = '<svg><path fill="red"></path></svg>'; const greenBefore = [css('#ring', 'backgroundColor'), css('#act', 'backgroundColor')].join();
+    const paintIt = (key, hex) => { tap('[data-color=' + key + ']'); tap('[aria-label="Kolor ' + hex + '"]'); tap('[data-color=' + key + ']'); };
+    open(); tap('[data-tab=colors]'); paintIt('accent', '#38bdf8');
+    check(css('#act', 'backgroundColor') === 'rgb(56, 189, 248)' && css('#ring', 'backgroundColor') === 'rgb(56, 189, 248)' && css('#wak-newchat-fab', 'backgroundColor') === 'rgb(56, 189, 248)', 'buttons must follow the main colour');
+    paintIt('send', '#5b2a92'); paintIt('top', '#f97316'); paintIt('fab', '#000000');
+    check(css('#act', 'backgroundColor') === 'rgb(91, 42, 146)' && css('#act path', 'fill') === 'rgb(241, 245, 247)', 'send and microphone button');
+    check(css('#ring', 'backgroundColor') === 'rgb(249, 115, 22)' && css('#dots3', 'backgroundColor') === 'rgba(0, 0, 0, 0)' && css('#wak-newchat-fab', 'backgroundColor') === 'rgb(0, 0, 0)', 'top or bottom button');
+    act.dataset.wakForceSend = '1'; check(getComputedStyle(act, '::after').filter.includes('invert'), 'dark arrow on a dark button'); delete act.dataset.wakForceSend;
+    check(varOf('--wak-accent') === '#38bdf8' && getComputedStyle(ui().querySelector('.topnew')).backgroundColor === 'rgb(249, 115, 22)', 'main colour or sample');
+    ui().querySelector('[data-screen=chat] .round').click(); check(ui().querySelector('[data-color=send][aria-expanded=true]'), 'tap on the sample button in Colours must open its colour');
+    tap('[data-act=cancel]'); check([css('#ring', 'backgroundColor'), css('#act', 'backgroundColor')].join() === greenBefore, 'buttons not restored');
+    // A small drawing with wide empty margins fills the icon.
+    const small = document.createElement('canvas'); small.width = small.height = 500; small.getContext('2d').fillRect(200, 220, 100, 60);
+    const smallFile = new File([await new Promise(ok => small.toBlob(ok))], 'i.png', { type: 'image/png' });
+    open(); tap('[data-tab=icons]'); tap('[data-slot=newchat]'); give('[data-act=icon-file]', smallFile); await until(() => pic('#wak-newchat-fab').includes('blob:'), 'own icon on the bottom button');
+    const seenIcon = new Image(); seenIcon.src = pic('#wak-newchat-fab').slice(5, -2); await seenIcon.decode(); const look = document.createElement('canvas').getContext('2d'); look.drawImage(seenIcon, 0, 0);
+    check(look.getImageData(12, 72, 1, 1).data[3] > 200 && look.getImageData(72, 10, 1, 1).data[3] === 0, 'empty margins not cropped'); tap('[data-act=cancel]'); greens.remove(); fabEl.remove(); act.className = ''; document.documentElement.classList.remove('wak-mode-list');
+
     // One conversation with its own look.
     let active = { id: { _serialized: '48123456789@c.us' }, formattedTitle: 'Ola' }; const all = [active, { id: { _serialized: '1-2@g.us' }, formattedTitle: 'Praca' }];
     window.require = n => { if (n === 'WAWebCollections') return { Chat: { getActive: () => active, getModelsArray: () => all } }; throw Error(n); };
-    await wait(1600); open(); check(!ui().querySelector('[data-scope]'), 'chat choice without an open chat'); text('Jak w WhatsAppie'); tap('[data-act=save]');
+    await wait(1600); open(); check(!ui().querySelector('[data-scope]'), 'chat choice without an open chat'); tap('[data-tab=themes]'); text('Jak w WhatsAppie'); tap('[data-act=save]');
     document.documentElement.classList.add('wak-mode-chat'); const move = async to => { active = to; add('mx' + Math.random(), 'in'); await wait(30); };
     open(); text('Granat'); tap('[data-scope=chat]'); check(ui().querySelector('[data-scope=all]').getAttribute('aria-pressed') === 'true' && toasts.at(-1).includes('Najpierw'), 'unsaved changes lost'); tap('[data-act=save]');
     open(); tap('[data-scope=chat]'); check(ui().querySelectorAll('[role=tab]').length === 3 && ui().textContent.includes('Tylko: Ola'), 'chat scope'); tap('[data-tab=bubbles]'); tap('[data-color=out]'); tap('[aria-label="Kolor #facc15"]'); tap('[data-act=save]');
@@ -232,5 +256,5 @@ try {
   server.close();
   server.closeAllConnections();
   assert.match(out, /<body[^>]*data-result="pass"/, (/<body[^>]*>/.exec(out) || ['no page'])[0]);
-  console.log('Theme Studio: validated values, live colours, WhatsApp theme lock, own wallpaper and icons, backup and restore, own look for one chat, readable text, save, cancel and exact reset, no idle work.');
+  console.log('Theme Studio: validated values, live colours, WhatsApp theme lock, own wallpaper and icons, button colours, backup and restore, own look for one chat, readable text, save, cancel and exact reset, no idle work.');
 } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }

@@ -50,6 +50,10 @@
   // max: najjaśniejsze dozwolone tło. Napisy WhatsAppa są tu zawsze jasne.
   const COLORS = {
     accent: { label: "Kolor główny", hint: "Przyciski i zaznaczenia", base: "#21c063" },
+    // Puste znaczy "jak kolor główny".
+    send: { label: "Wyślij i mikrofon", hint: "Okrągły przycisk w rozmowie", base: "#21c063", from: "accent" },
+    fab: { label: "Nowy czat na dole", hint: "Duży przycisk nad paskiem", base: "#21c063", from: "accent" },
+    top: { label: "Nowy czat u góry", hint: "Okrągły przycisk obok menu", base: "#21c063", from: "accent" },
     app: { label: "Tło aplikacji", hint: "Lista czatów i ustawienia", base: "#0b141a", max: 0.09 },
     bar: { label: "Górny i dolny pasek", hint: "Nagłówki i zakładki", base: "#0b141a", max: 0.09 },
     surface: { label: "Pola i panele", hint: "Wyszukiwarka i pole pisania", base: "#1f2c34", max: 0.09 },
@@ -86,7 +90,7 @@
   const IMAGE_ID = /^[a-z0-9]{8,24}$/;
   const DEFAULTS = Object.freeze({
     ...Object.fromEntries(ICON_KEYS.map(k => [k, null])), lock: true, wall: null, dim: 20,
-    accent: null, app: null, bar: null, surface: null, chat: null, icon: null, out: null, in: null,
+    accent: null, send: null, fab: null, top: null, app: null, bar: null, surface: null, chat: null, icon: null, out: null, in: null,
     pattern: true, radius: null, font: "default", scale: 100
   });
   const PRESETS = [
@@ -244,7 +248,26 @@
     });
   }
   const usedImages = theme => [theme.wall, ...ICON_KEYS.map(k => theme[k]?.startsWith("p:") ? theme[k].slice(2) : "")].filter(Boolean);
+  /** Obcina puste marginesy ikonki, bo inaczej rysunek jest na przycisku malutki. */
+  async function trimIcon(blob) {
+    try {
+      const src = await createImageBitmap(blob), n = src.width, canvas = document.createElement("canvas"), ctx = canvas.getContext("2d", { willReadFrequently: true });
+      canvas.width = canvas.height = n;
+      ctx.drawImage(src, 0, 0);
+      const px = ctx.getImageData(0, 0, n, n).data;
+      let x0 = n, y0 = n, x1 = -1, y1 = -1;
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (px[(y * n + x) * 4 + 3] > 24) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+      const side = Math.max(x1 - x0, y1 - y0) + 1;
+      if (x1 < 0 || side > n * 0.9) return blob;
+      const k = n * 0.96 / side;
+      ctx.clearRect(0, 0, n, n);
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(src, n / 2 - (x0 + x1 + 1) / 2 * k, n / 2 - (y0 + y1 + 1) / 2 * k, n * k, n * k);
+      return await new Promise(ok => canvas.toBlob(out => ok(out || blob), "image/png"));
+    } catch (_) { return blob; }
+  }
   async function remember(id, item) {
+    if (item.w === 144 && item.h === 144) item = { ...item, blob: await trimIcon(item.blob) }; // 144x144 mają tylko ikonki
     let url = URL.createObjectURL(item.blob);
     const probe = new Image();
     probe.src = url;
@@ -501,6 +524,28 @@
         `background-position:center top !important;background-repeat:no-repeat !important}`, `${on} #main [data-wak-th-chat]{background-color:transparent !important}`);
       if (!t.bar && !t.app) rules.push(`${on} #main header{background-color:${COLORS.bar.base} !important}`);
     }
+    if (t.icon) {
+      // Kolor bywa ustawiony dopiero na samym rysunku ikony, więc obejmujemy też jej wnętrze.
+      const b = `${on} :is(#main header,#main footer,#side header) :is(button,[role="button"]):not(.wak-send-fab,#wak-newchat-fab,:has(span[title],img))`;
+      rules.push(`${b},${b} :is([data-icon],svg,svg *){color:${t.icon} !important}`, `${b} svg :is(path,circle,rect)[fill]:not([fill="none"]){fill:${t.icon} !important}`);
+    }
+
+    // Osobne kolory zielonych przycisków. Rysunek dostaje czytelny kolor na tym tle.
+    const button = (color, at) => {
+      const list = at.map(q => `${on} ${q}`), ink = textOn(color);
+      rules.push(`${list.join()}{background-color:${color} !important;background-image:none;color:${ink} !important}`,
+        `${list.map(q => `${q} :is(svg,span)`).join()}{color:${ink} !important}`, `${list.map(q => `${q} svg :is(path,circle,rect)[fill]:not([fill="none"])`).join()}{fill:${ink} !important}`);
+    };
+    const send = t.send || t.accent, fab = t.fab || t.accent, top = t.top || t.accent;
+    if (send) {
+      button(send, ["#main footer .wak-send-fab"]);
+      rules.push(`${on} #main footer .wak-send-fab svg path{fill:${textOn(send)} !important}`);
+      // Strzałka rysowana przez WAka jest na stałe ciemna.
+      if (textOn(send) === LIGHT_TEXT) rules.push(`${on} #main footer .wak-send-fab[data-wak-force-send="1"]::after{filter:brightness(0) invert(1) !important}`);
+    }
+    if (fab) button(fab, ["#wak-newchat-fab", "#wak-calls-fab"]);
+    if (top) button(top, ["[data-wak-th-top]"]);
+
     for (const [name, info] of Object.entries(ICONS)) {
       const url = iconUrl(t["i_" + name]);
       if (!url) continue;
@@ -511,12 +556,6 @@
         `${all.map(q => `${on} ${q} ${info.at?.includes(".wbn-pill") ? ":is(svg,.wbn-avatar)" : "> *"}`).join()}{opacity:0 !important}`);
       if (name === "send") rules.push(`${on} #main ${forced}::after{opacity:0 !important}`);
     }
-    if (t.icon) {
-      // Kolor bywa ustawiony dopiero na samym rysunku ikony, więc obejmujemy też jej wnętrze.
-      const b = `${on} :is(#main header,#main footer,#side header) :is(button,[role="button"]):not(.wak-send-fab,#wak-newchat-fab,:has(span[title],img))`;
-      rules.push(`${b},${b} :is([data-icon],svg,svg *){color:${t.icon} !important}`, `${b} svg :is(path,circle,rect)[fill]:not([fill="none"]){fill:${t.icon} !important}`);
-    }
-
     for (const side of ["in", "out"]) {
       const color = t[side], b = `${on} [data-wak-th-b="${side}"]`;
       if (!color) continue;
@@ -695,6 +734,37 @@
       if (slot) btn.setAttribute("data-wak-th-i", slot); else btn.removeAttribute("data-wak-th-i");
     }
   }
+  /** Okrągły, zamalowany przycisk WhatsAppa u góry listy czatów. Szukamy po kształcie i miejscu,
+   *  bo jego nazwa i położenie w stronie się zmieniają. */
+  let topAt = -9999, topTimer = 0;
+  // Powrót z rozmowy na listę to często tylko zmiana klasy, bez nowych elementów.
+  new MutationObserver(() => {
+    if (root.classList.contains("wak-th-on") && root.classList.contains("wak-mode-list")) markTop();
+  }).observe(root, { attributes: true, attributeFilter: ["class"] });
+  function markTop(now) {
+    const old = document.querySelector("[data-wak-th-top]");
+    if (old && old.offsetWidth) return;
+    if (!now && performance.now() - topAt < 500) {
+      topTimer ||= setTimeout(() => { topTimer = 0; if (root.classList.contains("wak-th-on")) markTop(true); }, 520);
+      return;
+    }
+    topAt = performance.now();
+    const app = document.getElementById("app");
+    if (!app || (root.classList.contains("wak-v62") && !root.classList.contains("wak-mode-list"))) return;
+    for (const btn of app.querySelectorAll('button, [role="button"], a')) {
+      if (btn.closest('#main, #pane-side, .wak-rail-col, [role="listitem"], [role="row"], [role="dialog"], .wak-hide-top-newchat')) continue;
+      const b = btn.getBoundingClientRect();
+      if (b.top < 0 || b.bottom > 140 || b.width < 28 || b.width > 72 || b.left < innerWidth * 0.5 || !btn.querySelector("svg")) continue;
+      for (const el of [btn, ...btn.querySelectorAll("div, span"), btn.parentElement]) {
+        const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+        if (Math.abs(r.width - r.height) > 6 || r.width < 28 || r.width > 72 || !(alpha(cs.backgroundColor) > 0.5)) continue;
+        if (parseFloat(cs.borderTopLeftRadius) < (cs.borderTopLeftRadius.endsWith("%") ? 40 : r.width * 0.4)) continue;
+        old?.removeAttribute("data-wak-th-top");
+        el.setAttribute("data-wak-th-top", "");
+        return;
+      }
+    }
+  }
   let wallAt = 0, wallTimer = 0, wallOf = null;
   function scanWall(main, now) {
     clearTimeout(wallTimer);
@@ -710,7 +780,9 @@
   const sizeWatch = new ResizeObserver(list => { follow(); if (list.some(e => e.contentRect.width >= 100) && (wallDirty || watched?.querySelector(ROW) && !watched.querySelector("[data-wak-th-b]"))) mark(); });
   function mark(force) {
     const main = document.getElementById("main");
-    if (!main || !(force === true || root.classList.contains("wak-th-on"))) return;
+    if (!(force === true || root.classList.contains("wak-th-on"))) return;
+    markTop(force === true);
+    if (!main) return;
     if (force === true || wallDirty || main !== wallOf) { wallDirty = false; scanWall(main, force === true); }
     if (watched !== main) {
       sizeWatch.disconnect();
@@ -727,6 +799,7 @@
     lines.push("wiersze: " + rows.length + " · oznaczone: " + (main?.querySelectorAll("[data-wak-th-b]").length || 0));
     if (main) {
       const kind = v => v === "none" ? "" : v.includes("url(") ? "obraz" : v.includes("gradient") ? "gradient" : "inne";
+      lines.push("górny przycisk: " + (document.querySelector("[data-wak-th-top]") ? "jest" : "brak"));
       lines.push("ikony: " + Array.from(main.querySelectorAll("[data-wak-th-i]"), e => e.dataset.wakThI).join(","));
       for (const el of [main, ...document.querySelectorAll("[data-wak-th-wall],[data-wak-th-photo],[data-wak-th-chat]")].slice(0, 12)) {
         const cs = getComputedStyle(el), r = el.getBoundingClientRect();
@@ -774,7 +847,7 @@
     const on = root.classList.contains("wak-th-on");
     if (!on && (seen.out || lessons >= 30)) return;
     const main = document.getElementById("main");
-    if (!main || !records.some(r => r.addedNodes.length)) return;
+    if (!(main || on) || !records.some(r => r.addedNodes.length)) return;
     // Zmiana rozmowy może przynieść inną tapetę z motywu WhatsAppa.
     if (records.some(r => r.addedNodes.length && !r.target.closest?.(ROW + ", header, footer"))) wallDirty = true;
     markFrame = requestAnimationFrame(() => { // przed narysowaniem klatki
@@ -890,12 +963,14 @@
     .write{display:flex;align-items:center;gap:8px;padding:7px 12px 9px;flex:none;position:relative}
     .field{flex:1;display:flex;align-items:center;gap:10px;background:var(--surface);border-radius:24px;height:44px;padding:0 14px}
     .field span{opacity:.65;flex:1}
-    .round{width:44px;height:44px;border-radius:50%;background:var(--accent);color:var(--accent-t);display:grid;place-items:center;flex:none}
+    .round{width:44px;height:44px;border-radius:50%;background:var(--send);color:var(--send-t);display:grid;place-items:center;flex:none}
     .find{margin:6px 14px 4px;flex:none}.find .field{height:40px}
     .rows{flex:1;min-height:0;overflow:hidden;position:relative}
     .line{display:flex;align-items:center;gap:12px;padding:8px 14px}.line .who{flex:1;min-width:0}
     .line b{display:block;font-size:15.5px;font-weight:500}.line small{font-size:13px;opacity:.65}
     .count{background:var(--accent);color:var(--accent-t);border-radius:10px;min-width:20px;height:20px;font-size:12px;font-weight:700;display:grid;place-items:center;padding:0 6px}
+    .round.new{background:var(--fab);color:var(--fab-t)}
+    .round.topnew{width:34px;height:34px;background:var(--top);color:var(--top-t)}.topnew svg{width:18px;height:18px}
     .new{position:absolute;right:14px;bottom:10px;border-radius:15px}
     .nav{display:flex;background:var(--bar);padding:6px 0 7px;flex:none;border-top:1px solid rgba(255,255,255,.07)}
     .nav div{flex:1;display:grid;justify-items:center;font-size:11px;color:var(--icon)}
@@ -1039,7 +1114,10 @@
     const nav = (slot, text, on) => box(on ? "on" : "", "", make("span", { "data-i": slot, "data-k": "i_" + slot + (on ? " accent" : "") }, glyph(GLYPH_OF[slot])), text);
     return make("div", { class: "sample", role: "group", "aria-label": "Podgląd motywu na przykładowej rozmowie", onclick: e => {
       const keys = e.target.closest("[data-k]")?.getAttribute("data-k");
-      if (keys) goTo(keys.split(" ")[0]);
+      if (!keys) return;
+      // W zakładce Kolory dotknięcie przycisku otwiera jego kolor, a nie ikonkę.
+      const list = keys.split(" ");
+      goTo((tab === "colors" && list.find(k => COLORS[k])) || list[0]);
     } },
       make("div", { "data-screen": "chat" },
         box("bar", "bar", iconPart("back"), face("P"), box("who", "bar font", make("b", { class: "title" }, "Przykładowy czat"), make("small", {}, "Tylko podgląd, nic nie wysyła")),
@@ -1047,11 +1125,11 @@
         box("talk", "chat pattern wall dim", say("in tail", "Hej, jak wygląda nowy motyw?", "19:52"), say("out tail", "Zobacz sam 🙂", "19:53"),
           box("msg in voice", "in radius", glyph("play"), make("i", { "data-k": "accent" }), "0:14"), say("out", "Tak będą wyglądać Twoje wiadomości, także te dłuższe.", "19:54")),
         box("write", "chat", box("field", "surface", iconPart("attach"), iconPart("emoji"), make("span", {}, "Wpisz wiadomość")),
-          make("div", { class: "round", "data-i": "mic", "data-k": "i_mic i_send accent" }, glyph("mic")))),
+          make("div", { class: "round", "data-i": "mic", "data-k": "i_mic i_send send accent" }, glyph("mic")))),
       make("div", { "data-screen": "list" },
-        box("bar", "bar", box("who", "bar font", make("b", {}, "Czaty")), glyph("more", "ic", "icon")),
+        box("bar", "bar", box("who", "bar font", make("b", {}, "Czaty")), glyph("more", "ic", "icon"), box("round topnew", "top accent", glyph("plus"))),
         box("find", "", box("field", "surface", glyph("find", "ic", "icon"), make("span", {}, "Wyszukaj"))),
-        box("rows", "app", line("Ania", "Do zobaczenia jutro!", "2"), line("Bartek", "Wysłał zdjęcie"), line("Rodzina", "Mama: obiad o 14"), line("Celina", "Dzięki"), make("div", { class: "round new", "data-i": "newchat", "data-k": "i_newchat accent" }, glyph("plus"))),
+        box("rows", "app", line("Ania", "Do zobaczenia jutro!", "2"), line("Bartek", "Wysłał zdjęcie"), line("Rodzina", "Mama: obiad o 14"), line("Celina", "Dzięki"), make("div", { class: "round new", "data-i": "newchat", "data-k": "i_newchat fab accent" }, glyph("plus"))),
         box("nav", "bar", nav("chats", "Czaty", true), nav("calls", "Połączenia"), nav("me", "Ty"))),
       make("div", { class: "tip", role: "status" }));
   }
@@ -1077,15 +1155,16 @@
   }
   function updateSample(changed) {
     if (!sample) return;
-    const real = effective(draft), v = k => real[k] || seen[k] || (k === "bar" ? draft.app : "") || COLORS[k].base, wall = images.get(draft.wall);
+    const real = effective(draft), v = k => real[k] || seen[k] || (COLORS[k].from && draft[COLORS[k].from]) || (k === "bar" ? draft.app : "") || COLORS[k].base, wall = images.get(draft.wall);
     const soft = draft.accent ? mix(draft.accent, v("app"), 0.26) : "#103529";
     const vars = { app: v("app"), bar: v("bar"), chat: v("chat"), surface: v("surface"), icon: v("icon"), accent: v("accent"), "accent-t": textOn(v("accent")),
+      ...Object.fromEntries(["send", "fab", "top"].flatMap(k => [[k, v(k)], [k + "-t", textOn(v(k))]])),
       soft, "soft-t": draft.accent ? mix(draft.accent, "#ffffff", 0.35) : "#d9fdd3", in: v("in"), "in-t": textOn(v("in")), out: v("out"), "out-t": textOn(v("out")),
       r: (draft.radius ?? 8) + "px", k: draft.scale / 100, pattern: draft.pattern && !wall ? 0.07 : 0,
       wall: wall ? `url("${wall.url}")` : "none", shade: `rgba(0,0,0,${wall ? draft.dim / 100 : 0})`, font: FONTS[draft.font][1] || "Roboto, system-ui, sans-serif" };
     for (const [name, value] of Object.entries(vars)) sample.style.setProperty("--" + name, value);
     for (const el of sample.querySelectorAll("[data-i]")) {
-      if (el.matches(".round:not(.new)")) { // mikrofon i Wyślij to na telefonie jeden przycisk
+      if (el.matches(".round[data-i=mic],.round[data-i=send]")) { // mikrofon i Wyślij to na telefonie jeden przycisk
         el.dataset.i = openIcon === "send" ? "send" : "mic";
         el.replaceChildren(glyph(el.dataset.i));
       }
@@ -1217,9 +1296,9 @@
     const info = COLORS[key], value = draft[key], dot = make("span", { class: value ? "dot" : "dot none", style: value ? `background:${value}` : "" });
     const row = make("button", { type: "button", class: "row", "aria-expanded": String(openColor === key), "data-color": key,
       onclick: () => { openColor = openColor === key ? "" : key; if (openColor) point(key); render(); } },
-      make("span", { class: "t" }, make("b", {}, info.label), make("small", {}, value ? info.hint : info.hint + " · bez zmian")), dot);
+      make("span", { class: "t" }, make("b", {}, info.label), make("small", {}, value ? info.hint : info.hint + (info.from ? " · jak kolor główny" : " · bez zmian"))), dot);
     if (openColor !== key) return [row];
-    const hsl = toHsl(value || info.base);
+    const hsl = toHsl(value || (info.from && draft[info.from]) || info.base);
     const hexField = make("input", { type: "text", value: value || "", placeholder: "#rrggbb", maxLength: 7, "aria-label": "Kod koloru",
       autocapitalize: "off", autocomplete: "off", spellcheck: false,
       onchange: e => { const v = e.target.value.trim().toLowerCase(); if (HEX.test(v)) { preview({ [key]: v }); render(); } else toast("Wpisz kolor w formacie #rrggbb"); } });
@@ -1247,7 +1326,7 @@
         "aria-pressed": String(c === value), onclick: () => { preview({ [key]: c }); render(); } }))),
       ...bars,
       make("label", {}, make("span", {}, "Kod"), hexField,
-        make("button", { type: "button", class: "ghost", onclick: () => { preview({ [key]: null }); render(); } }, "Bez zmian")),
+        make("button", { type: "button", class: "ghost", onclick: () => { preview({ [key]: null }); render(); } }, info.from ? "Jak główny" : "Bez zmian")),
       info.max ? make("p", { class: "note" }, "Zbyt jasne tło jest przyciemniane, bo napisy WhatsAppa są tu jasne.") : null);
     return [row, pick];
   }
@@ -1287,7 +1366,7 @@
         ...chatsView()
       ];
     },
-    colors: () => ["accent", "app", "bar", "surface", "chat", "icon"].flatMap(colorRow),
+    colors: () => ["accent", "send", "fab", "top", "app", "bar", "surface", "chat", "icon"].flatMap(colorRow),
     wall: () => [
       make("button", { type: "button", class: "wide", "data-act": "wall-file", onclick: () => pickImage(false, id => preview({ wall: id })) }, draft.wall ? "Zmień zdjęcie" : "Wybierz zdjęcie z galerii"),
       ...(draft.wall ? [
