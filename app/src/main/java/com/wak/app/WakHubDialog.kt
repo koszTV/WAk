@@ -134,7 +134,7 @@ internal class WakHubDialog(
                 "ghost-mode.js" -> "Ustawienia trybu ducha" to "ghost"
                 "anti-delete.js" -> "Otwórz archiwum" to "archive"
                 "mini-console.js" -> "Otwórz konsolę" to "console"
-                else -> null
+                else -> entry.tool.takeIf { it.isNotBlank() }?.let { it to "plugin:${plugin.file}" }
             }
             val open = tool?.let { (title, key) ->
                 Button(activity).apply {

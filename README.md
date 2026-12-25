@@ -132,3 +132,11 @@ WhatsApp does not let linked devices such as WAk open view-once messages. The op
 **Plugin update:** stops a refresh loop that rewrote the call button about 12 times a second even when idle (it also exhausted the profile panel's update limit); hides the "Download WhatsApp for Windows" column before it is painted when leaving a chat; gives the contact name the space left by loose header icons; consistent message-menu icons; full-width settings lists, aligned edit icons and one background in the About window. Floating shortcuts fade out under menus, windows and settings subpages and return to the same saved position.
 
 **APK:** the penguin also yields to menus and windows. The page must keep repeating the signal; otherwise the button returns after three seconds, so WAk Hub and safe mode always stay reachable. WAk panels share one rounded button style. Same package, signing key, pairing and settings.
+
+## WAk 1.1.11 — Theme Studio, stage 1
+
+**Theme Studio** (plugin) edits the accent, app, bar, panel, conversation and icon colours, both message bubbles, bubble corners, font and message text size, with presets (including true-black AMOLED), a live view on the real screen, up to 12 named themes and a one-tap reset. It uses CSS and variables only: page colour variables are recognised by value at runtime, bubbles are marked with an attribute, and an unset option leaves WhatsApp's own look alone. With the default theme nothing is injected. Data is validated, stored in local storage and never sent. Backgrounds that would make WhatsApp's light text unreadable are darkened; bubble text switches to dark on light bubbles.
+
+**Plugin fixes:** the browser keeps the previous screen while WhatsApp has neither settings nor the chat list on screen (at most 350 ms), instead of showing an empty one; floating icons and the penguin also yield to the open mini console.
+
+**APK:** a plugin can declare `"tool": "Button label"` in `List.json` and register `window.__wakHubTools["file.js"]`; WAk Hub then shows a button opening its panel. On older APKs Theme Studio adds a draggable icon instead.

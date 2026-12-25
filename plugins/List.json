@@ -46,5 +46,13 @@
     "description": "Dodaje przy jednorazowej wiadomości przycisk przenoszący do zwykłego WhatsAppa",
     "optional": true,
     "enabled": true
+  },
+  {
+    "name": "Theme Studio 🎨",
+    "file": "theme-studio.js",
+    "description": "Edytor wyglądu: kolory, dymki, czcionka i motyw AMOLED",
+    "tool": "Otwórz edytor wyglądu",
+    "optional": true,
+    "enabled": true
   }
 ]

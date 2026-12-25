@@ -268,16 +268,21 @@
     e.stopPropagation();
     if (moved) return;
     open = !open;
-    panel.style.display = open ? "flex" : "none";
-    if (open) render();
+    showPanel();
   });
 
   window.__wakHubOpenConsole = () => {
     open = true;
-    panel.style.display = "flex";
-    render();
+    showPanel();
     return true;
   };
+
+  // Klasa na <html> chowa pływające ikony, które zasłaniałyby otwartą konsolę.
+  function showPanel() {
+    panel.style.display = open ? "flex" : "none";
+    document.documentElement.classList.toggle("wak-console-open", open);
+    if (open) render();
+  }
 
   function runDiag() {
     if (typeof window.__wakDiag === "function") {
@@ -341,7 +346,7 @@
       if (window.WAk && window.WAk.toast) window.WAk.toast("Skopiowano " + logs.length + " logów");
     } else if (act === "close") {
       open = false;
-      panel.style.display = "none";
+      showPanel();
     }
   });
 

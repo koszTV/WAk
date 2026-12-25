@@ -21,7 +21,7 @@
     /* Dolny pasek nawigacji zawsze widoczny ponad panelami Profilu */
     html.wak-v62.wak-prof-on #wak-bottom-nav {
       z-index: 9000 !important;
-      background-color: #111b21 !important;
+      background-color: var(--wak-bar-bg, #111b21) !important;
     }
     html.wak-v62.wak-mode-list.wak-prof-on.wak-prof-nokbd #wak-bottom-nav,
     html.wak-v62.wak-kbd-open.wak-prof-on.wak-prof-nokbd #wak-bottom-nav,
@@ -115,7 +115,7 @@
       box-shadow: none !important;
       transform: none !important;
       box-sizing: border-box !important;
-      background-color: #111b21 !important;
+      background-color: var(--wak-app-bg, #111b21) !important;
       display: flex !important;
       flex-direction: column !important;
       visibility: visible !important;
@@ -131,7 +131,7 @@
     html.wak-v62.wak-prof-on .wak-prof-stage.wak-prof-sub-stage.wak-pane-hide,
     html.wak-v62.wak-prof-on .wak-prof-stage.wak-prof-sub-stage.wak-hf-menu {
       z-index: 8260 !important;
-      background-color: #111b21 !important;
+      background-color: var(--wak-app-bg, #111b21) !important;
     }
 
     /* Okno "Informacje" (About / Share a thought) wyśrodkowane równo z marginesami */
@@ -371,7 +371,7 @@
     /* Okno "Informacje": jedno tło, bez szarego pasa i węższej kolumny w środku */
     html.wak-v62 [data-wak-prof-about="1"],
     html.wak-v62.wak-prof-on .wak-prof-stage.wak-prof-info-stage[data-wak-prof-about="1"] {
-      background-color: #1f2c34 !important;
+      background-color: var(--wak-surface, #1f2c34) !important;
     }
     html.wak-v62 [data-wak-prof-about="1"] [data-wak-prof-flat="1"] {
       width: 100% !important;

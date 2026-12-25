@@ -14,6 +14,7 @@ for (const plugin of entries) {
   assert.ok(!names.has(plugin.file), 'Duplicate plugin: ' + plugin.file);
   names.add(plugin.file);
   assert.ok(typeof plugin.enabled === 'boolean');
+  assert.ok(plugin.tool === undefined || (typeof plugin.tool === 'string' && plugin.tool.length <= 60 && plugin.optional === true));
   const bytes = readFileSync(new URL(plugin.file, root));
   assert.ok(bytes.length > 0 && bytes.length <= 512 * 1024);
   total += bytes.length;

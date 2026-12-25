@@ -22,7 +22,9 @@ internal data class PackPlugin(
     val description: String,
     val enabled: Boolean,
     val optional: Boolean,
-    val bytes: ByteArray
+    val bytes: ByteArray,
+    /** Label of the panel button in WAk Hub; blank when the add-on has no panel. */
+    val tool: String = ""
 ) {
     val code: String get() = bytes.decodeUtf8()
     fun asRemotePlugin() = RemotePlugin(file, name, description, enabled)
@@ -168,13 +170,14 @@ internal class PluginPackRepository(private val context: Context) {
             require(FILE.matches(file) && files.add(file)) { "Nieprawidłowa lub podwójna nazwa dodatku" }
             val name = item.optString("name", file).trim().ifBlank { file }
             val description = item.optString("description", "").trim()
-            require(name.length <= 120 && description.length <= 800)
+            val tool = item.optString("tool", "").trim()
+            require(name.length <= 120 && description.length <= 800 && tool.length <= 60)
             val bytes = read(file)
             require(bytes.size in 1..MAX_SCRIPT) { "Nieprawidłowy rozmiar: $file" }
             bytes.decodeUtf8() // Reject malformed source rather than executing replacement characters.
             total += bytes.size
             require(total <= MAX_PACK) { "Paczka jest za duża" }
-            entries.add(PackPlugin(file, name, description, item.optBoolean("enabled"), item.optBoolean("optional"), bytes))
+            entries.add(PackPlugin(file, name, description, item.optBoolean("enabled"), item.optBoolean("optional"), bytes, tool))
         }
         return PluginPack(revision, catalog, entries)
     }

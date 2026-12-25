@@ -589,18 +589,23 @@ class MainActivity : AppCompatActivity() {
             openCallDiagnostics()
             return
         }
-        val callback = when (tool) {
-            "ghost" -> "__wakHubOpenGhost"
-            "archive" -> "__wakHubOpenArchive"
-            "console" -> "__wakHubOpenConsole"
-            else -> return
+        // An add-on registers its own panel as window.__wakHubTools[file].
+        val target = if (tool.startsWith("plugin:")) {
+            "window.__wakHubTools?.[${JSONObject.quote(tool.removePrefix("plugin:"))}]"
+        } else {
+            val callback = when (tool) {
+                "ghost" -> "__wakHubOpenGhost"
+                "archive" -> "__wakHubOpenArchive"
+                "console" -> "__wakHubOpenConsole"
+                else -> return
+            }
+            "window[${JSONObject.quote(callback)}]"
         }
         if (!isWhatsAppOrigin(webView.url)) return
-        val quoted = JSONObject.quote(callback)
         webView.evaluateJavascript("""
             (() => {
                 if (location.origin !== "https://web.whatsapp.com") return false;
-                const open = window[$quoted];
+                const open = $target;
                 return typeof open === "function" && open() === true;
             })();
         """.trimIndent()) { result ->
@@ -871,6 +876,10 @@ class MainActivity : AppCompatActivity() {
         fun reload() {
             runOnUiThread { webView.reload() }
         }
+
+        /** Add-ons with a panel skip their floating icon when the Hub can open it. */
+        @JavascriptInterface
+        fun hubTools(): Boolean = true
 
         @JavascriptInterface
         fun setOverlayOpen(open: Boolean) {

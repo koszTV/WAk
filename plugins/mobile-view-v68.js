@@ -89,21 +89,21 @@
  /* Natywna ciemna paleta Android WhatsApp (tylko gdy WA Glassmorphism jest wyłączony) */
  html.wak-v62:not(.wa-glass-on),
  html.wak-v62:not(.wa-glass-on) body {
- background-color: #0b141a !important;
- --app-background: #0b141a !important;
- --app-background-deeper: #0b141a !important;
- --background-default: #0b141a !important;
- --panel-background: #0b141a !important;
- --panel-background-deeper: #0b141a !important;
- --panel-header-background: #0b141a !important;
- --conversation-panel-background: #0b141a !important;
- --compose-panel-background: #0b141a !important;
- --rich-text-panel-background: #0b141a !important;
- --search-container-background: #0b141a !important;
- --search-input-background: #1f2c34 !important;
- --compose-input-background: #1f2c34 !important;
- --WDS-surface-default: #0b141a !important;
- --WDS-surface-emphasized: #16222a !important;
+ background-color: var(--wak-app-bg, #0b141a) !important;
+ --app-background: var(--wak-app-bg, #0b141a) !important;
+ --app-background-deeper: var(--wak-app-bg, #0b141a) !important;
+ --background-default: var(--wak-app-bg, #0b141a) !important;
+ --panel-background: var(--wak-app-bg, #0b141a) !important;
+ --panel-background-deeper: var(--wak-app-bg, #0b141a) !important;
+ --panel-header-background: var(--wak-bar-bg, #0b141a) !important;
+ --conversation-panel-background: var(--wak-chat-bg, #0b141a) !important;
+ --compose-panel-background: var(--wak-app-bg, #0b141a) !important;
+ --rich-text-panel-background: var(--wak-app-bg, #0b141a) !important;
+ --search-container-background: var(--wak-app-bg, #0b141a) !important;
+ --search-input-background: var(--wak-surface, #1f2c34) !important;
+ --compose-input-background: var(--wak-surface, #1f2c34) !important;
+ --WDS-surface-default: var(--wak-app-bg, #0b141a) !important;
+ --WDS-surface-emphasized: var(--wak-surface, #16222a) !important;
  --border-list: rgba(255, 255, 255, 0.04) !important;
  --border-stronger: rgba(255, 255, 255, 0.06) !important;
  }
@@ -258,6 +258,11 @@
  [data-wak-hub-shortcut="1"] {
  transition: opacity 0.14s ease;
  }
+ ::view-transition-group(root),
+ ::view-transition-old(root),
+ ::view-transition-new(root) {
+ animation-duration: 0.09s;
+ }
  html.wak-overlay-open [data-wak-hub-shortcut="1"],
  html.wak-prof-detail [data-wak-hub-shortcut="1"] {
  opacity: 0 !important;
@@ -275,7 +280,7 @@
  border-radius: 50% !important;
  border: none !important;
  background: transparent !important;
- color: #e9edef !important;
+ color: var(--wak-icon, #e9edef) !important;
  cursor: pointer !important;
  flex-shrink: 0 !important;
  z-index: 10 !important;
@@ -348,7 +353,7 @@
  }
 
  html.wak-v62.wak-mode-chat:not(.wa-glass-on) .wak-compose-pill {
- background-color: #1f2c34 !important;
+ background-color: var(--wak-surface, #1f2c34) !important;
  border: 1px solid rgba(255, 255, 255, 0.05) !important;
  }
 
@@ -358,8 +363,8 @@
  min-width: 44px !important;
  min-height: 44px !important;
  border-radius: 50% !important;
- background-color: #21c063 !important;
- color: #0b141a !important;
+ background-color: var(--wak-accent, #21c063) !important;
+ color: var(--wak-on-accent, #0b141a) !important;
  display: inline-flex !important;
  align-items: center !important;
  justify-content: center !important;
@@ -369,8 +374,8 @@
  }
  html.wak-v62.wak-mode-chat .wak-send-fab svg,
  html.wak-v62.wak-mode-chat .wak-send-fab svg path {
- color: #0b141a !important;
- fill: #0b141a !important;
+ color: var(--wak-on-accent, #0b141a) !important;
+ fill: var(--wak-on-accent, #0b141a) !important;
  }
 
  /* === PANEL EMOJI / GIF / NAKLEJEK DOPASOWANY DO TELEFONU === */
@@ -410,7 +415,7 @@
  justify-content: space-around;
  padding: 4px 4px env(safe-area-inset-bottom, 0px) 4px;
  box-sizing: border-box;
- background: #0b141a;
+ background: var(--wak-bar-bg, #0b141a);
  border-top: 1px solid rgba(255, 255, 255, 0.07);
  font-family: system-ui, -apple-system, Roboto, sans-serif;
  user-select: none;
@@ -440,7 +445,7 @@
  background: transparent;
  border: none;
  padding: 0;
- color: #aebac1;
+ color: var(--wak-icon, #aebac1);
  cursor: pointer;
  touch-action: manipulation;
  -webkit-tap-highlight-color: transparent;
@@ -449,7 +454,7 @@
  }
 
  #wak-bottom-nav .wbn-tab:focus-visible {
- outline: 2px solid #25d366;
+ outline: 2px solid var(--wak-accent, #25d366);
  outline-offset: -2px;
  }
 
@@ -466,8 +471,8 @@
  }
 
  #wak-bottom-nav .wbn-tab.is-active .wbn-pill {
- background: #103529;
- color: #d9fdd3;
+ background: var(--wak-accent-soft, #103529);
+ color: var(--wak-on-accent-soft, #d9fdd3);
  }
 
  html.wa-glass-on #wak-bottom-nav .wbn-tab.is-active .wbn-pill {
@@ -503,7 +508,7 @@
  }
 
  #wak-bottom-nav .wbn-tab.is-active .wbn-avatar {
- border-color: #25d366;
+ border-color: var(--wak-accent, #25d366);
  }
 
  #wak-bottom-nav .wbn-badge {
@@ -514,8 +519,8 @@
  height: 16px;
  padding: 0 4px;
  border-radius: 999px;
- background: #21c063;
- color: #0b141a;
+ background: var(--wak-accent, #21c063);
+ color: var(--wak-on-accent, #0b141a);
  font-size: 10px;
  font-weight: 800;
  display: none;
@@ -565,7 +570,7 @@
  width: 42px;
  height: 42px;
  border-radius: 13px;
- background: #1f2c34;
+ background: var(--wak-surface, #1f2c34);
  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
  display: none;
  }
@@ -574,8 +579,8 @@
  width: 56px;
  height: 56px;
  border-radius: 16px;
- background: #21c063;
- color: #0b141a;
+ background: var(--wak-accent, #21c063);
+ color: var(--wak-on-accent, #0b141a);
  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
  }
 
@@ -593,8 +598,8 @@
  width: 56px;
  height: 56px;
  border-radius: 16px;
- background: #21c063;
- color: #0b141a;
+ background: var(--wak-accent, #21c063);
+ color: var(--wak-on-accent, #0b141a);
  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
  display: none;
  }
@@ -1010,7 +1015,7 @@
  }
 
  html.wak-v62.wak-mode-chat:not(.wa-glass-on) [data-wak-attach-menu="1"] {
-   background-color: #1f2c34 !important;
+   background-color: var(--wak-surface, #1f2c34) !important;
    border: 1px solid rgba(255, 255, 255, 0.08) !important;
  }
 
@@ -1506,7 +1511,7 @@
  let overlayReported = null;
  function isOverlayOpen() {
  const cl = document.documentElement.classList;
- if (cl.contains("wak-ms-sheet-open") || cl.contains("wak-emoji-open") || cl.contains("wak-mod-picker-open")) return true;
+ if (["wak-ms-sheet-open", "wak-emoji-open", "wak-mod-picker-open", "wak-console-open", "wak-theme-open"].some(c => cl.contains(c))) return true;
  const seen = document.querySelectorAll(
  '[role="dialog"], [data-animate-modal-popup="true"], [role="menu"], [data-animate-dropdown-item="true"], .wak-prof-info-stage'
  );
@@ -1691,7 +1696,43 @@
  updateCallsFabIcon();
  }
 
+ // WhatsApp przez chwilę nie ma na ekranie ani ustawień, ani listy czatów. Przeglądarka
+ // trzyma wtedy obraz poprzedniego ekranu, dopóki lista nie jest gotowa (najwyżej 350 ms).
+ let tabTransition = null;
+ function chatListReady() {
+ const side = document.getElementById("side");
+ return !!side && side.getBoundingClientRect().width > 200 && !!document.querySelector("#pane-side > *");
+ }
  function switchBottomTab(tabId) {
+ if (tabId !== "chats" || activeTab === "chats" || tabTransition || chatListReady() ||
+ typeof document.startViewTransition !== "function" || document.visibilityState !== "visible") {
+ performTabSwitch(tabId);
+ return;
+ }
+ let switched = false;
+ const change = async () => {
+ switched = true;
+ performTabSwitch(tabId);
+ const until = Date.now() + 350;
+ while (!chatListReady() && Date.now() < until) {
+ await new Promise(resolve => setTimeout(resolve, 16));
+ syncLayout();
+ }
+ };
+ try {
+ const transition = document.startViewTransition(change);
+ const done = () => { if (tabTransition === transition) tabTransition = null; };
+ tabTransition = transition;
+ transition.ready.catch(() => {});
+ transition.updateCallbackDone.catch(() => {});
+ transition.finished.then(done, done);
+ } catch (_) {
+ tabTransition = null;
+ if (!switched) performTabSwitch(tabId);
+ }
+ }
+
+ function performTabSwitch(tabId) {
  railMap = mapRailButtons(curRailEl);
  const targetBtn = railMap[tabId];
  if (!targetBtn || !targetBtn.isConnected || targetBtn.disabled ||
