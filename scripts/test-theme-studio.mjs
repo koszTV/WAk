@@ -129,6 +129,8 @@ localStorage.setItem(KEY, '{"theme":{"out":"red;}body{display:none","app":"#ffff
     const pic = q => css(q, 'backgroundImage'); const micPic = pic('#act');
     check(micPic.startsWith('url("data:image/png') && css('#act svg', 'opacity') === '0' && pic('#mm').startsWith('url(') && pic('#v') === 'none' && pic('#s') === 'none', 'own icons');
     tap('[data-act=save]'); check(JSON.parse(localStorage.getItem(KEY)).theme.i_more === 'e:👨‍👩‍👧', 'emoji not stored whole');
+    const glow = async v => { open(); tap('[data-tab=icons]'); if (!ui().querySelector('[data-slot=mic][aria-expanded=true]')) tap('[data-slot=mic]'); const f = ui().querySelector('[aria-label="Inna emoji"]'); f.value = v; f.dispatchEvent(new Event('change')); const im = new Image(); im.src = pic('#act').slice(5, -2); await im.decode(); const c = document.createElement('canvas').getContext('2d'); c.drawImage(im, 0, 0); tap('[data-act=cancel]'); let l = 0; const d = c.getImageData(0, 0, 96, 96).data; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 60 && d[i] > 200 && d[i + 1] > 200 && d[i + 2] > 200) l++; return l; };
+    check(await glow('🎩') > 100, 'dark emoji has no light edge'); check(await glow('🍎') < await glow('🎩'), 'light edge on a bright emoji');
     act.setAttribute('aria-label', 'Wyślij'); act.innerHTML = svg('wds-ic-send-filled'); await wait(120); check(pic('#act') !== micPic && pic('#act') !== 'none', 'send icon does not follow');
     act.setAttribute('aria-label', 'Wiadomość głosowa'); act.innerHTML = svg('wds-ic-mic'); await wait(120); act.dataset.wakForceSend = '1'; check(pic('#act') !== micPic, 'forced send state'); delete act.dataset.wakForceSend;
 

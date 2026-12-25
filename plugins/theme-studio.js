@@ -71,7 +71,7 @@
   const ICONS = {
     back: { label: "Wyjście z czatu", at: "#wak-back-btn", emoji: ["🚪", "⬅️", "👈", "🏠", "❌"] },
     video: { label: "Rozmowa wideo", emoji: ["🎥", "📹", "🎬", "👀", "🤳"] },
-    call: { label: "Rozmowa głosowa", emoji: ["📞", "☎️", "📱", "🔔", "🗣️"] },
+    call: { label: "Rozmowa głosowa", emoji: ["☎️", "🔔", "📲", "👋", "🗣️"] },
     more: { label: "Menu czatu", emoji: ["⚙️", "🔧", "📋", "➕", "🍔"] },
     attach: { label: "Załącznik", emoji: ["📎", "🖼️", "📁", "➕", "🎁"] },
     emoji: { label: "Emoji i naklejki", emoji: ["😎", "😂", "🤪", "🐸", "⭐"] },
@@ -79,7 +79,7 @@
     send: { label: "Wyślij", emoji: ["🚀", "✈️", "📨", "✅", "👉"] },
     newchat: { label: "Nowy czat", at: "#wak-newchat-fab", size: 32, emoji: ["💬", "✏️", "➕", "🆕", "✨"] },
     chats: { label: "Zakładka Czaty", at: '#wak-bottom-nav [data-tab="chats"] .wbn-pill', size: 23, emoji: ["💬", "🏠", "📨", "🔥", "⭐"] },
-    calls: { label: "Zakładka Połączenia", at: '#wak-bottom-nav [data-tab="calls"] .wbn-pill', size: 23, emoji: ["📞", "☎️", "📱", "🔔", "🎧"] },
+    calls: { label: "Zakładka Połączenia", at: '#wak-bottom-nav [data-tab="calls"] .wbn-pill', size: 23, emoji: ["☎️", "🔔", "📲", "👋", "⭐"] },
     me: { label: "Zakładka Ty", at: '#wak-bottom-nav [data-tab="profile"] .wbn-pill', size: 23, emoji: ["😎", "👤", "🐧", "👑", "⚙️"] }
   };
   const ICON_KEYS = Object.keys(ICONS).map(k => "i_" + k);
@@ -380,8 +380,17 @@
       ctx.font = "76px sans-serif";
       ctx.textAlign = "center";
       ctx.fillStyle = "#f1f5f7";
-      const m = ctx.measureText(value.slice(2));
-      ctx.fillText(value.slice(2), 48, 48 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2, 94);
+      const m = ctx.measureText(value.slice(2)), paint = () => ctx.fillText(value.slice(2), 48, 48 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2, 90);
+      paint();
+      // Ciemne emoji (np. słuchawka) ginie na ciemnym pasku, więc dostaje jasną obwódkę.
+      const px = ctx.getImageData(0, 0, 96, 96).data;
+      let sum = 0, n = 0;
+      for (let i = 0; i < px.length; i += 16) if (px[i + 3] > 128) { sum += 0.21 * px[i] + 0.72 * px[i + 1] + 0.07 * px[i + 2]; n++; }
+      if (n && sum / n < 85) {
+        ctx.shadowColor = "#ffffff";
+        ctx.shadowBlur = 5;
+        for (let i = 0; i < 3; i++) paint();
+      }
       drawn.set(value, canvas.toDataURL());
     }
     return drawn.get(value);
@@ -820,7 +829,7 @@
     .thumb{width:40px;height:40px;border-radius:11px;background:#223048 center/27px no-repeat;color:#c3cfde;display:grid;place-items:center;flex:none}
     .thumb svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
     .emo{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:10px}
-    .emo button{border-radius:12px;background:#1b2638;font-size:23px;min-height:48px;border:2px solid transparent}
+    .emo button{border-radius:12px;background:#3d4f6e;font-size:23px;min-height:48px;border:2px solid transparent}
     .emo [aria-pressed=true]{border-color:#7dd3fc}
     .pair{display:flex;gap:8px;margin-top:10px}.pair button{flex:1}
     .tabs [aria-selected=true]{background:#223048;color:#fff;font-weight:600}
@@ -1143,12 +1152,13 @@
         } }, "Wczytaj")))];
     const status = !state.bak ? "Nie masz jeszcze kopii." : state.bak.sig === signature() ? `Kopia z ${day(state.bak.at)} jest aktualna.` : `Od kopii z ${day(state.bak.at)} coś się zmieniło.`;
     return [
-      make("p", { class: "note" }, status + " Aktualizacje niczego nie kasują, ale odinstalowanie WAka kasuje wszystko. Kopia to plik w Pobrane/WAk, który wczytasz po ponownej instalacji."),
+      make("p", { class: "note" }, status),
       make("div", { class: "pair" }, make("button", { type: "button", class: "ghost", "data-act": "backup", onclick: () => { if (dirty()) toast("Najpierw kliknij Zapisz, potem zrób kopię"); else saveBackup(); } }, "Zapisz kopię"),
         make("button", { type: "button", class: "ghost", "data-act": "restore-file", onclick: () => pickFile("", async file => {
           if (file.size > 120e6) throw new Error("plik");
           incoming = readBackup(await file.text());
-        }, "To nie jest plik kopii wyglądu WAka") }, "Wczytaj kopię"))
+        }, "To nie jest plik kopii wyglądu WAka") }, "Wczytaj kopię")),
+      make("p", { class: "note" }, "Plik trafia do Pobrane/WAk. Aktualizacje nic nie kasują, ale po odinstalowaniu WAka tylko z niego odzyskasz wygląd.")
     ];
   }
   function chatsView() {
@@ -1263,6 +1273,8 @@
         make("div", { class: "grid" }, ...PRESETS.map(([n, t]) => themeCard(n, t))),
         toggle("lock", "Blokuj motyw WhatsAppa", !draft.lock ? "Wyłączone: motyw z WhatsAppa może się mieszać" : themed(draft) ? "Kolory i tapeta z WhatsAppa są pomijane" : "Zadziała, gdy wybierzesz motyw WAka",
           draft.lock, () => preview({ lock: !draft.lock })),
+        make("h3", {}, "Kopia wyglądu"),
+        ...backupView(),
         make("h3", {}, "Moje motywy"),
         ...state.saved.map(it => make("div", { class: "row" },
           make("button", { type: "button", class: "t", style: "text-align:left", onclick: () => { setDraft(it.theme); render(); } },
@@ -1272,9 +1284,7 @@
         make("label", {}, name, make("button", { type: "button", class: "ghost", onclick: save }, "Dodaj")),
         make("button", { type: "button", class: "ghost", style: "width:100%;margin-top:10px", "data-act": "reset",
           onclick: () => { setDraft(null); render(); } }, "Przywróć domyślny wygląd"),
-        ...chatsView(),
-        make("h3", {}, "Kopia wyglądu"),
-        ...backupView()
+        ...chatsView()
       ];
     },
     colors: () => ["accent", "app", "bar", "surface", "chat", "icon"].flatMap(colorRow),
