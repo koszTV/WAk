@@ -52,7 +52,41 @@
   }
   let store = null, bound = null, boundChats = null;
   let scans = 0, candidates = 0;
-  const chatBaseline = new Map();
+  let beat = Date.now(); // last time the page's own clock ran; stands still when the page is frozen
+  const chatBaseline = new Map(), told = new Map(), undecided = new Map();
+  // Media keep a thumbnail in body, so only these labels and the caption are shown.
+  const KINDS = { image: "📷 Zdjęcie", video: "🎬 Film", gif: "🎬 GIF", ptv: "🎬 Wideo", ptt: "🎤 Wiadomość głosowa", audio: "🎵 Dźwięk",
+    sticker: "Naklejka", document: "📄 Dokument", location: "📍 Lokalizacja", vcard: "👤 Kontakt", multi_vcard: "👤 Kontakty",
+    poll_creation: "📊 Ankieta", album: "📷 Album", event_creation: "📅 Wydarzenie", call_log: "📞 Połączenie" };
+  const QUIET = /^(e2e_notification|notification|notification_template|broadcast_notification|gp2|protocol|reaction|reaction_enc|revoked|keep_in_chat|pin_message|poll_update|debug)$/;
+  const kind = msg => str(msg?.type ?? msg?.__x_type, 40);
+  function describe(msg, id) {
+    const type = kind(msg), label = msg?.isViewOnce === true ? "Wiadomość jednorazowa" : KINDS[type];
+    let text = str(label ? msg?.caption : msg?.body || msg?.caption, 1900);
+    if (/^[A-Za-z0-9+/=]{200,}$/.test(text)) text = "";
+    let out = label ? (text ? label + ": " + text : label) : text || "Nowa wiadomość lub załącznik";
+    if (id.endsWith("@g.us")) {
+      const who = msg?.senderObj;
+      const name = [who?.name, who?.shortName, who?.pushname, msg?.notifyName].map(value => str(value, 60)).find(Boolean);
+      if (name) out = name + ": " + out;
+    }
+    return out;
+  }
+  /** Still being decrypted: wait a moment for the text instead of announcing an empty message. */
+  function decrypting(msg, key) {
+    if (kind(msg) !== "ciphertext") { undecided.delete(key); return false; }
+    if (!undecided.has(key)) undecided.set(key, Date.now());
+    if (undecided.size > 200) undecided.delete(undecided.keys().next().value);
+    return Date.now() - undecided.get(key) < 20000;
+  }
+  const toldRecently = title => Date.now() - (told.get(title) || 0) < 8000;
+  /** Browser and chat-list sources only fill in when the message store stayed silent. */
+  function fallback(title, body, ...rest) {
+    const call = /połączeni|dzwoni|\bcall/i.test(body);
+    if (call || !bound) { notify(title, body, ...rest); return; }
+    if (toldRecently(title)) return;
+    setTimeout(() => { if (!toldRecently(title)) notify(title, body, ...rest); }, 1200);
+  }
   function requireModule(name) {
     try { return typeof window.require === "function" ? window.require(name) : null; }
     catch (_) { return null; }
@@ -144,11 +178,14 @@
     return "";
   }
   function publishChat(chat, id, key, body) {
-    if (!chat || chatMuted(chat) || !key) return;
+    if (!chat || !key) return;
     const title = [chat.formattedTitle, chat.name, chat.contact?.formattedName,
       chat.contact?.name, chat.contact?.pushname].map(value => str(value, 120)).find(Boolean) || "Nowa wiadomość";
+    if (chatMuted(chat)) { told.set(title, Date.now()); return; } // the fallbacks stay quiet as well
     if (!remember(key)) return;
     const avatar = senderAvatar(chat, id) || avatars.get(id) || "";
+    told.set(title, Date.now());
+    if (told.size > 100) told.delete(told.keys().next().value);
     // Do not wait for image/network/timeouts while the screen is off.
     notify(title, body, id, key, avatar, "store");
     if (!avatar) rememberAvatar(id, chat?.contact?.profilePicThumb?.img ||
@@ -159,9 +196,10 @@
       const id = chatId(msg?.id?.remote || msg?.from);
       if (!id || outgoing(msg) !== false ||
           (msg?.isNewMsg !== true && msg?.__x_isNewMsg !== true)) return;
-      if (messageTime(msg) < started - 30000) return;
-      const chat = exactChat(id);
-      publishChat(chat, id, messageKey(msg.id), str(msg.body || msg.caption, 2000) || "Nowa wiadomość lub załącznik");
+      if (messageTime(msg) < started - 30000 || QUIET.test(kind(msg))) return;
+      const key = messageKey(msg.id);
+      if (decrypting(msg, key)) return; // the store scan announces it
+      publishChat(exactChat(id), id, key, describe(msg, id));
     } catch (_) {}
   }
   // The store is independent of the visible chat-list DOM. Reconcile changed
@@ -176,10 +214,12 @@
         const key = chat.lastReceivedKey || chat.__x_lastReceivedKey;
         const serialized = key?.fromMe === false && chatId(key.remote) === id ? messageKey(key) : "";
         const previous = chatBaseline.get(id);
+        const changed = unread && serialized && !(previous && unread <= previous.unread && serialized === previous.key);
+        const msg = changed ? getModel(chat.msgs, key) || getModel(store?.Msg, key) : null;
+        if (msg && messageTime(msg) >= started - 30000 && decrypting(msg, serialized)) continue;
         chatBaseline.set(id, { unread, key: serialized });
         if (chatBaseline.size > 2000) chatBaseline.delete(chatBaseline.keys().next().value);
-        if (!unread || !serialized || (previous && (unread <= previous.unread && serialized === previous.key))) continue;
-        const msg = getModel(chat.msgs, key) || getModel(store?.Msg, key);
+        if (!changed || (msg && QUIET.test(kind(msg)))) continue;
         // Initial synchronization must not generate alerts for old unread history.
         if (!previous && (!msg || messageTime(msg) < started)) continue;
         if (msg && (outgoing(msg) !== false || chatId(msg.id?.remote || msg.from) !== id ||
@@ -187,8 +227,7 @@
         // A changed last key can be a history sync; require a fresh actual message
         // unless we observed an increase in the live unread count.
         if (!msg && (!previous || unread <= previous.unread)) continue;
-        const body = str(msg?.body || msg?.caption, 2000) || "Nowa wiadomość lub załącznik";
-        publishChat(exactChat(id), id, serialized, body);
+        publishChat(exactChat(id), id, serialized, describe(msg, id));
       } catch (_) {}
     }
   }
@@ -226,7 +265,7 @@
       // Tag is not presumed to be a JID. Unknown identities get no direct reply.
       const id = chatId(options.data?.chatId || options.data?.wid);
       const verified = exactChat(id) ? id : "";
-      notify(this.title, this.body, verified, "", dataAvatar(options.icon) ||
+      fallback(this.title, this.body, verified, "", dataAvatar(options.icon) ||
         (verified ? avatars.get(verified) || senderAvatar(exactChat(verified), verified) : ""), "web");
       if (verified) rememberAvatar(verified, options.icon);
     }
@@ -277,7 +316,7 @@
       const previous = rows.get(rowKey);
       next.set(rowKey, { count, body });
       if (initial && !chatMuted(checked) && (!previous || count > previous.count || (count >= previous.count && body !== previous.body))) {
-        notify(title, body, checked ? id : "", "", pic(row.querySelector("img")), "dom");
+        fallback(title, body, checked ? id : "", "", pic(row.querySelector("img")), "dom");
       }
     }
     for (const [key, state] of next) rows.set(key, state);
@@ -315,8 +354,13 @@
       return true;
     } catch (_) { return false; }
   }
-  Object.defineProperty(window, "__wakNotificationsV3", { value: Object.freeze({ scan, reply, open, status: () => ({ scans, candidates, msg: !!bound, chat: !!store?.Chat, dom: !!pane }) }) });
-  setInterval(scan, 4000);
+  function socket() {
+    const value = requireModule("WAWebSocketModel"), model = value?.Socket || value?.default || value;
+    try { return str(model?.state ?? model?.__x_state, 24).replace(/[^A-Z_]/g, ""); } catch (_) { return ""; }
+  }
+  Object.defineProperty(window, "__wakNotificationsV3", { value: Object.freeze({ scan, reply, open,
+    status: () => ({ scans, candidates, msg: !!bound, chat: !!store?.Chat, dom: !!pane, beat, socket: socket() }) }) });
+  setInterval(() => { beat = Date.now(); scan(); }, 4000);
   document.addEventListener("visibilitychange", scan);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", scan, { once: true });
   else scan();

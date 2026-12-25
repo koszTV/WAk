@@ -49,6 +49,8 @@ function unread(title, body, count, id = '') {
 }
 badges = [unread('Inny A', 'wiadomość A', 1), unread('Inny B', 'wiadomość B', 2)];
 api.scan();
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+await pause(1300); // the chat list only fills in when the store stayed silent
 assert.deepEqual(posted.filter(x => x.source === 'dom').map(x => x.title), ['Inny A','Inny B']);
 api.scan();
 assert.equal(posted.filter(x => x.source === 'dom').length, 2);
@@ -61,8 +63,11 @@ await api.reply(secret, 'r3', '999@c.us', 'unknown');
 assert.deepEqual(sent, [{ chat: alice, text: 'moja odpowiedź' }]);
 assert.deepEqual(posted.filter(x => x.type === 'reply').map(x => x.status), ['unavailable','submitted','unavailable']);
 // Browser notification fallback must not treat a tag/display name as a chat ID.
-new win.Notification('Kontakt A', { body: 'fallback', tag: '111@c.us' });
-await Promise.resolve();
+new win.Notification('Kontakt A', { body: 'duplicate of the store message' });
+new win.Notification('Kontakt A', { body: 'Połączenie przychodzące' });
+new win.Notification('Kontakt C', { body: 'fallback', tag: '111@c.us' });
+await pause(1300);
+assert.deepEqual(posted.filter(x => x.source === 'web').map(x => x.body), ['Połączenie przychodzące', 'fallback']);
 assert.equal(posted.filter(x => x.source === 'web').at(-1).chat, '');
 console.log('Notification fixture: both chats, deduplication, historical/outgoing skipped, exact-ID reply, secret and duplicate guard OK.');
 
@@ -125,3 +130,59 @@ assert.ok(!handoffPosts.some(x => x.key === 'before-handoff'));
 handoffWin.__wakNotificationsV3.scan();
 assert.equal(handoffPosts.filter(x => x.key === 'during-handoff').length, 1);
 console.log('Background handoff: bounded unread catch-up, no historic replay or duplicate.');
+
+// Readable texts: media keep a thumbnail in body, groups name the sender, service entries stay silent.
+{
+  const posts = []; let add;
+  const group = { id: { _serialized: '333@g.us' }, name: 'Ekipa' }, muted = { id: { _serialized: '444@c.us' }, name: 'Cichy', mute: { isMuted: true } };
+  const all = new Map([alice, group, muted].map(c => [c.id._serialized, c]));
+  const byKey = new Map();
+  const store = { Chat: { get: id => all.get(id), getModelsArray: () => [...all.values()] }, Msg: { on(_, fn) { add = fn; }, get: k => byKey.get(k?._serialized || k) } };
+  const w = { WakNativeNotifications: { postMessage: v => posts.push(JSON.parse(v)) }, require(name) { if (name === 'WAWebCollections') return store; throw Error('missing'); } };
+  w.top = w;
+  runInNewContext(src, { ...context, window: w, document: { ...document, getElementById: () => null } });
+  const thumb = '/9j/4AAQSkZJRgABAQ' + 'A'.repeat(400);
+  add({ ...msg('111@c.us', false, 'p1', thumb), type: 'image' });
+  add({ ...msg('111@c.us', false, 'p2', thumb), type: 'image', caption: 'Widok' });
+  add({ ...msg('111@c.us', false, 'p3', ''), type: 'ptt' });
+  add({ ...msg('333@g.us', false, 'p4', 'Hej'), type: 'chat', senderObj: { name: 'Ola' } });
+  add({ ...msg('333@g.us', false, 'p5', 'x'), type: 'gp2' });
+  add({ ...msg('111@c.us', false, 'p6', thumb), type: 'nowy_typ' });
+  add({ ...msg('444@c.us', false, 'p7', 'cicho'), type: 'chat' });
+  assert.deepEqual(posts.map(x => x.body), ['📷 Zdjęcie', '📷 Zdjęcie: Widok', '🎤 Wiadomość głosowa', 'Ola: Hej', 'Nowa wiadomość lub załącznik']);
+  // A message that is still encrypted is announced once, with its text.
+  alice.unreadCount = 0;
+  w.__wakNotificationsV3.scan();
+  const late = { ...msg('111@c.us', false, 'late', ''), type: 'ciphertext' };
+  add(late); byKey.set('late', late);
+  alice.lastReceivedKey = late.id; alice.unreadCount = 1;
+  w.__wakNotificationsV3.scan();
+  assert.equal(posts.length, 5);
+  late.type = 'chat'; late.body = 'Odszyfrowana';
+  w.__wakNotificationsV3.scan(); w.__wakNotificationsV3.scan();
+  assert.deepEqual(posts.slice(5).map(x => x.body), ['Odszyfrowana']);
+  delete alice.lastReceivedKey; delete alice.unreadCount;
+  assert.ok(Date.now() - w.__wakNotificationsV3.status().beat < 60000);
+  console.log('Notification texts: media labels, group sender, no thumbnails, service entries or empty encrypted messages.');
+}
+
+// The page kept awake in the background must still believe that nobody is looking.
+{
+  const page = readFileSync(new URL('../app/src/main/assets/wak-page-visibility.js', import.meta.url), 'utf8');
+  const run = source => {
+    class Document extends EventTarget { get hidden() { return false; } get visibilityState() { return 'visible'; } hasFocus() { return true; } }
+    const doc = new Document(), w = {}; w.top = w;
+    let changes = 0; doc.addEventListener('visibilitychange', () => changes++);
+    runInNewContext(source, { window: w, document: doc, Document, Event, location: { origin: 'https://web.whatsapp.com' } });
+    return { w, view: () => [doc.hidden, doc.visibilityState, doc.hasFocus(), changes] };
+  };
+  const a = run(page);
+  assert.deepEqual(a.view(), [false, 'visible', true, 0]);
+  a.w.__wakPageHidden(true); a.w.__wakPageHidden(true);
+  assert.deepEqual(a.view(), [true, 'hidden', false, 1]);
+  a.w.__wakPageHidden(false);
+  assert.deepEqual(a.view(), [false, 'visible', true, 2]);
+  assert.ok(page.includes('const startAway = false;'));
+  assert.deepEqual(run(page.replace('const startAway = false;', 'const startAway = true;')).view(), [true, 'hidden', false, 0]);
+  console.log('Background page: awake, but reported as hidden and unfocused.');
+}

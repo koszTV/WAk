@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
@@ -29,6 +30,7 @@ internal class BackgroundMessagingSession(
     private val context: Context,
     private val handoffAt: Long,
     private val state: (String) -> Unit,
+    private val healthy: () -> Unit,
     private val rendererGone: () -> Unit
 ) {
     private val handler = Handler(Looper.getMainLooper())
@@ -38,15 +40,33 @@ internal class BackgroundMessagingSession(
     private var script: ScriptHandler? = null
     private var ready = false
     private var lastStatus = ""
+    private val gaps = GapTracker()
+    private var answeredAt = 0L
+    var lastBeat = 0L
+        private set
     private val tick = object : Runnable {
         override fun run() {
             val wv = view ?: return
+            // A page that has not answered for minutes (no network at start, hung process) is replaced.
+            if (SystemClock.elapsedRealtime() - answeredAt > SILENT_MS) {
+                report("Strona w tle nie odpowiada")
+                close()
+                handler.post { rendererGone() }
+                return
+            }
             if (isOrigin(wv.url)) {
                 runCatching {
                     wv.evaluateJavascript("(()=>{ const w=window.__wakNotificationsV3; w?.scan?.(); return w?.status?.() || null; })()") { result ->
                         if (view !== wv) return@evaluateJavascript
                         val status = runCatching { JSONObject(result) }.getOrNull()
+                        val beat = status?.optLong("beat") ?: 0L
+                        if (beat > lastBeat) {
+                            lastBeat = beat
+                            answeredAt = SystemClock.elapsedRealtime()
+                            gaps.beat(beat)?.let { BackgroundJournal.gap(context, it, "WAk zamknięty") }
+                        }
                         val connected = status?.optBoolean("chat") == true || status?.optBoolean("msg") == true
+                        if (connected) healthy()
                         report(if (connected) "Nasłuch strony uruchomiony" else "Łączenie — otwórz WAk, jeśli wymaga logowania")
                     }
                 }
@@ -66,6 +86,7 @@ internal class BackgroundMessagingSession(
         return runCatching {
             val wv = WebView(context.applicationContext)
             view = wv
+            answeredAt = SystemClock.elapsedRealtime()
             // A prior call-mode crash could have left the shared profile's
             // relaxed isolation allowlist set. Never load a background page
             // unless we can restore the normal isolation setting.
@@ -110,6 +131,10 @@ internal class BackgroundMessagingSession(
                 .replace("\"__WAk_NOTIFICATION_SECRET__\"", JSONObject.quote(secret))
                 .replace("const handoffStart = 0;", "const handoffStart = $start;")
             script = WebViewCompat.addDocumentStartJavaScript(wv, js, setOf(ORIGIN_RULE))
+            // Nobody sees this page, so WhatsApp must not show the user as active.
+            val away = context.assets.open("wak-page-visibility.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+                .replace("const startAway = false;", "const startAway = true;")
+            WebViewCompat.addDocumentStartJavaScript(wv, away, setOf(ORIGIN_RULE))
             wv.webChromeClient = object : WebChromeClient() {
                 override fun onPermissionRequest(request: PermissionRequest?) { request?.deny() }
             }
@@ -166,6 +191,7 @@ internal class BackgroundMessagingSession(
     }
 
     companion object {
+        private const val SILENT_MS = 4 * 60_000L
         private const val ORIGIN_RULE = "https://web.whatsapp.com:443"
     }
 }

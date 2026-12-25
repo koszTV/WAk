@@ -25,6 +25,7 @@ import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -95,15 +96,30 @@ class MainActivity : AppCompatActivity() {
     private val restoreHubButton = Runnable { setHubButtonCovered(false) }
     private val bgHandler = Handler(Looper.getMainLooper())
     private var isAppInBackground = false
+    private var pageGone = false
+    private val gaps = GapTracker()
     private val bgHeartbeatRunnable = object : Runnable {
         override fun run() {
             if (!isAppInBackground || isFinishing || isDestroyed) return
             try {
-                if (notificationsReady()) webView.evaluateJavascript("window.__wakNotificationsV3?.scan?.()", null)
+                if (notificationsReady()) webView.evaluateJavascript("(()=>{ const w=window.__wakNotificationsV3; w?.scan?.(); return w?.status?.().beat || 0; })()") {
+                    noteBeat(it)
+                }
             } catch (_: Exception) {
             }
             bgHandler.postDelayed(this, BG_HEARTBEAT_MS)
         }
+    }
+
+    /** The page's own clock; a pause means that no message could have arrived. */
+    private fun noteBeat(raw: String?) {
+        val beat = raw?.toDoubleOrNull()?.toLong() ?: return
+        gaps.beat(beat)?.let { BackgroundJournal.gap(applicationContext, it, "WAk zwinięty") }
+    }
+
+    private fun setPageHidden(hidden: Boolean) {
+        if (!(webView as WakWebView).awake || pageGone) return
+        webView.evaluateJavascript("window.__wakPageHidden?.($hidden)", null)
     }
 
     private val fileChooserLauncher = registerForActivityResult(
@@ -174,7 +190,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        webView = WebView(this).apply {
+        webView = WakWebView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -236,7 +252,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             // Starting the experiment or restoring normal mode always creates a fresh
             // document before any site scripts run; never enable on an existing page.
-            if (savedInstanceState != null && requestedMode == null && !callsActive && !savedInstanceState.getBoolean("wak.call.compatibility")) {
+            if (savedInstanceState != null && !savedInstanceState.getBoolean("wak.page.gone") && requestedMode == null && !callsActive && !savedInstanceState.getBoolean("wak.call.compatibility")) {
                 webView.restoreState(savedInstanceState)
             } else {
                 webView.loadUrl(WA_URL)
@@ -306,9 +322,34 @@ class MainActivity : AppCompatActivity() {
         if (!callCompatibilityRestricted) {
             wv.addJavascriptInterface(WakBridge(), "WAk")
             setupNativeNotifications(wv)
+            // Keep the page running off screen only when it can be told that nobody is looking.
+            if (notificationBridgeReady) (wv as? WakWebView)?.awake = runCatching {
+                val source = assets.open("wak-page-visibility.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+                WebViewCompat.addDocumentStartJavaScript(wv, source, setOf("https://web.whatsapp.com:443"))
+            }.isSuccess
         }
 
         wv.webViewClient = object : WebViewClient() {
+            // Without this Android closes the whole app together with the page process.
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                if (view !== webView || pageGone) return true
+                pageGone = true
+                val now = android.os.SystemClock.elapsedRealtime()
+                val again = lastPageGone > 0L && now - lastPageGone < 60_000L
+                lastPageGone = now
+                BackgroundJournal.add(applicationContext, "strona padła" + (if (isAppInBackground) ", WAk zwinięty" else ""))
+                bgHandler.removeCallbacks(bgHeartbeatRunnable)
+                bgHandler.post {
+                    if (isFinishing || isDestroyed) return@post
+                    // In the background the service takes over; never restart in a tight loop.
+                    if (again || (isAppInBackground && KeepAliveService.backgroundEnabled(this@MainActivity))) {
+                        if (!isAppInBackground) Toast.makeText(this@MainActivity, "Strona WhatsApp zatrzymała się. Otwórz WAk ponownie.", Toast.LENGTH_LONG).show()
+                        finish()
+                    } else recreate()
+                }
+                return true
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val uri = request?.url ?: return false
                 if (callCompatibilityBlocked) return true
@@ -362,6 +403,7 @@ class MainActivity : AppCompatActivity() {
                         }
                         injectPlugins()
                     }
+                    if (isAppInBackground) setPageHidden(true)
                     if (!callCompatibilityActive) wakFeatures.onPageFinished()
                     openPendingNotificationChat()
                 }
@@ -795,8 +837,9 @@ class MainActivity : AppCompatActivity() {
             text = "Powiadomienia Androida: " + (if (enabled && channel?.importance != NotificationManager.IMPORTANCE_NONE) "włączone" else "wyłączone") +
                 "\nOptymalizacja baterii: " + (if (unrestricted) "bez ograniczeń Doze" else "aktywna") +
                 "\nNasłuch wiadomości: " + (if (notificationsReady()) "włączony" else "wyłączony (tryb testowy lub strona niegotowa)") +
-                "\nPo zamknięciu okna: " + (if (KeepAliveService.backgroundEnabled(this@MainActivity)) "włączone" else "wyłączone") +
-                "\n\nPraca po zamknięciu utrzymuje osobne połączenie w usłudze WAk, bez dodatków i bez mikrofonu. Wymaga działającego procesu i internetu. Android nadal może zatrzymać usługę; wymuszone zatrzymanie wyłącza powiadomienia. Ustaw Bateria → Bez ograniczeń."
+                "\nPraca w tle i po zamknięciu: " + (if (KeepAliveService.backgroundEnabled(this@MainActivity)) "włączona" else "wyłączona") +
+                "\nUsługa: " + KeepAliveService.describeState() +
+                "\n\nWAk nie ma własnego serwera: wiadomości przychodzą tylko wtedy, gdy WAk działa i telefon ma internet. Wymuszone zatrzymanie w ustawieniach Androida wyłącza powiadomienia do następnego otwarcia."
             textSize = 14f
         }
         content.addView(summary)
@@ -806,9 +849,15 @@ class MainActivity : AppCompatActivity() {
                 summary.append(if (data == null) "\n\nNasłuch strony jeszcze się nie uruchomił."
                     else "\n\nNasłuch: wiadomości " + (if (data.optBoolean("msg")) "OK" else "oczekuje") +
                         ", czaty " + (if (data.optBoolean("chat")) "OK" else "oczekuje") +
+                        (data.optString("socket").takeIf { it.isNotEmpty() }?.let { "\nPołączenie WhatsApp: $it" } ?: "") +
                         "\nWykryte zdarzenia: " + data.optInt("candidates").coerceAtLeast(0))
             }
         }
+        val journal = BackgroundJournal.read(this)
+        content.addView(android.widget.TextView(this).apply {
+            text = "\nDziennik nasłuchu:\n" + (if (journal.isEmpty()) "brak przerw i restartów" else journal.reversed().joinToString("\n"))
+            textSize = 12f
+        })
         val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Powiadomienia")
             .setView(DialogContentScroll(this).apply { addView(content) })
@@ -820,24 +869,14 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener { dialog.dismiss(); run() }
             })
         }
-        val persist = KeepAliveService.backgroundEnabled(this)
-        action(if (persist) "Wyłącz pracę po zamknięciu WAk" else "Włącz pracę po zamknięciu WAk") {
-            if (persist) {
+        if (KeepAliveService.backgroundEnabled(this)) {
+            if (!unrestricted) action("Zezwól na pracę bez oszczędzania baterii") { askBatteryExemption() }
+            action("Wyłącz pracę w tle") {
                 KeepAliveService.setBackgroundEnabled(this, false)
                 startKeepAliveService()
-                Toast.makeText(this, "Praca po zamknięciu wyłączona", Toast.LENGTH_SHORT).show()
-            } else {
-                com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                    .setTitle("Powiadomienia po zamknięciu WAk")
-                    .setMessage("WAk spróbuje pozostać połączony z WhatsApp Web nawet po usunięciu okna z ostatnich aplikacji. Może zwiększyć zużycie baterii i internetu. Usługę można wyłączyć z powiadomienia lub tego panelu. Nie działa po wymuszonym zatrzymaniu i nie jest niezależnym push. W tle nie są uruchamiane dodatki, mikrofon ani kamera.")
-                    .setNegativeButton("Anuluj", null)
-                    .setPositiveButton("Włącz") { _, _ ->
-                        KeepAliveService.setBackgroundEnabled(this, true)
-                        startKeepAliveService()
-                        Toast.makeText(this, "Praca po zamknięciu włączona", Toast.LENGTH_LONG).show()
-                    }.show()
+                Toast.makeText(this, "Praca w tle wyłączona", Toast.LENGTH_SHORT).show()
             }
-        }
+        } else action("Włącz niezawodne powiadomienia") { confirmReliableNotifications() }
         action("Powiadomienie próbne za 5 sekund") {
             val app = applicationContext
             Toast.makeText(this, "Zablokuj ekran — test za 5 sekund", Toast.LENGTH_SHORT).show()
@@ -861,6 +900,42 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         }
         dialog.show()
+    }
+
+    /** One question, once; later only from the Hub. */
+    private fun offerReliableNotifications() {
+        val prefs = getSharedPreferences("wak_background_delivery", MODE_PRIVATE)
+        if (isAppInBackground || isFinishing || isDestroyed || !hasWindowFocus() || !notificationsReady() || uiLocked() ||
+            callBanner?.isInCall == true || KeepAliveService.backgroundEnabled(this) || prefs.getBoolean("offered", false)) return
+        prefs.edit().putBoolean("offered", true).apply()
+        confirmReliableNotifications()
+    }
+
+    private fun uiLocked() = !::wakFeatures.isInitialized || wakFeatures.isUiLocked()
+
+    private fun confirmReliableNotifications() {
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Niezawodne powiadomienia")
+            .setMessage("WAk będzie odbierać wiadomości także przy zgaszonym ekranie, po zamknięciu okna i po ponownym uruchomieniu telefonu.\n\nKoszt: telefon nie zasypia całkiem, więc bateria będzie schodzić szybciej. W pasku zostanie stałe, ciche powiadomienie WAk.\n\nPo włączeniu Android zapyta o pracę bez oszczędzania baterii. Wybierz „Zezwól”. Wyłączysz to w Hub → Powiadomienia.")
+            .setNegativeButton("Nie teraz", null)
+            .setPositiveButton("Włącz") { _, _ ->
+                KeepAliveService.setBackgroundEnabled(this, true)
+                startKeepAliveService()
+                askBatteryExemption()
+            }.show()
+    }
+
+    /** Shows Android's own question; the user decides there. */
+    @SuppressLint("BatteryLife")
+    private fun askBatteryExemption() {
+        if (getSystemService(android.os.PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) == true) {
+            Toast.makeText(this, "Niezawodne powiadomienia włączone", Toast.LENGTH_SHORT).show()
+            return
+        }
+        wakFeatures.suppressLockOnce()
+        val uri = Uri.parse("package:$packageName")
+        runCatching { startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, uri)) }
+            .onFailure { runCatching { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri)) } }
     }
 
     private fun createNotificationChannel() {
@@ -974,12 +1049,21 @@ class MainActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean("wak.call.compatibility", callsActive)
-        webView.saveState(outState)
+        outState.putBoolean("wak.page.gone", pageGone)
+        if (!pageGone) webView.saveState(outState)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        KeepAliveService.setUiVisible(true)
+        setPageHidden(false)
+        if (isAppInBackground && notificationsReady()) webView.evaluateJavascript("Date.now()") { noteBeat(it); gaps.reset() }
     }
 
     override fun onResume() {
         super.onResume()
         isAppInBackground = false
+        bgHandler.postDelayed({ offerReliableNotifications() }, 6000L)
         bgHandler.removeCallbacks(bgHeartbeatRunnable)
         startKeepAliveService()
         wakFeatures.onActivityResume()
@@ -990,6 +1074,9 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         isAppInBackground = true
+        gaps.reset()
+        setPageHidden(true)
+        if (!isChangingConfigurations) KeepAliveService.setUiVisible(false)
         callAudioRoute?.release()
         bgHandler.removeCallbacks(bgHeartbeatRunnable)
         bgHandler.post(bgHeartbeatRunnable)
@@ -1025,6 +1112,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        private var lastPageGone = 0L
         // Not persisted: crashes, process restarts and ordinary recreations default to OFF.
         private var pendingCallCompatibility: Boolean? = null
         private var pendingCallMic: CallMic = CallMic.AUTO

@@ -1,5 +1,6 @@
 package com.wak.app
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -12,6 +13,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 
 /** Explicit opt-in for continuing the linked messaging session after the UI closes. */
@@ -20,7 +23,9 @@ class KeepAliveService : Service() {
     private var worker: BackgroundMessagingSession? = null
     private var foreground = false
     private var handoffAt = 0L
-    private var retryUsed = false
+    private val retry = RetryPlan()
+    private var retryPending = false
+    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -57,20 +62,48 @@ class KeepAliveService : Service() {
             else startForeground(NOTIF_ID, n)
             foreground = true
         } catch (_: Exception) {
+            // Android refuses a background start unless battery saving is off for WAk.
+            if (backgroundEnabled(this)) reportStopped(this)
             shutDown()
             stopSelf()
             return START_NOT_STICKY
         }
+        scheduleCheck(this)
         reconcile()
         return if (backgroundEnabled(this)) START_STICKY else START_NOT_STICKY
     }
 
+    /** The processor may sleep unless the user asked for reliable delivery and no window is visible. */
+    private fun syncWakeLock() {
+        val needed = foreground && backgroundEnabled(this) && !(ownership.uiOwner != null && uiVisible)
+        if (needed == (wakeLock != null)) return
+        if (needed) {
+            wakeLock = runCatching {
+                getSystemService(PowerManager::class.java)?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "WAk:messages")
+                    ?.apply { setReferenceCounted(false); acquire() }
+            }.getOrNull()
+        } else {
+            runCatching { wakeLock?.release() }
+            wakeLock = null
+        }
+    }
+
+    private fun retryLater() {
+        if (!ownership.canRunWorker(backgroundEnabled(this))) return
+        val delay = retry.next()
+        retryPending = true
+        updateStatus("Połączenie przerwane, ponowię za " + (if (delay < 60_000L) "${delay / 1000} s" else "${delay / 60_000} min"))
+        handler.postDelayed({ retryPending = false; reconcile() }, delay)
+    }
+
     private fun reconcile() {
+        syncWakeLock()
         if (!foreground) return
         if (ownership.uiOwner != null) {
             worker?.close(); worker = null
             handler.removeCallbacksAndMessages(null)
-            retryUsed = false
+            retryPending = false
+            retry.reset()
             updateStatus(if (callActive) "Trwa rozmowa, mikrofon jest włączony" else "Połączenie obsługuje otwarte okno WAk")
             return
         }
@@ -79,28 +112,27 @@ class KeepAliveService : Service() {
             stopSelf()
             return
         }
-        if (worker != null) return
+        if (worker != null || retryPending) return
         updateStatus("Łączenie po zamknięciu okna…")
         lateinit var session: BackgroundMessagingSession
         session = BackgroundMessagingSession(this, handoffAt, { text ->
             if (worker === session) updateStatus(text)
         }, {
-            // Renderer gone: one bounded restart, never an infinite loop.
-            // Ignore a delayed callback from a replaced service-owned page.
+            if (worker === session) retry.reset()
+        }, {
+            // Page process gone or not answering. Ignore a late callback from a replaced page.
             if (worker === session) {
                 worker?.close()
                 worker = null
-                if (!retryUsed && ownership.canRunWorker(backgroundEnabled(this))) {
-                    retryUsed = true
-                    handler.postDelayed({ reconcile() }, 15000L)
-                } else updateStatus("Połączenie przerwane — otwórz WAk")
+                BackgroundJournal.add(this, "strona w tle padła, uruchamiam ponownie")
+                retryLater()
             }
         })
         worker = session
         if (!session.start()) {
             session.close()
             worker = null
-            updateStatus("Nie udało się połączyć — otwórz WAk")
+            retryLater()
         }
     }
 
@@ -148,6 +180,8 @@ class KeepAliveService : Service() {
 
     private fun shutDown() {
         foreground = false
+        retryPending = false
+        syncWakeLock()
         handler.removeCallbacksAndMessages(null)
         worker?.close()
         worker = null
@@ -157,6 +191,7 @@ class KeepAliveService : Service() {
     override fun onDestroy() {
         shutDown()
         if (instance === this) instance = null
+        if (backgroundEnabled(this)) BackgroundJournal.add(this, "usługa zatrzymana przez Androida")
         super.onDestroy()
     }
 
@@ -176,7 +211,68 @@ class KeepAliveService : Service() {
 
         internal fun setBackgroundEnabled(context: Context, enabled: Boolean) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(ENABLED, enabled).apply()
+            scheduleCheck(context)
             instance?.reconcile()
+        }
+
+        internal const val ACTION_CHECK = "com.wak.app.CHECK_BACKGROUND_MESSAGES"
+        private const val CHECK_MS = 15 * 60_000L
+        private const val STOPPED_ID = 1003
+        private var uiVisible = false
+
+        /** The window came to the screen or left it; the page itself keeps running either way. */
+        internal fun setUiVisible(visible: Boolean) {
+            uiVisible = visible
+            instance?.syncWakeLock()
+        }
+
+        /** For the settings panel and the emulator test. */
+        internal fun describeState(): String = instance.let { service ->
+            if (service == null || !service.foreground) "zatrzymana"
+            else (if (service.worker != null) "strona w tle" else if (ownership.uiOwner != null) "okno WAka" else "oczekiwanie") +
+                (if (service.wakeLock != null) ", telefon czuwa" else "")
+        }
+
+        internal fun workerBeat(): Long = instance?.worker?.lastBeat ?: 0L
+
+        /** Inexact and repeated by hand, so it also fires while the phone rests. */
+        private fun scheduleCheck(context: Context) {
+            val intent = PendingIntent.getBroadcast(context, 3, Intent(context, WakStartReceiver::class.java).setAction(ACTION_CHECK),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val alarms = context.getSystemService(AlarmManager::class.java) ?: return
+            runCatching {
+                if (backgroundEnabled(context)) alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    SystemClock.elapsedRealtime() + CHECK_MS, intent)
+                else alarms.cancel(intent)
+            }
+        }
+
+        internal fun wake(context: Context, why: String?) {
+            if (!backgroundEnabled(context)) return
+            val service = instance
+            if (service != null && service.foreground) {
+                scheduleCheck(context)
+                service.reconcile()
+                return
+            }
+            BackgroundJournal.add(context, "wznawiam nasłuch" + (why?.let { ", $it" } ?: " po zatrzymaniu"))
+            scheduleCheck(context)
+            try { context.startForegroundService(Intent(context, KeepAliveService::class.java)) }
+            catch (_: Exception) { reportStopped(context) }
+        }
+
+        /** Say it instead of silently losing messages. */
+        private fun reportStopped(context: Context) {
+            BackgroundJournal.add(context, "Android nie pozwolił wznowić nasłuchu")
+            runCatching {
+                val open = PendingIntent.getActivity(context, 4, Intent(context, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                context.getSystemService(NotificationManager::class.java)?.notify(STOPPED_ID, NotificationCompat.Builder(context, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_wak_fab).setContentTitle("WAk nie odbiera wiadomości")
+                    .setContentText("Android zatrzymał nasłuch. Dotknij, aby wznowić.")
+                    .setContentIntent(open).setAutoCancel(true).build())
+            }
         }
 
         private var callActive = false
@@ -191,6 +287,7 @@ class KeepAliveService : Service() {
 
         internal fun attachUi(token: String) {
             ownership.attach(token)
+            runCatching { instance?.getSystemService(NotificationManager::class.java)?.cancel(STOPPED_ID) }
             instance?.reconcile()
         }
 
