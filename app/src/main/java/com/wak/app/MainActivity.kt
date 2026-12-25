@@ -20,6 +20,7 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ViewConfiguration
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -84,6 +85,8 @@ class MainActivity : AppCompatActivity() {
     private var notificationBridgeReady = false
     private var pendingNotificationChat: String? = null
 
+    private var hubButton: View? = null
+    private val restoreHubButton = Runnable { setHubButtonCovered(false) }
     private val bgHandler = Handler(Looper.getMainLooper())
     private var isAppInBackground = false
     private val bgHeartbeatRunnable = object : Runnable {
@@ -195,6 +198,7 @@ class MainActivity : AppCompatActivity() {
 
         val wakFab = createFloatingButton()
         root.addView(wakFab)
+        hubButton = wakFab
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             scriptStore.hubPosition()?.let { (x, y) ->
                 wakFab.x = x.coerceIn(0f, (root.width - wakFab.width).coerceAtLeast(0).toFloat())
@@ -543,6 +547,19 @@ class MainActivity : AppCompatActivity() {
         return btn
     }
 
+    /**
+     * The page reports an open menu or window so the penguin does not cover it.
+     * The Hub is the way to safe mode, so it can never stay hidden: the page must
+     * repeat the signal, otherwise the button returns by itself.
+     */
+    private fun setHubButtonCovered(covered: Boolean) {
+        val button = hubButton ?: return
+        button.removeCallbacks(restoreHubButton)
+        val hide = covered && !isFinishing && !isDestroyed && isWhatsAppOrigin(webView.url)
+        button.visibility = if (hide) View.INVISIBLE else View.VISIBLE
+        if (hide) button.postDelayed(restoreHubButton, 3000L)
+    }
+
     private fun openScriptsManager() {
         if (hub?.isShowing == true) return
         if (hub?.isBusy == true) {
@@ -744,7 +761,7 @@ class MainActivity : AppCompatActivity() {
             .create()
         fun action(title: String, run: () -> Unit) {
             content.addView(android.widget.Button(this).apply {
-                text = title; setAllCaps(false)
+                text = title; styleAsWakButton()
                 setOnClickListener { dialog.dismiss(); run() }
             })
         }
@@ -853,6 +870,11 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun reload() {
             runOnUiThread { webView.reload() }
+        }
+
+        @JavascriptInterface
+        fun setOverlayOpen(open: Boolean) {
+            runOnUiThread { setHubButtonCovered(open) }
         }
 
         @JavascriptInterface

@@ -232,6 +232,38 @@
  min-width: 0 !important;
  }
 
+ /* Zwarte ikony po prawej oddają miejsce nazwie rozmówcy */
+ html.wak-v62.wak-mode-chat #main header .wak-hdr-tight {
+ margin: 0 !important;
+ padding: 0 !important;
+ gap: 0 !important;
+ min-width: 0 !important;
+ width: auto !important;
+ flex: 0 0 auto !important;
+ }
+ html.wak-v62.wak-mode-chat #main header .wak-hdr-btn {
+ width: 40px !important;
+ min-width: 40px !important;
+ height: 40px !important;
+ margin: 0 !important;
+ padding: 8px !important;
+ flex: 0 0 40px !important;
+ }
+ html.wak-v62.wak-mode-chat #main header .wak-hdr-name {
+ flex: 1 1 auto !important;
+ min-width: 0 !important;
+ max-width: none !important;
+ }
+
+ [data-wak-hub-shortcut="1"] {
+ transition: opacity 0.14s ease;
+ }
+ html.wak-overlay-open [data-wak-hub-shortcut="1"],
+ html.wak-prof-detail [data-wak-hub-shortcut="1"] {
+ opacity: 0 !important;
+ pointer-events: none !important;
+ }
+
  #wak-back-btn {
  display: inline-flex !important;
  align-items: center !important;
@@ -1231,6 +1263,7 @@
  let mode = "login";
  let activeTab = "chats";
  let tabIntentUntil = 0;
+ let fastSyncUntil = 0;
  let callsSubView = "list";
  let hasCallsSplit = false;
  let hadMain = false;
@@ -1357,7 +1390,11 @@
  });
 
  function updateCallsFabIcon() {
- callsFab.innerHTML = callsSubView === "actions" ? ICONS.history : ICONS.newCall;
+ // Zapis przy każdym odświeżeniu sam wywoływał kolejne odświeżenie (pętla co 85 ms).
+ const icon = callsSubView === "actions" ? "history" : "newCall";
+ if (callsFab.dataset.wakIcon === icon) return;
+ callsFab.dataset.wakIcon = icon;
+ callsFab.innerHTML = ICONS[icon];
  callsFab.setAttribute("aria-label", callsSubView === "actions" ? "Wróć do historii połączeń" : "Nowe połączenie");
  }
 
@@ -1448,7 +1485,52 @@
  return titleEl ? (titleEl.textContent || "").trim() : "";
  }
 
+ // Nowa kolumna (np. "Pobierz WhatsApp dla Windows") znika jeszcze przed narysowaniem
+ // ekranu, a nie dopiero przy następnym pełnym odświeżeniu układu.
+ function hideNewPlaceholders() {
+ if (mode !== "list" || !curWorkspace || !curWorkspace.isConnected || !curWinner || !curWinner.isConnected) return;
+ for (const col of curWorkspace.children) {
+ if (col === curWinner || col === curRailCol || col.classList.contains("wak-pane-hide")) continue;
+ if (col.classList.contains("wak-pane-full") || !isLeafPlaceholder(col)) continue;
+ markHide(col);
+ }
+ }
+
+ // Prawdziwe menu WhatsAppa są poza kolumnami; lista wewnątrz kolumny ustawień to zwykła treść.
+ function isSettingsPageContent(el) {
+ return !!el.closest(".wak-prof-stage") ||
+ (activeTab === "profile" && !!curWorkspace && Array.from(curWorkspace.children).some(col => col !== el && col.contains(el)));
+ }
+
+ // Okno lub menu na wierzchu: pływające skróty ustępują miejsca, pozycje się nie zmieniają.
+ let overlayReported = null;
+ function isOverlayOpen() {
+ const cl = document.documentElement.classList;
+ if (cl.contains("wak-ms-sheet-open") || cl.contains("wak-emoji-open") || cl.contains("wak-mod-picker-open")) return true;
+ const seen = document.querySelectorAll(
+ '[role="dialog"], [data-animate-modal-popup="true"], [role="menu"], [data-animate-dropdown-item="true"], .wak-prof-info-stage'
+ );
+ for (const el of seen) {
+ if (el.closest("#side, #main, #wak-con-panel")) continue;
+ if (!el.classList.contains("wak-prof-info-stage") && !el.matches('[role="dialog"], [data-animate-modal-popup="true"]') &&
+ isSettingsPageContent(el)) continue;
+ if (isElActuallyVisible(el)) return true;
+ }
+ return false;
+ }
+ function syncOverlayState() {
+ const open = isOverlayOpen();
+ document.documentElement.classList.toggle("wak-overlay-open", open);
+ // Pingwin należy do aplikacji (od 1.1.10). Powtarzany sygnał podtrzymuje ukrycie;
+ // bez niego aplikacja sama przywraca pingwina.
+ if (open || overlayReported !== open) {
+ overlayReported = open;
+ try { window.WAk?.setOverlayOpen?.(open); } catch (_) {}
+ }
+ }
+
  function exitChat() {
+ fastSyncUntil = Date.now() + 900;
  userClickChatUntil = 0;
  exitCooldownUntil = Date.now() + 1200;
  lastChatName = getChatName(document.getElementById("main"));
@@ -1580,7 +1662,8 @@
  if (badge && def.id === "chats" && realBtn) {
  const numMatch = (realBtn.textContent || "").match(/\d+/);
  if (numMatch && Number(numMatch[0]) > 0) {
- badge.textContent = Number(numMatch[0]) > 99 ? "99+" : numMatch[0];
+ const count = Number(numMatch[0]) > 99 ? "99+" : numMatch[0];
+ if (badge.textContent !== count) badge.textContent = count;
  badge.classList.add("has-count");
  } else {
  badge.classList.remove("has-count");
@@ -1620,6 +1703,7 @@
  updateCallsFabIcon();
  }
  if (mode !== "list") setMode("list");
+ fastSyncUntil = Date.now() + 900;
  targetBtn.click();
  syncBottomNavUI();
  setTimeout(syncLayout, 60);
@@ -3508,6 +3592,33 @@
  });
  }
 
+ function compactChatHeader(header) {
+ const title = header.querySelector("span[title]") ||
+ Array.from(header.querySelectorAll('span[dir="auto"]')).find(s => !s.closest("#wak-back-btn"));
+ if (!title) return;
+ const icons = Array.from(header.querySelectorAll('button, [role="button"]')).filter(b =>
+ b.id !== "wak-back-btn" && !b.contains(title) && !b.querySelector("img, button, [role=button]") &&
+ !!b.querySelector("svg, [data-icon]") && b.getBoundingClientRect().width <= 76
+ );
+ const shown = icons.filter(b => !b.classList.contains("wak-hide-chat-search"));
+ if (shown.length < 2) return;
+ // Wspólny pojemnik ikon. Jeśli zawiera też nazwę, układ jest nieznany: nic nie zmieniaj.
+ let box = shown[0].parentElement;
+ while (box && box !== header && !icons.every(b => box.contains(b))) box = box.parentElement;
+ if (!box || box === header || box.contains(title)) return;
+ shown.forEach(b => {
+ if (!b.classList.contains("wak-hdr-btn")) b.classList.add("wak-hdr-btn");
+ });
+ icons.forEach(b => {
+ for (let el = b.parentElement; el; el = el.parentElement) {
+ if (!el.classList.contains("wak-hdr-tight")) el.classList.add("wak-hdr-tight");
+ if (el === box) break;
+ }
+ });
+ const name = directChildOf(box.parentElement, title);
+ if (name && !name.classList.contains("wak-hdr-name")) name.classList.add("wak-hdr-name");
+ }
+
  function polishChatHeaderAndFooter(main) {
  if (!main) return;
 
@@ -3539,6 +3650,7 @@
  !!b.querySelector('[data-icon*="search"]');
  if (isSearch) b.classList.add("wak-hide-chat-search");
  });
+ compactChatHeader(header);
  }
 
  const footer = main.querySelector("footer");
@@ -3861,11 +3973,14 @@
 
    document.querySelectorAll('[role="menu"], [role="listbox"]').forEach(el => {
      if (el.closest('[data-wak-emoji-panel="1"], [data-wak-attach-menu="1"], [data-wak-ctx-menu="1"], [data-wak-react-bar="1"]')) return;
+     // Lista w ustawieniach (np. Konto) ma rolę menu, ale jest zwykłą treścią panelu.
+     if (isSettingsPageContent(el)) return;
      const box = findFloatingMenuContainer(el) || el;
      if (box && !box.closest("#side") && !box.closest("#main")) menus.add(box);
    });
 
    document.querySelectorAll('[data-animate-dropdown-item="true"], [role="menuitem"]').forEach(item => {
+     if (isSettingsPageContent(item)) return;
      const box = findFloatingMenuContainer(item);
      if (box) menus.add(box);
    });
@@ -3917,6 +4032,7 @@
 
  function syncLayout() {
  ensureChromeMounted();
+ syncOverlayState();
  updateKeyboardState();
  hasCallsSplit = false;
 
@@ -4646,7 +4762,15 @@
  };
 
  let syncTimer = 0;
+ let syncFrame = 0;
  const scheduleSync = () => {
+   // Tuż po zmianie zakładki lub wyjściu z czatu układaj ekran przed najbliższą klatką.
+   if (!syncFrame && Date.now() < fastSyncUntil) {
+     syncFrame = requestAnimationFrame(() => {
+       syncFrame = 0;
+       syncLayout();
+     });
+   }
    if (syncTimer) return;
    syncTimer = setTimeout(() => {
      syncTimer = 0;
@@ -4707,6 +4831,7 @@
        }
      }
    }
+   hideNewPlaceholders();
    syncMediaSendEditor();
    scheduleSync();
  });
@@ -4738,6 +4863,8 @@
  if (document.body) {
    observer.observe(document.body, { childList: true, subtree: true });
  }
+ // Menu wiadomości i panel emotek zgłaszają się klasą na <html>.
+ new MutationObserver(syncOverlayState).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
  setInterval(syncLayout, 800);
  syncViewportHeight();
  syncLayout();

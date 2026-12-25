@@ -78,7 +78,7 @@ internal class CallDiagnosticsDialog(
         content.addView(status)
         fun addAction(title: String, click: () -> Unit): Button = Button(activity).apply {
             text = title
-            setAllCaps(false)
+            styleAsWakButton()
             setOnClickListener { click() }
             actions.add(this)
             content.addView(this)

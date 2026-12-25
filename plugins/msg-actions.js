@@ -111,6 +111,31 @@
     return node;
   }
 
+  // Jednolite ikony menu (kreska 2 px, siatka 24 px), zamiast mieszanki strzałek i emoji.
+  const MENU_ICONS = {
+    reply: "M9 14 4 9l5-5M4 9h9a7 7 0 0 1 7 7v4",
+    copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+    download: "M12 4v11m-5-5 5 5 5-5M5 20h14",
+    forward: "m15 14 5-5-5-5M20 9h-9a7 7 0 0 0-7 7v4",
+    star: "m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z",
+    pin: "M9 4h6l-1 6 3 3v2H7v-2l3-3zM12 15v6",
+    edit: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4",
+    info: "M12 11v6M12 7.5v.1M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z",
+    trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"
+  };
+  function makeMenuIcon(name) {
+    const NS = "http://www.w3.org/2000/svg";
+    const box = makeEl("span", "ico");
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(NS, "path");
+    path.setAttribute("d", MENU_ICONS[name] || "");
+    svg.appendChild(path);
+    box.appendChild(svg);
+    return box;
+  }
+
   function injectGlobalStyles() {
     const old = document.getElementById(STYLE_ID);
     if (old) old.remove();
@@ -359,12 +384,6 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .preview-ver {
-      flex: 0 0 auto;
-      font-size: 10.5px;
-      color: #54656f;
-      font-weight: 600;
-    }
     .grid {
       display: flex;
       flex-direction: column;
@@ -395,9 +414,22 @@
     }
     .ico {
       width: 22px;
-      text-align: center;
-      font-size: 17px;
+      height: 22px;
       flex: 0 0 22px;
+      color: #aebac1;
+    }
+    .danger .ico {
+      color: inherit;
+    }
+    .ico svg {
+      display: block;
+      width: 22px;
+      height: 22px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
     }
   `;
 
@@ -1878,7 +1910,6 @@
     const card = makeEl("div", "card");
     const prevBar = makeEl("div", "preview");
     prevBar.appendChild(makeEl("span", "preview-txt", getMessagePreviewLabel(msgEl)));
-    prevBar.appendChild(makeEl("span", "preview-ver", "v25"));
     card.appendChild(prevBar);
 
     const grid = makeEl("div", "grid");
@@ -1889,7 +1920,7 @@
 
     const actions = [
       {
-        ico: "↩",
+        ico: "reply",
         label: "Odpowiedz",
         allowFocus: true,
         run: (m, ot) => scheduleDomAction(m, ot, runReplyAction)
@@ -1898,7 +1929,7 @@
 
     if (msgText) {
       actions.push({
-        ico: "📋",
+        ico: "copy",
         label: "Kopiuj tekst",
         run: () => {
           const ok = copyTextToClipboard(msgText);
@@ -1909,7 +1940,7 @@
 
     if (hasMedia) {
       actions.push({
-        ico: "⬇",
+        ico: "download",
         label: "Pobierz",
         run: (m, ot) =>
           scheduleDomAction(m, ot, (msg, target) =>
@@ -1920,18 +1951,18 @@
 
     actions.push(
       {
-        ico: "↪",
+        ico: "forward",
         label: "Przekaż",
         run: (m, ot) =>
           scheduleDomAction(m, ot, (msg, target) => executeWaMenuAction(msg, target, ["przekaż", "forward"]))
       },
       {
-        ico: "⭐",
+        ico: "star",
         label: "Oznacz gwiazdką",
         run: (m, ot) => scheduleDomAction(m, ot, runStarAction)
       },
       {
-        ico: "📌",
+        ico: "pin",
         label: "Przypnij / Odepnij",
         run: (m, ot) =>
           scheduleDomAction(m, ot, (msg, target) =>
@@ -1943,7 +1974,7 @@
     const isAudioOrSticker = !!msgEl.querySelector('audio, [data-icon*="audio"], [data-icon*="ptt"], img[src*="sticker"], [data-testid*="sticker"]');
     if (!definitelyIncoming && !isAudioOrSticker) {
       actions.push({
-        ico: "✏️",
+        ico: "edit",
         label: "Edytuj",
         allowFocus: true,
         run: (m, ot) =>
@@ -1957,7 +1988,7 @@
 
     if (!definitelyIncoming) {
       actions.push({
-        ico: "ℹ️",
+        ico: "info",
         label: "Informacje o wiadomości",
         run: (m, ot) =>
           scheduleDomAction(m, ot, (msg, target) =>
@@ -1967,7 +1998,7 @@
     }
 
     actions.push({
-      ico: "🗑",
+      ico: "trash",
       label: "Usuń",
       danger: true,
       run: (m, ot) =>
@@ -1977,7 +2008,7 @@
     for (const act of actions) {
       const btn = makeEl("button", act.danger ? "btn danger" : "btn");
       btn.type = "button";
-      btn.appendChild(makeEl("span", "ico", act.ico));
+      btn.appendChild(makeMenuIcon(act.ico));
       btn.appendChild(makeEl("span", "", act.label));
       btn.addEventListener("click", ev => {
         ev.stopPropagation();

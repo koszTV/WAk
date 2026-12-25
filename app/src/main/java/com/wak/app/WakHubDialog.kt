@@ -3,7 +3,9 @@ package com.wak.app
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
+import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -137,8 +139,8 @@ internal class WakHubDialog(
             val open = tool?.let { (title, key) ->
                 Button(activity).apply {
                     text = title
-                    setAllCaps(false)
-                    textSize = 12f
+                    styleAsWakButton()
+                    textSize = 13f
                     isEnabled = !safe && sw.isChecked
                     setOnClickListener {
                         if (busy) return@setOnClickListener
@@ -223,7 +225,7 @@ internal class WakHubDialog(
 
     private fun action(title: String, click: () -> Unit): Button = Button(activity).apply {
         text = title
-        setAllCaps(false)
+        styleAsWakButton()
         setOnClickListener { if (!busy) click() }
         buttons.add(this)
     }
@@ -257,6 +259,30 @@ internal class WakHubDialog(
     }
 
     private fun dp(value: Int) = (value * activity.resources.displayMetrics.density).toInt()
+}
+
+/** One rounded button style shared by the WAk panels, matching the add-on cards. */
+internal fun Button.styleAsWakButton() {
+    val density = resources.displayMetrics.density
+    fun dp(value: Int) = (value * density).toInt()
+    setAllCaps(false)
+    val shape = GradientDrawable().apply {
+        setColor(Color.parseColor("#22304A"))
+        cornerRadius = dp(12).toFloat()
+        setStroke(dp(1), Color.parseColor("#34507A"))
+    }
+    background = RippleDrawable(ColorStateList.valueOf(Color.parseColor("#4038BDF8")), shape, null)
+    setTextColor(ColorStateList(
+        arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+        intArrayOf(Color.parseColor("#64748B"), Color.parseColor("#E0F2FE"))
+    ))
+    stateListAnimator = null
+    minHeight = dp(48)
+    minimumHeight = dp(48)
+    setPadding(dp(14), dp(8), dp(14), dp(8))
+    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        topMargin = dp(8)
+    }
 }
 
 /** Bound the custom panel to the available display; native dialog actions remain outside it. */

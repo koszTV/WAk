@@ -126,3 +126,9 @@ Experimental call compatibility defaults to a system microphone variant: remove 
 ## View-once shortcut (plugin update, no new APK)
 
 WhatsApp does not let linked devices such as WAk open view-once messages. The optional **Jednorazowe: otwórz w WhatsApp** plugin adds a button to a received view-once bubble that opens the same one-to-one chat in the official app through `https://wa.me/<number>`; for groups it only opens the app. It checks the message type marker, never reads, downloads or stores the content, and does not work around the view-once restriction. The official app must be installed on the same phone. WAk 1.1.9 or newer can get it from Hub → **Sprawdź aktualizację skryptów**.
+
+## WAk 1.1.10 — layout fixes and overlapping icons
+
+**Plugin update:** stops a refresh loop that rewrote the call button about 12 times a second even when idle (it also exhausted the profile panel's update limit); hides the "Download WhatsApp for Windows" column before it is painted when leaving a chat; gives the contact name the space left by loose header icons; consistent message-menu icons; full-width settings lists, aligned edit icons and one background in the About window. Floating shortcuts fade out under menus, windows and settings subpages and return to the same saved position.
+
+**APK:** the penguin also yields to menus and windows. The page must keep repeating the signal; otherwise the button returns after three seconds, so WAk Hub and safe mode always stay reachable. WAk panels share one rounded button style. Same package, signing key, pairing and settings.
