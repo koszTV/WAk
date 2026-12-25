@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.AtomicFile
 import android.util.Base64
 import android.util.Log
+import androidx.core.content.pm.PackageInfoCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -58,6 +59,9 @@ private fun ByteArray.hex() = joinToString("") { "%02x".format(it.toInt() and 0x
  */
 internal class PluginPackRepository(private val context: Context) {
     private val cache = AtomicFile(File(context.filesDir, "wak-approved-pack-v1.json"))
+    private val apkVersion by lazy {
+        PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(context.packageName, 0))
+    }
     private val bundled by lazy {
         val catalog = context.assets.open("List.json").use { readBounded(it, MAX_CATALOG) }
         parsePack(null, catalog) { file ->
@@ -70,6 +74,9 @@ internal class PluginPackRepository(private val context: Context) {
         if (cache.baseFile.exists() || File(cache.baseFile.path + ".bak").exists()) {
             try {
                 val root = JSONObject(cache.openRead().use { readBounded(it, MAX_CACHE) }.toString(Charsets.UTF_8))
+                // A pack downloaded for another APK may be older than the bundled one.
+                // Packs saved before 1.1.9 came from main and have no "apk" field.
+                if (!savedForApk(root.optLong("apk", 0L), apkVersion)) return bundled
                 val revision = root.getString("revision")
                 require(REVISION.matches(revision))
                 val catalog = Base64.decode(root.getString("catalog"), Base64.NO_WRAP)
@@ -88,7 +95,7 @@ internal class PluginPackRepository(private val context: Context) {
 
     /** Fetching is not approval. No files are saved or executed here. */
     fun fetchCandidate(): PluginPack {
-        val commit = JSONObject(fetch("$API/commits/main", MAX_METADATA))
+        val commit = JSONObject(fetch("$API/commits/heads/$UPDATE_BRANCH", MAX_METADATA))
         val revision = commit.getString("sha")
         val treeSha = commit.getJSONObject("commit").getJSONObject("tree").getString("sha")
         require(REVISION.matches(revision) && REVISION.matches(treeSha)) { "Nieprawidłowa rewizja GitHub" }
@@ -128,6 +135,7 @@ internal class PluginPackRepository(private val context: Context) {
         val json = JSONObject().put("revision", revision)
             .put("catalog", Base64.encodeToString(pack.catalog, Base64.NO_WRAP))
             .put("scripts", scripts).put("sha256", pack.fingerprint)
+            .put("apk", apkVersion)
         val data = json.toString().toByteArray(Charsets.UTF_8)
         require(data.size <= MAX_CACHE)
         val output = cache.startWrite()
@@ -191,6 +199,11 @@ internal class PluginPackRepository(private val context: Context) {
     }
 
     companion object {
+        // Must be the branch this APK is built from. main still holds 1.0.0 scripts;
+        // change this to main in the release that merges the feature branch.
+        internal const val UPDATE_BRANCH = "feature/wak-hub-v1.1"
+        internal fun savedForApk(saved: Long, current: Long) = saved == current
+
         private const val API = "https://api.github.com/repos/koszTV/WAk"
         private const val RAW = "https://raw.githubusercontent.com/koszTV/WAk"
         private const val MAX_CATALOG = 64 * 1024

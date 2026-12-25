@@ -138,7 +138,9 @@
     }
   } else if (mode === "live-audio") {
     report.liveSignal = typeof window.__wakCallMeasureAudioV1 === "function" ?
-      await bounded(window.__wakCallMeasureAudioV1(state), 6000) : "unsupported";
+      await bounded(window.__wakCallMeasureAudioV1(state), 8000) : "unsupported";
+    // The outbound summary exists only after the measurement.
+    try { report.audioTrace = window.__wakCallAudioTraceV1?.() ?? report.audioTrace; } catch (_) {}
   } else if (mode === "audio" || mode === "video") {
     if (!secure || !cap.getUserMedia) report.capture = "unsupported";
     else {

@@ -90,8 +90,8 @@ internal class CallDiagnosticsDialog(
         if (compatibility == CallIsolationStatus.ACTIVE) {
             addAction("Sprawdź sygnał w trakcie rozmowy") {
                 MaterialAlertDialogBuilder(activity)
-                    .setTitle("Powiedz kilka słów podczas rozmowy")
-                    .setMessage("Przez około 3 sekundy WAk sprawdzi poziom istniejącej ścieżki mikrofonu. Nie otwiera drugiego mikrofonu, niczego nie nagrywa, nie odtwarza ani nie wysyła. Wynik to tylko sygnał lub cisza.")
+                    .setTitle("Mów przez cały czas testu")
+                    .setMessage("Przez około 3 sekundy WAk sprawdzi poziom istniejącej ścieżki mikrofonu. Sprawdzi też, czy strona odczytuje mikrofon i ile danych wysyła. Nie otwiera drugiego mikrofonu, niczego nie nagrywa, nie odtwarza ani nie wysyła. Wynik to tylko kody i liczby.")
                     .setNegativeButton("Anuluj", null)
                     .setPositiveButton("Sprawdź") { _, _ -> run("live-audio") }
                     .show()
@@ -336,7 +336,7 @@ internal class CallDiagnosticsDialog(
         val apkVersion = runCatching {
             activity.packageManager.getPackageInfo(activity.packageName, 0).versionName
         }.getOrNull()?.takeIf { it.matches(Regex("[0-9.]{1,30}")) } ?: "nieznana"
-        appendLine("WAk Call Diagnostics v4 · APK $apkVersion")
+        appendLine("WAk Call Diagnostics v5 · APK $apkVersion")
         appendLine("Android API: ${Build.VERSION.SDK_INT}")
         appendLine("WebView: $providerName $providerVersion")
         appendLine("Deklarowany Chrome: $displayedMajor")
@@ -371,6 +371,34 @@ internal class CallDiagnosticsDialog(
             "audioContext", "mediaRecorder", "wasm", "worker", "sharedArrayBuffer", "isolated", "sharedMemoryWorks", "wasmSharedMemory")
         private val PLATFORMS = setOf("Windows", "Android", "Mac", "Linux", "iOS", "other", "unknown")
         internal fun safeStatus(s: String) = s.takeIf { it in STATUSES } ?: "unknown"
+
+        private val PATH_STATES = setOf("running", "suspended", "context-closed", "track-ended", "track-disabled", "track-muted")
+
+        /** Fixed codes and byte rates only. Sending data is not proof that the other person hears it. */
+        internal fun outboundReport(data: JSONObject?): String = buildString {
+            if (data == null) { appendLine("Droga dźwięku do rozmówcy: nie zmierzono"); return@buildString }
+            fun codes(key: String, valid: (String) -> Boolean): String {
+                val values = data.optJSONArray(key)
+                return (0 until minOf(values?.length() ?: 0, 6)).mapNotNull { i -> values?.optString(i)?.takeIf(valid) }
+                    .ifEmpty { listOf("brak") }.joinToString(", ")
+            }
+            fun rate(key: String): String {
+                val value = data.optLong(key, -1L)
+                return if (value < 0) "brak" else "${value.coerceAtMost(9_999_999L)} B/s"
+            }
+            appendLine("Połączenia WebRTC: ${data.optInt("peers").coerceIn(0, 16)}, zestawione: ${data.optInt("connected").coerceIn(0, 16)}")
+            appendLine("Odczyt mikrofonu przez stronę: " + codes("inputs") { it in PATH_STATES })
+            appendLine("Węzły AudioWorklet: ${data.optInt("worklets").coerceIn(0, 999)}")
+            appendLine("Nadajniki audio: " + codes("senders") {
+                it.substringBefore(':') in setOf("captured", "processed") && it.substringAfter(':') in PATH_STATES
+            })
+            appendLine("Dźwięk w nadajniku: " + when (data.optString("senderSound")) {
+                "sound" -> "jest"
+                "silence" -> "cisza"
+                else -> "brak nadajnika RTP"
+            })
+            appendLine("Wysyłanie: audio RTP ${rate("rtpRate")}, kanał danych ${rate("channelRate")}, razem ${rate("transportRate")}")
+        }
 
         /** Never display arbitrary values from the page (labels, exception text, URLs, etc.). */
         internal fun webReport(data: JSONObject?, offer: String, audio: String, video: String, liveSignal: String = "not-tested"): String = buildString {
@@ -419,6 +447,7 @@ internal class CallDiagnosticsDialog(
                             it.substringAfter(':') in setOf("enabled", "disabled", "muted", "ended")) }
                 }
                 appendLine("Zdarzenia mikrofonu: " + safeEvents.ifEmpty { listOf("brak") }.joinToString(" → "))
+                append(outboundReport(trace.optJSONObject("outbound")))
             } else appendLine("Śledzenie mikrofonu: niedostępne lub wyłączone")
             val markers = data.optJSONObject("markers")
             listOf("pack", "mobile", "callsTab").forEach { appendLine("Znacznik $it: ${boolean(markers, it)}") }

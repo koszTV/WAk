@@ -197,6 +197,96 @@
     if (observed.has(this)) try { watch(clone); } catch (_) {}
     return clone;
   });
+  // Where the captured audio goes next. Observes objects the page creates itself:
+  // no new connection, no changed argument, no SDP/address/content is read out.
+  const peers = new Set(), inputs = new Set();
+  const own = new WeakSet();
+  let worklets = 0, lastOutbound = null;
+  const keep = (set, value) => {
+    if (set.size >= 16) set.delete(set.values().next().value);
+    set.add(value);
+  };
+  const observeNew = (name, after) => {
+    try {
+      const Original = window[name];
+      if (typeof Original !== "function") return;
+      Object.defineProperty(window, name, { configurable: true, writable: true,
+        value: new Proxy(Original, { construct(target, args, newTarget) {
+          const made = Reflect.construct(target, args, newTarget);
+          try { after(made, args); } catch (_) {}
+          return made;
+        } })
+      });
+    } catch (_) {}
+  };
+  const addInput = (context, stream) => {
+    if (own.has(context)) return;
+    const tracks = stream.getAudioTracks().filter(track => observed.has(track));
+    if (tracks.length) keep(inputs, { context, track: tracks[0] });
+  };
+  observeNew("RTCPeerConnection", pc => keep(peers, pc));
+  observeNew("AudioWorkletNode", () => { worklets++; });
+  observeNew("MediaStreamAudioSourceNode", (_, args) => addInput(args[0], args[1].mediaStream));
+  observeNew("MediaStreamTrackProcessor", (_, args) => {
+    const track = args[0]?.track || args[0];
+    if (observed.has(track)) keep(inputs, { context: null, track });
+  });
+  patch(window.AudioContext?.prototype, "createMediaStreamSource", original => function (...args) {
+    const node = Reflect.apply(original, this, args);
+    try { addInput(this, args[0]); } catch (_) {}
+    return node;
+  });
+  const trackState = track => track.readyState !== "live" ? "track-ended" :
+    !track.enabled ? "track-disabled" : track.muted ? "track-muted" : "";
+  const inputState = ({ context, track }) => trackState(track) ||
+    (!context || context.state === "running" ? "running" :
+      context.state === "closed" ? "context-closed" : "suspended");
+  async function snapshot() {
+    const now = { peers: 0, connected: 0, senders: [], rtp: -1, channel: -1, transport: -1, energy: -1 };
+    const sum = (key, value) => {
+      if (Number.isFinite(value)) now[key] = Math.max(now[key], 0) + value;
+    };
+    const jobs = [];
+    for (const pc of peers) {
+      try {
+        if (pc.connectionState === "closed" || pc.signalingState === "closed") { peers.delete(pc); continue; }
+        now.peers++;
+        if (pc.connectionState === "connected") now.connected++;
+        for (const { track } of pc.getSenders()) {
+          if (track?.kind === "audio" && now.senders.length < 6)
+            now.senders.push((observed.has(track) ? "captured:" : "processed:") + (trackState(track) || "running"));
+        }
+        jobs.push(pc.getStats().then(stats => stats.forEach(s => {
+          const audio = (s.kind || s.mediaType) === "audio";
+          if (s.type === "outbound-rtp" && audio) sum("rtp", s.bytesSent);
+          else if (s.type === "media-source" && audio) sum("energy", s.totalAudioEnergy);
+          else if (s.type === "data-channel") sum("channel", s.bytesSent);
+          else if (s.type === "transport") sum("transport", s.bytesSent);
+        })).catch(() => {}));
+      } catch (_) {}
+    }
+    if (jobs.length) await Promise.race([Promise.all(jobs), new Promise(r => setTimeout(r, 700))]);
+    return now;
+  }
+  async function measureCall(state) {
+    lastOutbound = null;
+    const began = Date.now();
+    const before = await snapshot();
+    const result = await measure(state);
+    const rest = 1500 - (Date.now() - began);
+    if (before.peers && rest > 0 && !state?.cancelled) await new Promise(r => setTimeout(r, rest));
+    const after = await snapshot();
+    const seconds = Math.max((Date.now() - began) / 1000, .5);
+    // -1: this kind of transmission does not exist; 0: exists, but nothing moved.
+    const rate = key => after[key] < 0 ? -1 :
+      Math.round(Math.max(after[key] - Math.max(before[key], 0), 0) / seconds);
+    lastOutbound = { peers: after.peers, connected: after.connected, senders: after.senders,
+      inputs: Array.from(inputs, inputState).slice(-6), worklets,
+      rtpRate: rate("rtp"), channelRate: rate("channel"), transportRate: rate("transport"),
+      senderSound: after.energy < 0 ? "none" :
+        after.energy - Math.max(before.energy, 0) > 1e-5 ? "sound" : "silence" };
+    return result;
+  }
   const active = () => {
     for (const track of captureTracks) if (track.readyState !== "live") captureTracks.delete(track);
     return Array.from(captureTracks);
@@ -208,11 +298,15 @@
     let ctx, source, analyser, buffer;
     try {
       if (state?.cancelled) return "cancelled";
-      const track = active().find(t => t.enabled && !t.muted);
+      const usable = active().filter(t => t.enabled && !t.muted);
+      // Prefer the track the call really reads over an unrelated live capture.
+      const used = Array.from(inputs, input => input.track);
+      const track = usable.findLast(t => used.includes(t)) || usable[0];
       if (!track) return "no-live-track";
       const Audio = window.AudioContext || window.webkitAudioContext;
       if (!Audio || !window.MediaStream) return "unsupported";
       ctx = new Audio();
+      own.add(ctx);
       await Promise.race([ctx.resume(), new Promise(r => setTimeout(r, 1000))]);
       if (ctx.state !== "running") return "audio-context-suspended";
       source = ctx.createMediaStreamSource(new window.MediaStream([track]));
@@ -241,10 +335,11 @@
     }
   }
   try {
-    Object.defineProperty(window, "__wakCallMeasureAudioV1", { configurable: false, value: measure });
+    Object.defineProperty(window, "__wakCallMeasureAudioV1", { configurable: false, value: measureCall });
     Object.defineProperty(window, "__wakCallAudioTraceV1", {
       configurable: false, value: () => ({
-        media, permission, enabled, adapter: adaptPermission, systemMic, liveAudio: active().length, events: events.slice()
+        media, permission, enabled, adapter: adaptPermission, systemMic, liveAudio: active().length, events: events.slice(),
+        outbound: lastOutbound
       })
     });
   } catch (_) {}

@@ -291,3 +291,51 @@ const measured = await probe('live-audio', {cancelled:false});
 assert.equal(measured.liveSignal, 'signal-present');
 delete win.__wakCallMeasureAudioV1;
 console.log('System microphone: opt-in real default device, caller/video preserved, explicit live-signal measurement, no second capture.');
+
+// Outbound path: observes page-created peers and inputs, reports fixed codes and
+// rates only, and keeps constructor behavior (instanceof, statics, arguments).
+let pathClock = 0, sentBytes = 1000, sentEnergy = 0, peerArgs;
+class PathClock extends Date { static now() { return pathClock; } }
+const pathTrack = new FakeAudioTrack();
+const pathStream = { getAudioTracks: () => [pathTrack] };
+class FakePeer {
+  static generateCertificate() { return 'static-kept'; }
+  constructor(config) { peerArgs = config; this.connectionState = 'connected'; }
+  getSenders() { return [{ track: pathTrack }, { track: null }]; }
+  async getStats() {
+    return new Map([['a', { type: 'outbound-rtp', kind: 'audio', bytesSent: sentBytes, id: secret }],
+      ['m', { type: 'media-source', kind: 'audio', totalAudioEnergy: sentEnergy }],
+      ['l', { type: 'local-candidate', address: secret }]]);
+  }
+}
+class PathAudio extends SampleAudio {
+  createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+}
+const pathWindow = { MediaStreamTrack: FakeAudioTrack, AudioContext: PathAudio, RTCPeerConnection: FakePeer,
+  MediaStream: class { constructor(tracks) { this.tracks = tracks; } getAudioTracks() { return this.tracks; } } };
+pathWindow.top = pathWindow;
+const pathNavigator = { mediaDevices: { getUserMedia: async () => pathStream } };
+runInNewContext(systemSource, { window: pathWindow, navigator: pathNavigator, location: traceContext.location, Date: PathClock,
+  setTimeout(fn, ms) { if (ms === 80) { pathClock += ms; sentBytes += 240; sentEnergy += .01; } return setTimeout(fn, 0); } });
+await pathNavigator.mediaDevices.getUserMedia({ audio: true });
+assert.equal(clean(pathWindow.__wakCallAudioTraceV1()).outbound, null, 'nothing is measured before an explicit request');
+const peerConfig = { iceServers: [] };
+const peer = new pathWindow.RTCPeerConnection(peerConfig);
+assert.equal(peerArgs, peerConfig);
+assert.ok(peer instanceof pathWindow.RTCPeerConnection && peer instanceof FakePeer);
+assert.equal(pathWindow.RTCPeerConnection.generateCertificate(), 'static-kept');
+const callContext = new pathWindow.AudioContext();
+callContext.createMediaStreamSource(pathStream);
+signalValue = .02;
+assert.equal(await pathWindow.__wakCallMeasureAudioV1({ cancelled: false }), 'signal-present');
+const sending = clean(pathWindow.__wakCallAudioTraceV1()).outbound;
+assert.deepEqual({ ...sending, rtpRate: sending.rtpRate > 0 }, { peers: 1, connected: 1, senders: ['captured:running'],
+  inputs: ['running'], worklets: 0, rtpRate: true, channelRate: -1, transportRate: -1, senderSound: 'sound' });
+assert.ok(!JSON.stringify(sending).includes(secret), 'no addresses or identifiers');
+callContext.state = 'suspended';
+await pathWindow.__wakCallMeasureAudioV1({ cancelled: false });
+assert.deepEqual(clean(pathWindow.__wakCallAudioTraceV1()).outbound.inputs, ['suspended'], 'the probe context is not counted');
+peer.connectionState = 'closed';
+await pathWindow.__wakCallMeasureAudioV1({ cancelled: false });
+assert.equal(clean(pathWindow.__wakCallAudioTraceV1()).outbound.peers, 0);
+console.log('Outbound call path: page objects unchanged, sending/suspended/closed distinguished, codes and rates only.');

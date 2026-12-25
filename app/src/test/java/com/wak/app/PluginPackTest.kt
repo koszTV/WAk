@@ -19,6 +19,12 @@ class PluginPackTest {
         }
     }
 
+    @Test fun packSavedForAnotherApkIsIgnored() {
+        assertTrue(PluginPackRepository.savedForApk(11L, 11L))
+        assertFalse(PluginPackRepository.savedForApk(0L, 11L)) // saved before 1.1.9, from main
+        assertFalse(PluginPackRepository.savedForApk(11L, 12L))
+    }
+
     @Test fun packFingerprintDependsOnCatalogAndCodeNotRevision() {
         fun pack(revision: String?, content: String, catalog: String) = PluginPack(
             revision, catalog.toByteArray(), listOf(PackPlugin("a.js","A","",true,false,content.toByteArray()))
