@@ -300,7 +300,7 @@ internal class CallDiagnosticsDialog(
             }
             status.text = problem ?: if (mode == "passive")
                 "Gotowe. Opcjonalnie wykonaj test mikrofonu i kamery." else "Test zakończony — możesz skopiować raport."
-            report.text = nativeReport(snap) + webReport(latest, offer, audio, video)
+            report.text = nativeReport(snap) + webReport(latest, offer, audio, video, liveSignal)
         }
         setBusy(false)
     }
@@ -373,11 +373,11 @@ internal class CallDiagnosticsDialog(
         internal fun safeStatus(s: String) = s.takeIf { it in STATUSES } ?: "unknown"
 
         /** Never display arbitrary values from the page (labels, exception text, URLs, etc.). */
-        internal fun webReport(data: JSONObject?, offer: String, audio: String, video: String): String = buildString {
+        internal fun webReport(data: JSONObject?, offer: String, audio: String, video: String, liveSignal: String = "not-tested"): String = buildString {
             appendLine()
             appendLine("Test lokalny WebRTC (bez ICE): ${safeStatus(offer)}")
             appendLine("Dostęp do mikrofonu: ${safeStatus(audio)}")
-            appendLine("Sygnał w trwającym połączeniu: $liveSignal")
+            appendLine("Sygnał w trwającym połączeniu: " + (liveSignal.takeIf { it in SIGNALS } ?: "signal-unavailable"))
             appendLine("Dostęp do kamery: ${safeStatus(video)}")
             if (data == null) { appendLine("Brak wyniku strony."); return@buildString }
             fun boolean(obj: JSONObject?, key: String) = when (obj?.opt(key)) {
