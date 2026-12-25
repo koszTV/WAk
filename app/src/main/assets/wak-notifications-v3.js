@@ -24,7 +24,15 @@
       return dataAvatar(canvas.toDataURL("image/jpeg", .8));
     } catch (_) { return ""; }
   };
-  const seen = new Map(), pending = new Map(), started = Date.now();
+  const seen = new Map(), pending = new Map(), avatars = new Map(), started = Date.now();
+  function rememberAvatar(id, source) {
+    if (!id || !source || avatars.has(id)) return;
+    imageFrom(source).then(value => {
+      if (!value) return;
+      avatars.set(id, value);
+      if (avatars.size > 48) avatars.delete(avatars.keys().next().value);
+    });
+  }
   function remember(key) {
     if (!key || seen.has(key)) return false;
     seen.set(key, true);
@@ -36,13 +44,57 @@
     body = str(body, 2000) || "Nowa wiadomość";
     let replyable = false;
     try { replyable = !!chatId(id) && typeof window.require("WAWebSendTextMsgChatAction")?.sendTextMsgToChat === "function"; } catch (_) {}
+    candidates++;
     post({ type: "message", title, body, chat: chatId(id), key: str(key, 180),
       avatar: dataAvatar(avatar), source, replyable });
   }
-  let store = null, bound = null;
-  function modules() {
-    try { return typeof window.require === "function" ? window.require("WAWebCollections") : null; }
+  let store = null, bound = null, boundChats = null;
+  let scans = 0, candidates = 0;
+  const chatBaseline = new Map();
+  function requireModule(name) {
+    try { return typeof window.require === "function" ? window.require(name) : null; }
     catch (_) { return null; }
+  }
+  function collection(module, name) {
+    const value = requireModule(module);
+    return value?.[name] || value?.default || value;
+  }
+  function modules() {
+    const all = requireModule("WAWebCollections");
+    // Some releases expose the individual collections instead of the aggregate.
+    const Msg = all?.Msg || collection("WAWebMsgCollection", "MsgCollection");
+    const Chat = all?.Chat || collection("WAWebChatCollection", "ChatCollection");
+    return { Msg, Chat };
+  }
+  function getModel(col, key) {
+    try {
+      if (!key || !col?.get) return null;
+      return col.get(key) || col.get(key?._serialized || key?.toString?.());
+    } catch (_) { return null; }
+  }
+  function models(col) {
+    try {
+      const result = col?.getModelsArray?.() || col?._models || col?.models ||
+        (col instanceof Map ? Array.from(col.values()) : []);
+      return Array.isArray(result) ? result.slice(0, 2000) : [];
+    } catch (_) { return []; }
+  }
+  function messageKey(key) {
+    return str(key?._serialized || key?.toString?.(), 180);
+  }
+  function outgoing(msg) {
+    return msg?.id?.fromMe ?? msg?.fromMe ?? msg?.__x_id?.fromMe;
+  }
+  function messageTime(msg) {
+    const t = Number(msg?.t ?? msg?.__x_t);
+    return Number.isFinite(t) ? (t > 1e12 ? t : t * 1000) : 0;
+  }
+  function chatMuted(chat) {
+    try {
+      const expiry = Number(chat?.muteExpiration || 0);
+      return chat?.mute?.isMuted === true || expiry === -1 ||
+        (expiry > 1e12 ? expiry : expiry * 1000) > Date.now();
+    } catch (_) { return false; }
   }
   function exactChat(id) {
     if (!chatId(id)) return null;
@@ -89,33 +141,72 @@
     } catch (_) {}
     return "";
   }
+  function publishChat(chat, id, key, body) {
+    if (!chat || chatMuted(chat) || !key) return;
+    const title = [chat.formattedTitle, chat.name, chat.contact?.formattedName,
+      chat.contact?.name, chat.contact?.pushname].map(value => str(value, 120)).find(Boolean) || "Nowa wiadomość";
+    if (!remember(key)) return;
+    const avatar = senderAvatar(chat, id) || avatars.get(id) || "";
+    // Do not wait for image/network/timeouts while the screen is off.
+    notify(title, body, id, key, avatar, "store");
+    if (!avatar) rememberAvatar(id, chat?.contact?.profilePicThumb?.img ||
+      chat?.profilePicThumb?.img || chat?.contact?.profilePicThumb?.eurl);
+  }
   function onMessage(msg) {
     try {
       const id = chatId(msg?.id?.remote || msg?.from);
-      if (!id || msg?.id?.fromMe !== false || msg?.isNewMsg !== true) return;
-      const ts = Number(msg.t);
-      if (!Number.isFinite(ts) || ts * 1000 < started - 30000) return;
-      const key = str(msg.id?._serialized || msg.id?.toString(), 180);
-      if (!remember(key)) return;
+      if (!id || outgoing(msg) !== false ||
+          (msg?.isNewMsg !== true && msg?.__x_isNewMsg !== true)) return;
+      if (messageTime(msg) < started - 30000) return;
       const chat = exactChat(id);
-      if (!chat) return; // safe fallback: browser notification or unread rows
-      const title = str(chat.formattedTitle || chat.name || chat.contact?.formattedName || chat.contact?.name, 120);
-      if (!title) return;
-      const body = str(msg.body, 2000) || "Nowa wiadomość lub załącznik";
-      const avatar = senderAvatar(chat, id);
-      if (avatar) notify(title, body, id, key, avatar, "store");
-      else imageFrom(chat?.contact?.profilePicThumb?.img || chat?.profilePicThumb?.img)
-        .then(value => notify(title, body, id, key, value, "store"));
+      publishChat(chat, id, messageKey(msg.id), str(msg.body || msg.caption, 2000) || "Nowa wiadomość lub załącznik");
     } catch (_) {}
+  }
+  // The store is independent of the visible chat-list DOM. Reconcile changed
+  // unread counters and the actual incoming last-message key (never a name).
+  function scanChatStore() {
+    const chats = models(store?.Chat);
+    for (const chat of chats) {
+      try {
+        const id = chatId(chat.id);
+        const unread = Number(chat.unreadCount ?? chat.__x_unreadCount);
+        if (!id || !Number.isFinite(unread) || unread < 0) continue;
+        const key = chat.lastReceivedKey || chat.__x_lastReceivedKey;
+        const serialized = key?.fromMe === false && chatId(key.remote) === id ? messageKey(key) : "";
+        const previous = chatBaseline.get(id);
+        chatBaseline.set(id, { unread, key: serialized });
+        if (chatBaseline.size > 2000) chatBaseline.delete(chatBaseline.keys().next().value);
+        if (!unread || !serialized || (previous && (unread <= previous.unread && serialized === previous.key))) continue;
+        const msg = getModel(chat.msgs, key) || getModel(store?.Msg, key);
+        // Initial synchronization must not generate alerts for old unread history.
+        if (!previous && (!msg || messageTime(msg) < started)) continue;
+        if (msg && (outgoing(msg) !== false || chatId(msg.id?.remote || msg.from) !== id ||
+            messageTime(msg) < started - 30000)) continue;
+        // A changed last key can be a history sync; require a fresh actual message
+        // unless we observed an increase in the live unread count.
+        if (!msg && (!previous || unread <= previous.unread)) continue;
+        const body = str(msg?.body || msg?.caption, 2000) || "Nowa wiadomość lub załącznik";
+        publishChat(exactChat(id), id, serialized, body);
+      } catch (_) {}
+    }
   }
   function attachStore() {
     try {
-      store = modules();
-      const collection = store?.Msg;
-      if (!collection || typeof collection.on !== "function" || collection === bound) return;
-      if (bound?.off) bound.off("add", onMessage);
-      collection.on("add", onMessage);
-      bound = collection;
+      const next = modules();
+      if (next.Msg || next.Chat) store = next;
+      const msgs = store?.Msg, chats = store?.Chat;
+      if (msgs && typeof msgs.on === "function" && msgs !== bound) {
+        bound?.off?.("add", onMessage);
+        msgs.on("add", onMessage);
+        bound = msgs;
+      }
+      if (chats && typeof chats.on === "function" && chats !== boundChats) {
+        boundChats?.off?.("change:unreadCount", scheduleScan);
+        boundChats?.off?.("change:lastReceivedKey", scheduleScan);
+        chats.on("change:unreadCount", scheduleScan);
+        chats.on("change:lastReceivedKey", scheduleScan);
+        boundChats = chats;
+      }
     } catch (_) {}
   }
   // Existing browser notifications, including when chat-list DOM is not visible.
@@ -133,33 +224,49 @@
       // Tag is not presumed to be a JID. Unknown identities get no direct reply.
       const id = chatId(options.data?.chatId || options.data?.wid);
       const verified = exactChat(id) ? id : "";
-      imageFrom(options.icon).then(avatar => notify(this.title, this.body, verified, "", avatar, "web"));
+      notify(this.title, this.body, verified, "", dataAvatar(options.icon) ||
+        (verified ? avatars.get(verified) || senderAvatar(exactChat(verified), verified) : ""), "web");
+      if (verified) rememberAvatar(verified, options.icon);
     }
     close() {}
   }
   try { Object.defineProperty(window, "Notification", { value: NativeNotification, writable: true, configurable: true }); } catch (_) {}
+  // Some builds use the page-side ServiceWorkerRegistration API rather than
+  // the Notification constructor. This does not install a push service.
+  try {
+    const proto = window.ServiceWorkerRegistration?.prototype;
+    if (proto && typeof proto.showNotification === "function") {
+      Object.defineProperty(proto, "showNotification", { configurable: true, writable: true,
+        value(title, options) { new NativeNotification(title, options); return Promise.resolve(); }
+      });
+    }
+  } catch (_) {}
   let rows = new Map(), initial = false, observer = null, pane = null, timer = null;
+  function scheduleScan() {
+    if (timer !== null) return;
+    timer = setTimeout(() => { timer = null; scan(); }, 180);
+  }
   function scan() {
+    scans++;
     attachStore();
+    scanChatStore();
     const currentPane = document.getElementById("pane-side");
     if (!currentPane) return;
     if (pane !== currentPane) {
       observer?.disconnect();
       pane = currentPane;
-      observer = new MutationObserver(() => {
-        if (timer !== null) return;
-        timer = setTimeout(() => { timer = null; scan(); }, 180);
-      });
+      observer = new MutationObserver(scheduleScan);
       observer.observe(pane, { subtree: true, childList: true, characterData: true,
         attributes: true, attributeFilter: ["aria-label", "title"] });
     }
     const next = new Map();
     for (const badge of pane.querySelectorAll('[aria-label*="nieprzeczytan" i], [aria-label*="unread" i]')) {
-      const row = badge.closest('[role="listitem"], [role="row"], [data-id]');
+      const row = badge.closest('[role="listitem"], [role="row"], [data-testid="cell-frame-container"]') ||
+        badge.closest('[data-id]');
       if (!row) continue;
       const title = str(row.querySelector('span[title][dir="auto"], span[title]')?.getAttribute("title"), 120);
       if (!title) continue;
-      const id = chatId(row.getAttribute("data-id"));
+      const id = chatId(row.getAttribute("data-id") || row.querySelector("[data-id]")?.getAttribute("data-id"));
       const checked = exactChat(id);
       const body = Array.from(row.querySelectorAll('span[dir="ltr"], span[dir="auto"]'))
         .map(n => str(n.textContent, 2000)).filter(s => s && s !== title && !/^\d{1,2}:\d{2}$/.test(s) && !/^\d+$/.test(s)).pop() || "Nowa wiadomość";
@@ -167,11 +274,12 @@
       const rowKey = id || title; // never used to send a message if the ID is unknown
       const previous = rows.get(rowKey);
       next.set(rowKey, { count, body });
-      if (initial && (!previous || count > previous.count || (count >= previous.count && body !== previous.body))) {
+      if (initial && !chatMuted(checked) && (!previous || count > previous.count || (count >= previous.count && body !== previous.body))) {
         notify(title, body, checked ? id : "", "", pic(row.querySelector("img")), "dom");
       }
     }
-    rows = next;
+    for (const [key, state] of next) rows.set(key, state);
+    while (rows.size > 1000) rows.delete(rows.keys().next().value);
     initial = true;
   }
   // The only send path: a user-initiated Android RemoteInput request, exact ID,
@@ -205,7 +313,7 @@
       return true;
     } catch (_) { return false; }
   }
-  Object.defineProperty(window, "__wakNotificationsV3", { value: Object.freeze({ scan, reply, open }) });
+  Object.defineProperty(window, "__wakNotificationsV3", { value: Object.freeze({ scan, reply, open, status: () => ({ scans, candidates, msg: !!bound, chat: !!store?.Chat, dom: !!pane }) }) });
   setInterval(scan, 4000);
   document.addEventListener("visibilitychange", scan);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", scan, { once: true });

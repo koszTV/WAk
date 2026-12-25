@@ -11,8 +11,8 @@ android {
         applicationId = "com.wak.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.1.6"
+        versionCode = 9
+        versionName = "1.1.7"
     }
 
     // Include a known-good plugin pack in every APK (offline and recovery).

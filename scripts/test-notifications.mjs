@@ -65,3 +65,38 @@ new win.Notification('Kontakt A', { body: 'fallback', tag: '111@c.us' });
 await Promise.resolve();
 assert.equal(posted.filter(x => x.source === 'web').at(-1).chat, '');
 console.log('Notification fixture: both chats, deduplication, historical/outgoing skipped, exact-ID reply, secret and duplicate guard OK.');
+
+// Alternative per-collection exports and unread count fallback (including no DOM).
+delete modules.WAWebCollections;
+const chatListeners = {};
+const chatModel = { ...alice, unreadCount: 0 };
+const lastMessages = new Map();
+const alternateChats = { get: id => id === alice.id._serialized ? chatModel : null,
+  getModelsArray: () => [chatModel], on(event, fn) { chatListeners[event] = fn; } };
+const alternateMsgs = { on(event, fn) { listener = fn; },
+  get(key) { return lastMessages.get(key?._serialized || key); } };
+modules.WAWebChatCollection = { ChatCollection: alternateChats };
+modules.WAWebMsgCollection = { MsgCollection: alternateMsgs };
+document.getElementById = () => null;
+api.scan();
+const live = msg('111@c.us', false, 'unread-new', 'Wiadomość bez DOM');
+lastMessages.set('unread-new', live);
+chatModel.lastReceivedKey = live.id;
+chatModel.unreadCount = 1;
+api.scan();
+await Promise.resolve();
+assert.equal(posted.filter(x => x.key === 'unread-new').length, 1);
+assert.equal(posted.find(x => x.key === 'unread-new').chat, '111@c.us');
+api.scan();
+listener(live);
+await Promise.resolve();
+assert.equal(posted.filter(x => x.key === 'unread-new').length, 1);
+const old = { ...msg('111@c.us', false, 'history', 'Stare'), t: 1 };
+lastMessages.set('history', old);
+chatModel.lastReceivedKey = old.id;
+chatModel.unreadCount = 2;
+api.scan();
+await Promise.resolve();
+assert.ok(!posted.some(x => x.key === 'history'));
+assert.ok(api.status().chat && api.status().msg);
+console.log('Notification reconciliation: individual WA modules, unread counter without DOM, exact ID, no old history or duplicate.');

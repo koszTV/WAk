@@ -191,3 +191,49 @@ await assert.rejects(failed, e => e === captureError);
 assert.deepEqual(clean(badWindow.__wakCallAudioTraceV1().events), ['capture:default', 'capture-error:OverconstrainedError']);
 assert.ok(!JSON.stringify(badWindow.__wakCallAudioTraceV1()).includes(secret));
 console.log('Call audio observer: exact origin, original promise/constraints, opt-in mute respected, fixed metadata only OK.');
+
+// Compatibility does not change denied states or create permission before a
+// successful capture. It preserves the actual status object and user mute.
+const adaptedSource = traceSource.replace('const adaptPermission = false;', 'const adaptPermission = true;');
+let clock = 100000;
+class Clock extends Date { static now() { return clock; } }
+class Status {
+  constructor(state) { this.realState = state; }
+  get state() { return this.realState; }
+}
+const statusObject = new Status('prompt');
+let captureTrack = new FakeAudioTrack();
+let requests = 0;
+const adaptedDocument = { visibilityState: 'visible', addEventListener(name, callback) { this[name] = callback; } };
+const adaptedWindow = { MediaStreamTrack: FakeAudioTrack, document: adaptedDocument };
+adaptedWindow.top = adaptedWindow;
+const adaptedNavigator = { permissions: { query: async ({name}) => name === 'microphone' ? new Status(statusObject.realState) : new Status('prompt') },
+  mediaDevices: { getUserMedia: async () => { requests++; return { getAudioTracks: () => [captureTrack] }; } } };
+runInNewContext(adaptedSource, { window: adaptedWindow, navigator: adaptedNavigator, location: traceContext.location, Date: Clock });
+const earlyPermission = await adaptedNavigator.permissions.query({name:'microphone'});
+assert.equal(earlyPermission.state, 'prompt');
+assert.equal(requests, 0);
+await adaptedNavigator.mediaDevices.getUserMedia({ audio: true });
+assert.equal(earlyPermission.state, 'granted', 'an existing status reflects verified capture');
+const verifiedStatus = await adaptedNavigator.permissions.query({name:'microphone'});
+assert.ok(verifiedStatus instanceof Status);
+assert.equal(verifiedStatus.state, 'granted');
+assert.equal((await adaptedNavigator.permissions.query({name:'camera'})).state, 'prompt');
+captureTrack.enabled = false;
+assert.equal(captureTrack.enabled, false);
+captureTrack.readyState = 'ended';
+clock += 16000;
+assert.equal(verifiedStatus.state, 'prompt', 'evidence expires after short stopped-probe interval');
+captureTrack = new FakeAudioTrack();
+await adaptedNavigator.mediaDevices.getUserMedia({audio:true});
+assert.equal((await adaptedNavigator.permissions.query({name:'microphone'})).state, 'granted');
+statusObject.realState = 'denied';
+assert.equal((await adaptedNavigator.permissions.query({name:'microphone'})).state, 'denied');
+statusObject.realState = 'prompt';
+assert.equal((await adaptedNavigator.permissions.query({name:'microphone'})).state, 'prompt');
+captureTrack = new FakeAudioTrack();
+await adaptedNavigator.mediaDevices.getUserMedia({audio:true});
+adaptedDocument.visibilityState = 'hidden';
+adaptedDocument.visibilitychange();
+assert.equal((await adaptedNavigator.permissions.query({name:'microphone'})).state, 'prompt');
+console.log('Microphone adapter: real capture first, bounded evidence, denied/camera unchanged, no forced unmute.');

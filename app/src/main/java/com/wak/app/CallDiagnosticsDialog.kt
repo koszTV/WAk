@@ -91,7 +91,7 @@ internal class CallDiagnosticsDialog(
                 MaterialAlertDialogBuilder(activity)
                     .setTitle(if (enable) "Eksperymentalne połączenia" else "Przywrócić zwykły tryb?")
                     .setMessage(if (enable)
-                        "Android pozwoli stronie web.whatsapp.com korzystać z funkcji pamięci współdzielonej, jeśli sama je włączy. Wymaga to ograniczenia izolacji procesu WebView, co zwiększa ryzyko odczytu danych przez złośliwe treści w tym procesie. Na czas próby wyłączymy wszystkie dodatki, własne skrypty i most WAk. Lokalna diagnostyka zapisze jedynie kody żądań mikrofonu i stany ścieżki audio w pamięci, bez treści rozmów i nagrań. Nie zmieniamy logowania ani ustawień. Połączenia mogą nadal nie działać. Używaj tylko do krótkiej próby."
+                        "Android pozwoli stronie web.whatsapp.com korzystać z funkcji pamięci współdzielonej, jeśli sama je włączy. Wymaga to ograniczenia izolacji procesu WebView, co zwiększa ryzyko odczytu danych przez złośliwe treści w tym procesie. Na czas próby wyłączymy wszystkie dodatki, własne skrypty i most WAk. WAk przetłumaczy status mikrofonu zgłaszany przez WebView tylko po rzeczywistym udanym przechwyceniu dźwięku. Nie wymusi włączenia mikrofonu ani nie zmieni uprawnień Androida. Lokalna diagnostyka zapisze wyłącznie kody zdarzeń, bez nagrań. Nie zmieniamy logowania ani ustawień. Połączenia mogą nadal nie działać. Używaj tylko do krótkiej próby."
                     else "Przywrócimy pełne zabezpieczenie WebView i dodatki bez usuwania danych. Strona przeładuje się.")
                     .setNegativeButton("Anuluj", null)
                     .setPositiveButton(if (enable) "Rozumiem, przetestuj" else "Przywróć") { _, _ ->
@@ -364,14 +364,16 @@ internal class CallDiagnosticsDialog(
             }
             val trace = data.optJSONObject("audioTrace")
             if (trace != null) {
+                appendLine("Adapter mikrofonu: ${boolean(trace, "adapter")}")
                 appendLine("Śledzenie mikrofonu: capture=${boolean(trace, "media")}, permission=${boolean(trace, "permission")}, track=${boolean(trace, "enabled")}")
                 val events = trace.optJSONArray("events")
                 val capture = setOf("capture:device", "capture:default", "capture:ok", "capture:no-track",
-                    "permission:granted", "permission:prompt", "permission:denied", "permission:error")
+                    "permission:granted", "permission:prompt", "permission:denied", "permission:error",
+                    "permission:verified-capture", "permission:adapter-unavailable")
                 val safeEvents = (0 until minOf(events?.length() ?: 0, 48)).mapNotNull { i ->
                     events?.optString(i)?.takeIf { it in capture ||
                         (it.startsWith("capture-error:") && it.substringAfter(':') in STATUSES) ||
-                        (it.substringBefore(':') in setOf("track-start", "track-event", "track-set") &&
+                        (it.substringBefore(':') in setOf("track-start", "track-event", "track-set", "track-stop") &&
                             it.substringAfter(':') in setOf("enabled", "disabled", "muted", "ended")) }
                 }
                 appendLine("Zdarzenia mikrofonu: " + safeEvents.ifEmpty { listOf("brak") }.joinToString(" → "))

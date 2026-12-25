@@ -78,6 +78,7 @@ class MainActivity : AppCompatActivity() {
     private var notifCounter = 100
     private var nativeNotifications: WakNotifications? = null
     private var notificationScript: ScriptHandler? = null
+    private var notificationSource: String? = null
     private val notificationSecret = java.util.UUID.randomUUID().toString()
     private var notificationBridgeReady = false
     private var pendingNotificationChat: String? = null
@@ -88,7 +89,7 @@ class MainActivity : AppCompatActivity() {
         override fun run() {
             if (!isAppInBackground || isFinishing || isDestroyed) return
             try {
-                webView.evaluateJavascript("window.__wakNotificationsV3?.scan?.()", null)
+                if (notificationsReady()) webView.evaluateJavascript("window.__wakNotificationsV3?.scan?.()", null)
             } catch (_: Exception) {
             }
             bgHandler.postDelayed(this, BG_HEARTBEAT_MS)
@@ -371,11 +372,14 @@ class MainActivity : AppCompatActivity() {
 
         applyDesktopBrowserIdentity(wv)
 
-        // Bundled observation only, on explicit experimental-mode opt-in. The
-        // origin-scoped observer does not request/modify media or use a native bridge.
+        // Explicit experimental opt-in; verified microphone status adapter.
+        // The script does not request capture, force unmute or use a native bridge.
         if (callCompatibilityActive && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             runCatching {
+                val canAdaptAudio = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED
                 val trace = assets.open("wak-call-audio-trace.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    .let { if (canAdaptAudio) it.replace("const adaptPermission = false;", "const adaptPermission = true;") else it }
                 WebViewCompat.addDocumentStartJavaScript(wv, trace, setOf("https://web.whatsapp.com:443"))
             }
         }
@@ -427,7 +431,14 @@ class MainActivity : AppCompatActivity() {
                     comparisonCleanActive = comparisonCleanRequested || callCompatibilityActive
                     documentSafeMode = !comparisonCleanActive && scriptStore.isSafeMode()
                     documentPackFingerprint = activePack.fingerprint.take(12)
-                    if (!comparisonCleanActive) injectPlugins()
+                    if (!comparisonCleanActive) {
+                        // Idempotent recovery if restored state or an early page
+                        // initialization prevented document-start installation.
+                        notificationSource?.takeIf { notificationsReady() }?.let {
+                            wv.evaluateJavascript(it, null)
+                        }
+                        injectPlugins()
+                    }
                     if (!callCompatibilityActive) wakFeatures.onPageFinished()
                     openPendingNotificationChat()
                 }
@@ -714,6 +725,7 @@ class MainActivity : AppCompatActivity() {
                 if (enable) {
                     notificationScript?.remove()
                     notificationScript = null
+                    notificationSource = null
                 } else installNotificationScript(webView)
                 injectedGeneration = -1L
                 webView.reload()
@@ -770,7 +782,8 @@ class MainActivity : AppCompatActivity() {
             nativeNotifications = WakNotifications(
                 this, wv,
                 canReceive = { notificationsReady() &&
-                    (isAppInBackground || !hasWindowFocus() || (::wakFeatures.isInitialized && wakFeatures.isUiLocked())) },
+                    (isAppInBackground || !hasWindowFocus() || (::wakFeatures.isInitialized && wakFeatures.isUiLocked()) ||
+                        (getSystemService(android.os.PowerManager::class.java)?.isInteractive == false)) },
                 canReply = { notificationsReady() && injectedGeneration == pageGeneration },
                 secret = notificationSecret
             )
@@ -791,6 +804,7 @@ class MainActivity : AppCompatActivity() {
             val source = assets.open("wak-notifications-v3.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
                 .replace("\"__WAk_NOTIFICATION_SECRET__\"", JSONObject.quote(notificationSecret))
             notificationScript = WebViewCompat.addDocumentStartJavaScript(wv, source, setOf("https://web.whatsapp.com:443"))
+            notificationSource = source
         }
     }
 
@@ -803,12 +817,23 @@ class MainActivity : AppCompatActivity() {
             orientation = android.widget.LinearLayout.VERTICAL
             setPadding(dp(18), dp(12), dp(18), dp(8))
         }
-        content.addView(android.widget.TextView(this).apply {
+        val summary = android.widget.TextView(this).apply {
             text = "Powiadomienia Androida: " + (if (enabled && channel?.importance != NotificationManager.IMPORTANCE_NONE) "włączone" else "wyłączone") +
                 "\nOptymalizacja baterii: " + (if (unrestricted) "bez ograniczeń Doze" else "aktywna") +
-                "\n\nWAk może dostarczać wiadomości, gdy WhatsApp Web pozostaje połączony. Android może uśpić proces. Treść na ekranie blokady kontrolują ustawienia systemu."
+                "\nNasłuch wiadomości: " + (if (notificationsReady()) "włączony" else "wyłączony (tryb testowy lub strona niegotowa)") +
+                "\n\nNa Samsungu ustaw Bateria → Bez ograniczeń i usuń WAk z aplikacji uśpionych. Nie zamykaj WAk z ostatnich aplikacji. Tryb Nie przeszkadzać może wyciszyć alerty. WAk nadal wymaga połączonego WhatsApp Web; po zamknięciu procesu nie ma niezależnego push."
             textSize = 14f
-        })
+        }
+        content.addView(summary)
+        if (notificationsReady()) {
+            webView.evaluateJavascript("window.__wakNotificationsV3?.status?.() || null") { raw ->
+                val data = runCatching { JSONObject(raw) }.getOrNull()
+                summary.append(if (data == null) "\n\nNasłuch strony jeszcze się nie uruchomił."
+                    else "\n\nNasłuch: wiadomości " + (if (data.optBoolean("msg")) "OK" else "oczekuje") +
+                        ", czaty " + (if (data.optBoolean("chat")) "OK" else "oczekuje") +
+                        "\nWykryte zdarzenia: " + data.optInt("candidates").coerceAtLeast(0))
+            }
+        }
         val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Powiadomienia")
             .setView(content)
@@ -958,7 +983,7 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
         isAppInBackground = true
         bgHandler.removeCallbacks(bgHeartbeatRunnable)
-        bgHandler.postDelayed(bgHeartbeatRunnable, BG_HEARTBEAT_MS)
+        bgHandler.post(bgHeartbeatRunnable)
         wakFeatures.onActivityStop()
     }
 
@@ -994,7 +1019,7 @@ class MainActivity : AppCompatActivity() {
         private var pendingCallCompatibility: Boolean? = null
         private const val WA_URL = "https://web.whatsapp.com"
         private const val NOTIF_CHANNEL_ID = "wak_messages"
-        private const val BG_HEARTBEAT_MS = 45_000L
+        private const val BG_HEARTBEAT_MS = 10_000L
         private const val DEFAULT_CHROME_MAJOR = 145
 
         private fun buildDesktopUa(major: Int): String =
