@@ -36,6 +36,7 @@ jobs:
           node scripts/validate-plugins.mjs
           node scripts/test-anti-clutter.mjs
           node scripts/test-mobile-ui.mjs
+          node scripts/test-view-once-open.mjs
           node scripts/test-call-diagnostics.mjs
           node scripts/test-notifications.mjs
           bash scripts/test-signing.sh

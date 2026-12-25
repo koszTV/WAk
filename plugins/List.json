@@ -39,5 +39,12 @@
     "description": "Ukrywa Meta AI, zakładki Kanały i Społeczności oraz zbędne banery",
     "optional": true,
     "enabled": false
+  },
+  {
+    "name": "Jednorazowe: otwórz w WhatsApp",
+    "file": "view-once-open.js",
+    "description": "Dodaje przy jednorazowej wiadomości przycisk przenoszący do zwykłego WhatsAppa",
+    "optional": true,
+    "enabled": true
   }
 ]
