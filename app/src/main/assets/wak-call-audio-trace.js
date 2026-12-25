@@ -102,6 +102,11 @@
       return true;
     } catch (_) { return false; }
   };
+  // A voice note always starts with a touch in the message bar, a call never does.
+  let noteAt = -9999;
+  window.addEventListener?.("pointerdown", event => {
+    noteAt = event.target?.closest?.("#main footer") ? Date.now() : -9999;
+  }, { capture: true, passive: true });
   // Android picks the microphone; everything else the page asked for is kept.
   function plainAudio(audio) {
     const constraints = typeof audio === "object" ? { ...audio } : {};
@@ -169,6 +174,8 @@
   const media = patch(navigator.mediaDevices, "getUserMedia", original => function (...args) {
     // WAk's own comparison test is not a call and is not measured as one.
     if (args[0] && typeof args[0] === "object" && own3A.has(args[0])) return Reflect.apply(original, this, args);
+    // Voice notes keep WhatsApp's own recording, untouched and unmeasured.
+    if (args[0]?.audio && !args[0].video && Date.now() - noteAt < 3000) return Reflect.apply(original, this, args);
     let audio = false;
     try {
       audio = !!args[0]?.audio;
@@ -381,6 +388,7 @@
       // A short capture used only to test access is not a call.
       const inCall = live.length > 0 && (inputs.size > 0 || peers.size > 0);
       if (!live.length) { checkTimer = 0; checkStep = 0; return; }
+      if (waiting()) { checkTimer = 0; planCheck(); return; } // still ringing, nothing to measure
       if (inCall && live.some(track => track.enabled && !track.muted)) {
         const manual = lastOutbound;
         const signal = await measureCall(null);
@@ -400,6 +408,11 @@
       }, 5000);
       else planCheck();
     }, CHECKS[checkStep]);
+  }
+  /** While the other phone rings WhatsApp keeps its microphone reader suspended. */
+  function waiting() {
+    const live = active(), readers = Array.from(inputs).filter(input => live.includes(input.track)).map(inputState);
+    return readers.length > 0 && readers.includes("suspended") && !readers.includes("running");
   }
   function inCall() {
     const live = active();
@@ -462,7 +475,7 @@
     Object.defineProperty(window, "__wakCallAudioTraceV1", {
       configurable: false, value: () => ({
         media, permission, enabled, adapter: adaptPermission, systemMic, liveAudio: active().length, events: events.slice(),
-        outbound: lastOutbound, call: lastCall, inCall: inCall(), checked: checkStep > 0
+        outbound: lastOutbound, call: lastCall, inCall: inCall(), waiting: waiting(), checked: checkStep > 0
       })
     });
   } catch (_) {}

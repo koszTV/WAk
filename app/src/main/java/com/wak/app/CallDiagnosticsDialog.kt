@@ -30,6 +30,8 @@ internal data class CallDiagnosticsPage(
     val cleanRequested: Boolean,
     val safe: Boolean,
     val compatibility: CallIsolationStatus,
+    /** Temporary trial without add-ons and bridge; false in the everyday call mode. */
+    val trial: Boolean,
     val mic: CallMic,
     val pluginCount: Int,
     val customCount: Int,
@@ -119,15 +121,15 @@ internal class CallDiagnosticsDialog(
         }
         if (compatibility == CallIsolationStatus.ACTIVE ||
             compatibility == CallIsolationStatus.OFF || compatibility == CallIsolationStatus.FAILED) {
-            val enable = compatibility != CallIsolationStatus.ACTIVE
-            addAction(if (enable) "Włącz tryb zgodności połączeń" else "Wyłącz tryb zgodności połączeń") {
+            val enable = !page().trial
+            addAction(if (enable) "Próba połączeń bez dodatków" else "Zakończ próbę bez dodatków") {
                 confirmCompatibility(activity, enable) {
                     dialog?.dismiss()
                     switchCompatibility(enable)
                 }
             }
         }
-        if (compatibility != CallIsolationStatus.ACTIVE) addAction(if (page().cleanRequested) "Przywróć zwykły tryb" else "Porównaj bez skryptów") {
+        if (!page().trial) addAction(if (page().cleanRequested) "Przywróć zwykły tryb" else "Porównaj bez skryptów") {
             val enable = !page().cleanRequested
             MaterialAlertDialogBuilder(activity)
                 .setTitle(if (enable) "Przełączyć tryb testowy?" else "Przywrócić dodatki?")
@@ -369,7 +371,7 @@ internal class CallDiagnosticsDialog(
             appendLine("Android wyciszył nagrywanie: " + if (mic.silenced) "tak" else "nie")
         }
         appendLine("Strona gotowa: ${if (snap.ready) "tak" else "nie"}")
-        appendLine("Tryb: ${if (snap.compatibility == CallIsolationStatus.ACTIVE) "zgodność bez skryptów" else if (snap.clean) "porównawczy bez paczki" else if (snap.safe) "awaryjny" else "normalny"}")
+        appendLine("Tryb: ${if (snap.trial) "próba połączeń bez skryptów" else if (snap.clean) "porównawczy bez paczki" else if (snap.safe) "awaryjny" else if (snap.compatibility == CallIsolationStatus.ACTIVE) "normalny z połączeniami" else "normalny"}")
         appendLine("API zgodności WebView: ${snap.compatibility.label}")
         appendLine("Paczka (skrót): ${snap.packFingerprint}")
         appendLine("Skrypty przekazane do wykonania: ${snap.pluginCount} z paczki, ${snap.customCount} własnych")
@@ -387,18 +389,32 @@ internal class CallDiagnosticsDialog(
         private val CAPABILITIES = listOf("secure", "mediaDevices", "getUserMedia", "enumerateDevices", "rtc",
             "audioContext", "mediaRecorder", "wasm", "worker", "sharedArrayBuffer", "isolated", "sharedMemoryWorks", "wasmSharedMemory")
         private val PLATFORMS = setOf("Windows", "Android", "Mac", "Linux", "iOS", "other", "unknown")
-        /** Same informed consent from the diagnostics panel and from the grey call button. */
+        /** Informed consent for calls in the normal WAk. Says what protection is relaxed and for how long. */
+        internal fun confirmCalls(activity: MainActivity, accept: () -> Unit, cancel: () -> Unit = {}) {
+            MaterialAlertDialogBuilder(activity)
+                .setTitle("Włączyć połączenia w WAku?")
+                .setMessage("WhatsApp włączy słuchawkę i kamerę w zwykłym WAku. Dodatki, motyw i powiadomienia zostają. Włączasz raz, strona się przeładuje.\n\n" +
+                    "Co to osłabia:\nAndroid pozwoli stronie web.whatsapp.com na pamięć współdzieloną. WebView będzie wtedy słabiej oddzielony od reszty aplikacji. Gdyby na stronę WhatsAppa trafił złośliwy kod, łatwiej odczytałby dane z WAka, np. rozmowy. Działa to cały czas, a nie tylko podczas rozmowy. Inne strony dalej otwierają się poza WAkiem.\n\n" +
+                    "W czasie rozmowy WAk kilka razy sprawdzi sam poziom dźwięku z mikrofonu. Niczego nie nagrywa i nie wysyła.\n\n" +
+                    "Wyłączysz to w każdej chwili: pingwin → Połączenia.")
+                .setNegativeButton("Anuluj") { _, _ -> cancel() }
+                .setOnCancelListener { cancel() }
+                .setPositiveButton("Włącz połączenia") { _, _ -> accept() }
+                .show()
+        }
+
+        /** Consent for the temporary trial from the diagnostics panel. */
         internal fun confirmCompatibility(activity: MainActivity, enable: Boolean, accept: () -> Unit) {
             MaterialAlertDialogBuilder(activity)
-                .setTitle(if (enable) "Włączyć tryb połączeń?" else "Przywrócić zwykły tryb?")
+                .setTitle(if (enable) "Próba bez dodatków?" else "Zakończyć próbę?")
                 .setMessage(if (enable)
-                    "W zwykłym trybie WhatsApp wyłącza tu słuchawkę i kamerę. Tryb połączeń je włącza, ale to próba: rozmówca może Cię nie słyszeć.\n\n" +
+                    "To tryb do szukania błędów. Do zwykłego dzwonienia włącz „Połączenia” w WAk Hub.\n\n" +
                     "Co się zmieni:\n• Strona się przeładuje, a dodatki, własne skrypty, wygląd i powiadomienia WAka będą wyłączone. Wygląd będzie komputerowy. Po wyjściu wszystko wróci.\n" +
                     "• Android pozwoli stronie web.whatsapp.com na pamięć współdzieloną. Osłabia to izolację WebView i zwiększa ryzyko odczytu danych przez złośliwe treści, więc włączaj tylko na czas rozmowy.\n" +
                     "• Na początku rozmowy WAk przez chwilę sprawdzi, które ustawienie mikrofonu naprawdę daje dźwięk, i takie przekaże WhatsAppowi. WAk przekaże stronie zgodę na mikrofon dopiero po jego prawdziwym włączeniu.\n" +
                     "• W czasie rozmowy Android pokaże powiadomienie, a mikrofon będzie działał także po przejściu do innej aplikacji.\n" +
                     "• W czasie rozmowy WAk kilka razy przez 3 sekundy zmierzy sam poziom dźwięku i ilość wysyłanych danych. Niczego nie nagrywa i nie wysyła.\n\n" +
-                    "Nie nagrywaj ekranu podczas rozmowy, bo Android może wtedy wyciszyć mikrofon.\n\nWyjście: pingwin → WAk Call Diagnostics → Wyłącz tryb zgodności."
+                    "Wyjście: pingwin → WAk Call Diagnostics → Zakończ próbę bez dodatków."
                 else "Przywrócimy pełne zabezpieczenie WebView i dodatki bez usuwania danych. Strona przeładuje się.")
                 .setNegativeButton("Anuluj", null)
                 .setPositiveButton(if (enable) "Rozumiem, włącz" else "Przywróć") { _, _ -> accept() }
@@ -406,10 +422,12 @@ internal class CallDiagnosticsDialog(
         }
 
         /** Plain conclusion from measured facts. Sent data is still not proof of being heard. */
-        internal fun callVerdict(conflict: Boolean, signal: String?, sending: Boolean): String = when {
+        internal fun callVerdict(conflict: Boolean, signal: String?, sending: Boolean?): String = when {
+            signal == "signal-present" && sending == null ->
+                "Mikrofon działał i WhatsApp go odczytywał. Ilości wysłanych danych nie da się tu zmierzyć."
             signal == null && conflict -> "Android wyciszył jedno z nagrań. Wyłącz przed rozmową nagrywanie ekranu i inne aplikacje z mikrofonem."
             signal == null -> "Tryb połączeń jest włączony. Zadzwoń i mów co najmniej 15 sekund, a pomiar zrobi się sam."
-            signal == "signal-present" && sending ->
+            signal == "signal-present" && sending == true ->
                 "Mikrofon działał i dźwięk wychodził z telefonu. Jeśli rozmówca nie słyszał, kłopot jest dalej, w WhatsAppie."
             signal == "signal-present" -> "Mikrofon działał, ale WhatsApp prawie nic nie wysyłał."
             signal == "signal-zero" && !conflict -> "Mikrofon oddawał same zera, to błąd WebView. Zmień obsługę mikrofonu w diagnostyce."
@@ -423,11 +441,23 @@ internal class CallDiagnosticsDialog(
         internal fun liveLine(mic: MicUse?, call: JSONObject?): String {
             if (call == null) return ""
             val signal = call.optString("signal")
-            val rate = call.optJSONObject("outbound")?.let { out -> listOf("rtpRate", "channelRate", "transportRate").maxOf { out.optLong(it, -1L) } } ?: -1L
+            val rate = sentRate(call)
             val inputs = call.optJSONObject("outbound")?.optJSONArray("inputs")
             val states = (0 until minOf(inputs?.length() ?: 0, 6)).mapNotNull { inputs?.optString(it) }
             return liveText(signal, rate, mic?.conflict == true, states, call.optInt("zero", -1))
         }
+        private fun sentRate(call: JSONObject?): Long =
+            call?.optJSONObject("outbound")?.let { out -> listOf("rtpRate", "channelRate", "transportRate").maxOf { out.optLong(it, -1L) } } ?: -1L
+
+        /** Worth interrupting an ordinary call: the microphone is read, but gives nothing. */
+        internal fun isProblem(mic: MicUse?, call: JSONObject?): Boolean {
+            if (call == null) return false
+            return problem(call.optString("signal"), call.optInt("checks"), mic?.conflict == true)
+        }
+        // One quiet check may simply be a pause in talking; exact zeros are always wrong.
+        internal fun problem(signal: String, checks: Int, conflict: Boolean): Boolean =
+            signal == "signal-zero" || (signal == "signal-silent" && (checks >= 2 || conflict))
+
         internal fun liveText(signal: String, rate: Long, conflict: Boolean, inputs: List<String> = emptyList(), zero: Int = -1): String =
             "🎙️ Mikrofon: " + when (signal) {
                 "signal-present" -> "jest dźwięk ✅"
@@ -440,7 +470,7 @@ internal class CallDiagnosticsDialog(
                     "suspended" in inputs -> "wstrzymał ⚠️"
                     inputs.isEmpty() -> "nie widać ⚠️"
                     else -> "już nie ⚠️"
-                } + "\n📤 Wysyłanie: " + (if (rate < 0) "brak danych" else "${rate.coerceAtMost(9_999_999L)} B/s" + if (rate > 500) " ✅" else " ⚠️") +
+                } + (if (rate < 0) "" else "\n📤 Wysyłanie: ${rate.coerceAtMost(9_999_999L)} B/s" + if (rate > 500) " ✅" else " ⚠️") +
                 (if (conflict) "\n🔇 Android wyciszył jedno z nagrań" else "")
 
         private fun codeOf(compare: JSONObject?, key: String) = compare?.optJSONObject(key)?.optString("code").orEmpty()
@@ -465,9 +495,8 @@ internal class CallDiagnosticsDialog(
         }
 
         private fun verdictFor(mic: MicUse?, call: JSONObject?): String {
-            val out = call?.optJSONObject("outbound")
-            return callVerdict(mic?.conflict == true, call?.optString("signal"),
-                out != null && listOf("rtpRate", "channelRate", "transportRate").any { out.optLong(it, -1L) > 500L })
+            val rate = sentRate(call)
+            return callVerdict(mic?.conflict == true, call?.optString("signal"), if (rate < 0) null else rate > 500L)
         }
         internal fun safeStatus(s: String) = s.takeIf { it in STATUSES } ?: "unknown"
 

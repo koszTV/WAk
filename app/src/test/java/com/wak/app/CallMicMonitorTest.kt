@@ -47,4 +47,17 @@ class CallMicMonitorTest {
         assertEquals("const autoMic = false; const rawMic = false; const systemMic = true;", CallMic.SYSTEM.configure(script))
         assertEquals(script, CallMic.WHATSAPP.configure(script))
     }
+
+    @Test fun everydayBarAppearsOnlyForARealProblem() {
+        assertFalse(CallDiagnosticsDialog.problem("signal-present", 3, false))
+        assertFalse(CallDiagnosticsDialog.problem("signal-silent", 1, false))
+        assertTrue(CallDiagnosticsDialog.problem("signal-silent", 2, false))
+        assertTrue(CallDiagnosticsDialog.problem("signal-silent", 1, true))
+        assertTrue(CallDiagnosticsDialog.problem("signal-zero", 1, false))
+    }
+
+    @Test fun missingTransmissionDataIsNotReportedAsNothingSent() {
+        assertTrue(CallDiagnosticsDialog.callVerdict(false, "signal-present", null).contains("nie da się tu zmierzyć"))
+        assertFalse(CallDiagnosticsDialog.liveText("signal-present", -1, false, listOf("running")).contains("Wysyłanie"))
+    }
 }

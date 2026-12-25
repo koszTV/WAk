@@ -240,6 +240,12 @@ class ScriptStore(private val context: Context) {
         prefs.edit().putBoolean("wak_safe_mode", enabled).apply()
     }
 
+    /** Informed opt-in: calls available in the normal WAk, with add-ons. */
+    fun callsEnabled() = prefs.getBoolean("wak_calls_enabled", false)
+    fun setCallsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("wak_calls_enabled", enabled).apply()
+    }
+
     fun hideShortcutIcons() = prefs.getBoolean("wak_hide_shortcuts", false)
     fun setHideShortcutIcons(hidden: Boolean) {
         prefs.edit().putBoolean("wak_hide_shortcuts", hidden).apply()

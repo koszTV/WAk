@@ -12,11 +12,12 @@ import android.widget.TextView
 import org.json.JSONObject
 import org.json.JSONTokener
 
-/** Call mode only: shows the automatic measurement during and shortly after a call. */
+/** Shows the automatic measurement of a call. In everyday use ([quiet]) only a real problem. */
 internal class CallLiveBanner(
     private val activity: MainActivity,
     root: FrameLayout,
     private val webView: WebView,
+    private val quiet: Boolean,
     private val micUse: () -> MicUse?,
     private val onCall: (Boolean) -> Unit,
     onOpen: () -> Unit
@@ -43,7 +44,7 @@ internal class CallLiveBanner(
             if (stopped) return
             runCatching {
                 webView.evaluateJavascript("(() => { const t = location.origin === 'https://web.whatsapp.com' && window.__wakCallAudioTraceV1?.(); " +
-                    "return t ? JSON.stringify({ inCall: t.inCall, checked: t.checked, call: t.call }) : null })()") { value ->
+                    "return t ? JSON.stringify({ inCall: t.inCall, waiting: t.waiting, checked: t.checked, call: t.call }) : null })()") { value ->
                     if (!stopped) update(runCatching {
                         (JSONTokener(value.take(4000)).nextValue() as? String)?.let { JSONObject(it) }
                     }.getOrNull())
@@ -52,6 +53,8 @@ internal class CallLiveBanner(
             handler.postDelayed(this, 2000L)
         }
     }
+
+    val isInCall: Boolean get() = inCall
 
     init { root.addView(view) }
 
@@ -71,9 +74,12 @@ internal class CallLiveBanner(
             hideAt = if (now) 0 else 15 // about 30 seconds after hanging up
             onCall(now)
         }
+        val call = state?.optJSONObject("call")
         val text = when {
+            quiet -> if (now && measured && CallDiagnosticsDialog.isProblem(micUse(), call)) CallDiagnosticsDialog.liveLine(micUse(), call) else ""
+            now && state?.optBoolean("waiting") == true -> "📞 Czekam, aż rozmówca odbierze…"
             now && !measured -> "🎙️ Mów teraz. WAk mierzy, czy mikrofon działa…"
-            now || hideAt > 0 -> CallDiagnosticsDialog.liveLine(micUse(), state?.optJSONObject("call"))
+            now || hideAt > 0 -> CallDiagnosticsDialog.liveLine(micUse(), call)
             else -> ""
         }
         if (!now && hideAt > 0) hideAt--

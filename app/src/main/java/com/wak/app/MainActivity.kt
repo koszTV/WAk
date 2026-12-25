@@ -63,7 +63,10 @@ class MainActivity : AppCompatActivity() {
     private var callAudioRoute: CallAudioRouteSession? = null
     private var callMicMonitor: CallMicMonitor? = null
     private var callModeOffered = false
-    private val callCompatibilityActive get() = callIsolation.status == CallIsolationStatus.ACTIVE
+    private var callTrial = false
+    // Calls work; add-ons, bridge and notifications stay unless this is the trial.
+    private val callsActive get() = callIsolation.status == CallIsolationStatus.ACTIVE
+    private val callCompatibilityActive get() = callsActive && callTrial
     private val callCompatibilityBlocked get() = callIsolation.status == CallIsolationStatus.BLOCKED
     private val callCompatibilityRestricted get() = callCompatibilityActive || callCompatibilityBlocked
     // Session-local comparison switch. Never edits plugin preferences or the saved pack.
@@ -191,13 +194,14 @@ class MainActivity : AppCompatActivity() {
                 WebViewCompat.getProfile(webView).setCrossOriginIsolatedAllowlist(origins)
             }
         } else null)
-        callIsolation.configure(requestedMode == true)
-        if (callCompatibilityActive && callMic == CallMic.SYSTEM) callAudioRoute = CallAudioRouteSession(this, webView) {
-            callCompatibilityActive && !isAppInBackground && !isFinishing && !isDestroyed &&
+        callTrial = requestedMode == true
+        callIsolation.configure(callTrial || scriptStore.callsEnabled())
+        if (callsActive && callMic == CallMic.SYSTEM) callAudioRoute = CallAudioRouteSession(this, webView) {
+            callsActive && !isAppInBackground && !isFinishing && !isDestroyed &&
                 isWhatsAppOrigin(webView.url) && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         }
-        if (callCompatibilityActive) callMicMonitor = CallMicMonitor(this) {
-            Toast.makeText(this, "Android wyciszył jedno z nagrań. Jeśli nagrywasz ekran, wyłącz to, bo rozmówca może Cię nie słyszeć.", Toast.LENGTH_LONG).show()
+        if (callsActive) callMicMonitor = CallMicMonitor(this) {
+            if (callBanner?.isInCall == true) Toast.makeText(this, "Android wyciszył jedno z nagrań. Jeśli nagrywasz ekran, wyłącz to, bo rozmówca może Cię nie słyszeć.", Toast.LENGTH_LONG).show()
         }.also { it.start() }
         configureWebView(webView)
         root.addView(webView)
@@ -212,7 +216,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        if (callCompatibilityActive) callBanner = CallLiveBanner(this, root, webView, { callMicMonitor?.use }, { active ->
+        if (callsActive) callBanner = CallLiveBanner(this, root, webView, !callTrial, { callMicMonitor?.use }, { active ->
             KeepAliveService.setCall(this, active)
         }) { openCallDiagnostics() }.also { it.start() }
 
@@ -232,17 +236,21 @@ class MainActivity : AppCompatActivity() {
         } else {
             // Starting the experiment or restoring normal mode always creates a fresh
             // document before any site scripts run; never enable on an existing page.
-            if (savedInstanceState != null && requestedMode == null && !savedInstanceState.getBoolean("wak.call.compatibility")) {
+            if (savedInstanceState != null && requestedMode == null && !callsActive && !savedInstanceState.getBoolean("wak.call.compatibility")) {
                 webView.restoreState(savedInstanceState)
             } else {
                 webView.loadUrl(WA_URL)
             }
             if (requestedMode == true) {
-                Toast.makeText(this, if (callCompatibilityActive)
-                    "Tryb połączeń włączony. Otwórz czat i dotknij słuchawki."
-                    else "Nie włączono trybu zgodności: ${callIsolation.status.label}", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, if (callsActive)
+                    "Próba bez dodatków włączona. Otwórz czat i dotknij słuchawki."
+                    else "Nie włączono próby: ${callIsolation.status.label}", Toast.LENGTH_LONG).show()
             } else if (requestedMode == false) {
-                Toast.makeText(this, "Przywrócono zwykły tryb WAk.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, when {
+                    callsActive -> "Połączenia są włączone. Otwórz czat i dotknij słuchawki."
+                    scriptStore.callsEnabled() -> "Nie udało się włączyć połączeń: ${callIsolation.status.label}"
+                    else -> "Przywrócono zwykły tryb WAk."
+                }, Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -267,7 +275,7 @@ class MainActivity : AppCompatActivity() {
             allowFileAccess = !callCompatibilityRestricted
             allowContentAccess = !callCompatibilityRestricted
             mediaPlaybackRequiresUserGesture = false
-            mixedContentMode = if (callCompatibilityRestricted) WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            mixedContentMode = if (callsActive || callCompatibilityRestricted) WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 else WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             useWideViewPort = true
             loadWithOverviewMode = false
@@ -282,7 +290,7 @@ class MainActivity : AppCompatActivity() {
 
         // Explicit experimental opt-in; verified microphone status adapter.
         // The script does not request capture, force unmute or use a native bridge.
-        if (callCompatibilityActive && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+        if (callsActive && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             runCatching {
                 val canAdaptAudio = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
                     PackageManager.PERMISSION_GRANTED
@@ -293,7 +301,8 @@ class MainActivity : AppCompatActivity() {
                 WebViewCompat.addDocumentStartJavaScript(wv, trace, setOf("https://web.whatsapp.com:443"))
             }
         }
-        // No native JS bridge is exposed in the relaxed isolation experiment.
+        // The trial has no native JS bridge. Everyday calls keep it: the user accepted that
+        // separately, and only the exact WhatsApp Web page may load in this WebView.
         if (!callCompatibilityRestricted) {
             wv.addJavascriptInterface(WakBridge(), "WAk")
             setupNativeNotifications(wv)
@@ -306,6 +315,10 @@ class MainActivity : AppCompatActivity() {
                 // The experimental renderer may only navigate its main frame to the
                 // exact trusted site. Do not keep other sites in the same context.
                 if (callCompatibilityActive && !isWhatsAppOrigin(uri.toString())) return true
+                if (callsActive && request?.isForMainFrame == true && !isWhatsAppOrigin(uri.toString())) {
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                    return true
+                }
                 val host = uri.host.orEmpty().lowercase()
                 if (uri.scheme == "https" && (host == "whatsapp.com" || host.endsWith(".whatsapp.com") ||
                         host == "whatsapp.net" || host.endsWith(".whatsapp.net"))) {
@@ -587,7 +600,9 @@ class MainActivity : AppCompatActivity() {
             onOpenScripts = {
                 ScriptsManagerDialog(this, scriptStore) { webView.reload() }.show()
             },
-            onOpenTool = { openHubTool(it) }
+            onOpenTool = { openHubTool(it) },
+            callStatus = callIsolation.status,
+            onCalls = { enable -> switchCalls(enable) }
         ).also { it.show() }
     }
 
@@ -629,16 +644,23 @@ class MainActivity : AppCompatActivity() {
     /** WhatsApp disables calls in the normal mode; explain it and ask before switching. */
     private fun offerCallMode() {
         if (isFinishing || isDestroyed || callModeOffered) return
+        if (callsActive) {
+            Toast.makeText(this, "WhatsApp nie pozwala teraz zadzwonić w tym czacie. Połączenia w WAku są włączone.", Toast.LENGTH_LONG).show()
+            return
+        }
         if (callIsolation.status != CallIsolationStatus.OFF && callIsolation.status != CallIsolationStatus.FAILED) {
             Toast.makeText(this, "Połączenia niedostępne: ${callIsolation.status.label}", Toast.LENGTH_LONG).show()
             return
         }
         callModeOffered = true
         bgHandler.postDelayed({ callModeOffered = false }, 1500L)
-        CallDiagnosticsDialog.confirmCompatibility(this, true) {
-            pendingCallCompatibility = true
-            recreate()
-        }
+        CallDiagnosticsDialog.confirmCalls(this, { switchCalls(true) })
+    }
+
+    private fun switchCalls(enable: Boolean) {
+        scriptStore.setCallsEnabled(enable)
+        pendingCallCompatibility = false
+        recreate()
     }
 
     private fun openCallDiagnostics() {
@@ -654,6 +676,7 @@ class MainActivity : AppCompatActivity() {
                     cleanRequested = comparisonCleanRequested,
                     safe = documentSafeMode,
                     compatibility = callIsolation.status,
+                    trial = callCompatibilityActive,
                     mic = callMic,
                     pluginCount = documentPluginCount,
                     customCount = documentCustomCount,
@@ -667,7 +690,7 @@ class MainActivity : AppCompatActivity() {
                 recreate()
             },
             switchMic = { mic ->
-                pendingCallCompatibility = true
+                pendingCallCompatibility = callTrial
                 pendingCallMic = mic
                 recreate()
             },
@@ -950,7 +973,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putBoolean("wak.call.compatibility", callCompatibilityActive)
+        outState.putBoolean("wak.call.compatibility", callsActive)
         webView.saveState(outState)
     }
 
@@ -991,7 +1014,7 @@ class MainActivity : AppCompatActivity() {
         nativeNotifications?.dispose()
         notificationScript?.remove()
         // The new Activity also clears the allowlist before navigation.
-        if (::callIsolation.isInitialized && callCompatibilityRestricted) callIsolation.close()
+        if (::callIsolation.isInitialized && (callsActive || callCompatibilityBlocked)) callIsolation.close()
         webView.destroy()
         KeepAliveService.detachUi(uiSession, isFinishing)
         super.onDestroy()

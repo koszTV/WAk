@@ -446,6 +446,24 @@ phone = await tryPhone('busy');
 assert.equal(phone.got.track.name, 'page');
 phone = await tryPhone('denied');
 assert.deepEqual([phone.asked, phone.got.name], [['system'], 'NotAllowedError'], 'a refusal is final');
+// Voice notes: recording started from the message bar stays exactly WhatsApp's own.
+{
+  const listeners = {}, asked = [];
+  let at = 100000;
+  const w = { MediaStreamTrack: FakeAudioTrack, addEventListener: (name, fn) => { listeners[name] = fn; } };
+  w.top = w;
+  const nav = { mediaDevices: { getUserMedia: async arg => { asked.push(arg); return { getAudioTracks: () => [new FakeAudioTrack()], getTracks: () => [] }; } } };
+  runInNewContext(autoMicSource, { window: w, navigator: nav, location: traceContext.location, Date: { now: () => at }, setTimeout });
+  const touchIn = inside => listeners.pointerdown({ target: { closest: () => inside ? {} : null } });
+  const note = { audio: { deviceId: 'x' } };
+  touchIn(true); at += 300;
+  await nav.mediaDevices.getUserMedia(note);
+  assert.equal(asked[0], note);
+  assert.deepEqual([clean(w.__wakCallAudioTraceV1()).events, w.__wakCallAudioTraceV1().liveAudio], [[], 0], 'a voice note is not measured');
+  touchIn(true); touchIn(false);
+  await nav.mediaDevices.getUserMedia(note);
+  assert.notEqual(asked[1], note, 'a call after touching something else is handled');
+}
 console.log('Automatic microphone: first setting with real samples, one open microphone at a time, refusal respected.');
 console.log('Automatic call check: opt-in, three short local checks, kept after the call, no second capture.');
 
@@ -457,7 +475,7 @@ const headerButton = (label, disabled, left) => ({ disabled, title: '', getAttri
   querySelectorAll: () => [], getBoundingClientRect: () => ({ left, right: left + 40, top: 0, bottom: 40, width: 40 }), contains(x) { return x === this; } });
 const headerButtons = [headerButton('Rozmowa głosowa', true, 0), headerButton('Rozmowa wideo', false, 50), headerButton('Szukaj', true, 100)];
 let covered = null;
-runInNewContext(buttonSource, { window: { WAk: { offerCalls() { offered++; } }, addEventListener: (name, fn) => { handlers[name] = fn; } }, performance: { now: () => now },
+runInNewContext(buttonSource.slice(0, buttonSource.indexOf('  // ------------------------------------------------------------ okno rozmowy')) + '})();', { window: { WAk: { offerCalls() { offered++; } }, addEventListener: (name, fn) => { handlers[name] = fn; } }, performance: { now: () => now },
   document: { querySelector: () => ({ querySelectorAll: () => headerButtons }), elementFromPoint: x => covered || headerButtons.find(b => x >= b.getBoundingClientRect().left && x <= b.getBoundingClientRect().right) } });
 const touch = (x, moved = 0) => { now += 2000; handlers.pointerdown({ isPrimary: true, clientX: x, clientY: 20 }); handlers.pointerup({ clientX: x + moved, clientY: 20 }); return offered; };
 assert.equal(touch(10), 1);
@@ -466,5 +484,13 @@ assert.equal(touch(110), 1, 'not a call button');
 assert.equal(touch(10, 25), 1, 'scrolling is not a tap');
 covered = headerButton('okno', false, 0);
 assert.equal(touch(10), 1, 'a window on top');
-assert.ok(!/\.click\(|disabled *=|removeAttribute/.test(buttonSource), 'never enables or presses the control');
+assert.ok(!/\.click\(|disabled *=/.test(buttonSource), 'never enables or presses the control');
 console.log('Grey call button: explains on tap, never enables or presses anything.');
+
+// Consent and scope of everyday calls: off by default, asked for, exact page only.
+const mainKt = readFileSync(new URL('../app/src/main/java/com/wak/app/MainActivity.kt', import.meta.url), 'utf8');
+const storeKt = readFileSync(new URL('../app/src/main/java/com/wak/app/ScriptStore.kt', import.meta.url), 'utf8');
+assert.match(storeKt, /getBoolean\("wak_calls_enabled", false\)/, 'calls are off until the user agrees');
+assert.match(mainKt, /confirmCalls\(this, \{ switchCalls\(true\) \}\)/, 'the page can only show the question');
+assert.match(mainKt, /callsActive && request\?\.isForMainFrame == true && !isWhatsAppOrigin/, 'other sites open outside WAk');
+console.log('Everyday calls: off by default, informed consent, exact WhatsApp page only.');

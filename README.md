@@ -195,3 +195,14 @@ The comparison test on the owner's phone (WebView 159, API 37) gave 100% zero sa
 - New default **Automatyczny**: call mode opens the microphone, waits up to a second for a sample that is not exactly zero and hands WhatsApp the first setting that works (processed, WhatsApp's own, unprocessed). One microphone is open at a time, a refusal is final, and the page cannot switch the running call to another processing. Video calls take the processed variant without retries.
 - The call bar also shows whether WhatsApp reads the microphone (running, suspended, not seen) and the share of empty samples.
 - Working capture in this test does not yet prove that the other person hears the user; earlier versions already used processing. The bar is meant to show where the sound stops.
+
+## WAk 1.1.16 — calls in the normal WAk
+
+The first call in which the other person heard the owner was made with 1.1.15: after answering, the bar showed microphone sound and WhatsApp reading it.
+
+- **Połączenia** (Hub, or a tap on the grey call button) enables calls in the normal WAk once; add-ons, theme, notifications and the bridge stay. It is off by default and asks first. The consent says what is relaxed: the cross-origin isolation allowlist for exactly `https://web.whatsapp.com` is then active all the time, which weakens the separation of the page process. Main-frame navigation is limited to that origin (other links open outside WAk) and mixed content is blocked. Turning it off clears the allowlist and reloads.
+- The previous mode without add-ons remains in Call Diagnostics as a trial for finding errors.
+- WhatsApp's call window is kept on screen, above the message bar or the bottom tabs, and floating icons yield to it. Nothing is answered, dialled or ended by WAk.
+- Voice notes are recognised by the touch in the message bar and keep WhatsApp's own recording.
+- In everyday use the bar appears only when the microphone gives nothing. It waits while the other phone rings.
+- Add-ons together with calls are tested on a mock page only.

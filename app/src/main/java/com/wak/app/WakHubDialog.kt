@@ -27,7 +27,9 @@ internal class WakHubDialog(
     private val onPackChanged: (PluginPack) -> Unit,
     private val onApply: () -> Unit,
     private val onOpenScripts: () -> Unit,
-    private val onOpenTool: (String) -> Unit
+    private val onOpenTool: (String) -> Unit,
+    private val callStatus: CallIsolationStatus,
+    private val onCalls: (Boolean) -> Unit
 ) {
     private var dialog: AlertDialog? = null
     val isShowing: Boolean get() = dialog?.isShowing == true
@@ -43,6 +45,18 @@ internal class WakHubDialog(
             setPadding(dp(18), dp(12), dp(18), dp(8))
         }
 
+        if (callStatus != CallIsolationStatus.UNAVAILABLE) content.addView(card().apply {
+            addView(textColumn("Połączenia", "Słuchawka i kamera w zwykłym WAku. Zmiana przeładuje stronę."))
+            addView(SwitchMaterial(activity).apply {
+                contentDescription = "Połączenia w WAku"
+                isChecked = store.callsEnabled()
+                setOnClickListener {
+                    if (busy) { isChecked = !isChecked; return@setOnClickListener }
+                    if (isChecked) CallDiagnosticsDialog.confirmCalls(activity, { dialog?.dismiss(); onCalls(true) }, { isChecked = false })
+                    else { dialog?.dismiss(); onCalls(false) }
+                }
+            })
+        })
         content.addView(action("WAk Call Diagnostics") {
             dialog?.dismiss()
             onOpenTool("call-diagnostics")
