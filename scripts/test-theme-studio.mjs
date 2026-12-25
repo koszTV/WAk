@@ -74,6 +74,33 @@ localStorage.setItem(KEY, '{"theme":{"out":"red;}body{display:none","app":"#ffff
     open(); check(window.__wakHandleBack() === true && !document.getElementById('wak-theme-studio-host') && window.__wakHandleBack() === false, 'back button');
     open(); tap('[data-act=reset]'); tap('[data-act=save]'); document.getElementById('m3').parentElement.remove();
     check(snapshot() === before, 'final reset');
+    // Phone recording of 1.1.12: nested chat header, icon colour set on the drawing, wallpaper still visible.
+    const main = document.getElementById('main');
+    const nest = document.createElement('div'); nest.id = 'nest';
+    nest.innerHTML = '<header id="nh" style="background:#111"><div id="inner" style="background:#1d1f1f"><div role="button" id="who"><span title="Ola">Ola</span></div><button><span style="color:#fff"><svg id="dots" width="24" height="24"><path fill="currentColor" d="M0 0h9v9z"/></svg></span></button></div></header>';
+    main.append(nest);
+    open(); check(ui().querySelector('.sample').dataset.screen === 'chat', 'sample chat must open first');
+    const sample = ui().querySelector('.sample'), part = k => [...sample.querySelectorAll('[data-k~=' + k + ']')].find(e => e.getClientRects().length);
+    tap('[data-tab=colors]'); tap('[data-color=app]'); check(sample.dataset.screen === 'list' && part('app').classList.contains('hit'), 'app colour must show the list');
+    tap('[aria-label="Kolor #5b2a92"]'); tap('[data-color=bar]'); tap('[aria-label="Kolor #17457a"]');
+    check(css('#nh', 'backgroundColor') === 'rgb(23, 69, 122)' && css('#inner', 'backgroundColor') === 'rgba(0, 0, 0, 0)', 'bar colour does not reach the chat header');
+    check(ui().textContent.includes('Zmieniasz: Górny i dolny pasek'), 'no hint about the changed part');
+    tap('[data-color=icon]'); tap('[aria-label="Kolor #facc15"]');
+    check(css('#dots', 'color') === 'rgb(250, 204, 21)' && css('#dots path', 'fill') === 'rgb(250, 204, 21)' && css('#who span', 'color') !== 'rgb(250, 204, 21)', 'icon colour');
+    tap('[data-show=chat]'); part('out').click(); check(ui().querySelector('[data-tab=bubbles][role=tab]').getAttribute('aria-selected') === 'true' && ui().querySelector('[data-color=out][aria-expanded=true]'), 'tap on a sample bubble must open its setting');
+    tap('[aria-label="Kolor #facc15"]'); check(getComputedStyle(part('out')).backgroundColor === 'rgb(250, 204, 21)' && getComputedStyle(part('out')).color === 'rgb(11, 20, 26)', 'sample does not follow the change');
+    tap('[data-show=page]'); check(getComputedStyle(sample).display === 'none', 'own screen hidden'); tap('[data-act=cancel]'); nest.remove();
+    const wall = document.getElementById('wall'), px = 'url(data:image/png;base64,iVBORw0KGgo=)';
+    const walls = { sibling: () => { const w = document.createElement('div'); w.style.cssText = 'position:absolute;top:0;width:100%;height:500px;background-image:' + px; main.before(w); return [w, () => getComputedStyle(w).backgroundImage === 'none']; },
+      mask: () => { const w = document.createElement('div'); w.style.cssText = 'position:absolute;top:0;width:100%;height:500px;background:#333;-webkit-mask-image:' + px; main.append(w); return [w, () => getComputedStyle(w).visibility === 'hidden']; },
+      pseudo: () => { const st = document.createElement('style'); st.textContent = '#shell::before{content:"";position:absolute;inset:0;background-image:' + px + '}#shell{height:500px}'; document.head.append(st); return [st, () => getComputedStyle(document.getElementById('shell'), '::before').backgroundImage === 'none']; } };
+    wall.style.backgroundImage = 'none';
+    for (const [name, build] of Object.entries(walls)) {
+      document.querySelectorAll('[data-wak-th-wall]').forEach(e => e.removeAttribute('data-wak-th-wall'));
+      const [node, hidden] = build(); open(); tap('[data-tab=colors]'); tap('[data-act=pattern]'); check(hidden(), 'wallpaper still visible: ' + name); tap('[data-act=cancel]'); check(!hidden(), 'wallpaper not restored: ' + name); node.remove();
+    }
+    document.querySelectorAll('[data-wak-th-wall]').forEach(e => e.removeAttribute('data-wak-th-wall')); wall.style.backgroundImage = '';
+
     // Real bubbles are built in several ways; a phone recording showed 1.1.11 missing them.
     const list = document.getElementById('list'); list.replaceChildren();
     const T = '<div data-pre-plain-text="x"><span class="selectable-text">Treść wiadomości</span></div>';

@@ -105,12 +105,13 @@
       const raw = JSON.parse(localStorage.getItem(KEY) || "null");
       const saved = Array.isArray(raw?.saved) ? raw.saved.slice(0, 12)
         .map(it => ({ name: cleanName(it?.name), theme: normalize(it?.theme) })).filter(it => it.name) : [];
-      return { theme: normalize(raw?.theme), saved };
-    } catch (_) { return { theme: normalize(null), saved: [] }; }
+      const seen = Object.fromEntries(["in", "out"].map(k => [k, raw?.seen?.[k]]).filter(([, v]) => HEX.test(v)));
+      return { theme: normalize(raw?.theme), saved, seen };
+    } catch (_) { return { theme: normalize(null), saved: [], seen: {} }; }
   }
   function store() {
     try {
-      localStorage.setItem(KEY, JSON.stringify({ v: 1, theme: state.theme, saved: state.saved }));
+      localStorage.setItem(KEY, JSON.stringify({ v: 1, theme: state.theme, saved: state.saved, seen: state.seen }));
       return true;
     } catch (_) { return false; }
   }
@@ -124,6 +125,17 @@
   document.getElementById(STYLE_ID)?.remove();
   (document.head || root).appendChild(style);
   let pageVars = [];
+  const seen = state.seen;
+  let pixel = null;
+  /** Dowolny zapis koloru CSS jako #rrggbb; puste, gdy prawie przezroczysty. */
+  function solid(color) {
+    if (alpha(color) < 0.5) return "";
+    pixel ||= document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    if (!pixel) return "";
+    pixel.fillStyle = color;
+    pixel.fillRect(0, 0, 1, 1);
+    return toHex(Array.from(pixel.getImageData(0, 0, 1, 1).data).slice(0, 3));
+  }
 
   function parseColor(text) {
     const v = text.trim().toLowerCase();
@@ -153,6 +165,12 @@
           const kind = color && classify(name, color.hex);
           if (kind) found.set(name, { name, kind, form: color.form });
         }
+      }
+      // Kolory dymków z prawdziwego czatu, żeby podgląd "bez zmian" wyglądał jak u użytkownika.
+      for (const side of ["in", "out"]) {
+        const el = document.querySelector(`#main [data-wak-th-b="${side}"]`), kind = el?.dataset.wakThK;
+        const color = el && solid(getComputedStyle(el, kind === "before" || kind === "after" ? "::" + kind : null).backgroundColor);
+        if (color) seen[side] = color;
       }
     } catch (_) {} finally { style.disabled = false; }
     pageVars = Array.from(found.values()).slice(0, 1500);
@@ -185,11 +203,16 @@
 
     if (t.app) rules.push(`${on}.wak-v62:not(.wa-glass-on),${on}.wak-v62:not(.wa-glass-on) body{background-color:${t.app} !important}`);
     if (t.app) rules.push(`${on} #side,${on} .wak-workspace > .wak-pane-full:not(:has(#main)){background-color:${t.app} !important}`);
-    if (t.bar || t.app) rules.push(`${on} #main > header,${on} #side > header{background-color:${t.bar || t.app} !important}`);
+    // Nagłówek czatu bywa zagnieżdżony, a jego wnętrze ma czasem własne tło.
+    if (t.bar || t.app) rules.push(`${on} :is(#main,#side) header{background-color:${t.bar || t.app} !important}`, `${on} :is(#main,#side) header > *{background-color:transparent !important}`);
     if (t.chat) rules.push(`${on} #main,${on} #main [data-wak-th-chat]{background-color:${t.chat} !important}`);
-    if (!t.pattern) rules.push(`${on} #main [data-wak-th-wall]{background-image:none !important}`);
-    if (t.icon) rules.push(`${on} #main > header button:not(.wak-send-fab),${on} #main footer button:not(.wak-send-fab),` +
-      `${on} #side > header button:not(#wak-newchat-fab){color:${t.icon} !important}`);
+    if (!t.pattern) rules.push(`${on} [data-wak-th-wall~="own"]{background-image:none !important}`, `${on} [data-wak-th-wall~="hide"]{visibility:hidden !important}`,
+      `${on} [data-wak-th-wall~="before"]::before,${on} [data-wak-th-wall~="after"]::after{background-image:none !important;-webkit-mask-image:none !important;mask-image:none !important;background-color:transparent !important}`);
+    if (t.icon) {
+      // Kolor bywa ustawiony dopiero na samym rysunku ikony, więc obejmujemy też jej wnętrze.
+      const b = `${on} :is(#main header,#main footer,#side header) :is(button,[role="button"]):not(.wak-send-fab,#wak-newchat-fab,:has(span[title],img))`;
+      rules.push(`${b},${b} :is([data-icon],svg,svg *){color:${t.icon} !important}`, `${b} svg :is(path,circle,rect)[fill]:not([fill="none"]){fill:${t.icon} !important}`);
+    }
 
     for (const side of ["in", "out"]) {
       const color = t[side], b = `${on} [data-wak-th-b="${side}"]`;
@@ -300,20 +323,31 @@
       found.setAttribute("data-wak-th-corner", "");
     }
   }
+  /** Wzorek bywa tłem, maską, pseudoelementem albo zwykłym obrazem, także obok #main. */
   function markWall(main) {
-    if (main.querySelector("[data-wak-th-wall]")) return;
-    for (const el of main.querySelectorAll("div")) {
-      if (el.childElementCount || el.closest('[role="row"], header, footer, .message-in, .message-out')) continue;
-      if (el.offsetWidth < main.offsetWidth * 0.8 || el.offsetHeight < main.offsetHeight * 0.5) continue;
-      if (!getComputedStyle(el).backgroundImage.includes("url(")) continue;
-      el.setAttribute("data-wak-th-wall", "");
-      for (let p = el.parentElement; p && p !== main; p = p.parentElement) if (alpha(getComputedStyle(p).backgroundColor) > 0.5) p.setAttribute("data-wak-th-chat", "");
-      return;
+    if (main.querySelector("[data-wak-th-wall]") || main.closest("[data-wak-th-wall]") || main.parentElement?.querySelector(":scope > [data-wak-th-wall]")) return;
+    const mw = main.offsetWidth, mh = main.offsetHeight;
+    if (mw < 100 || mh < 100) return;
+    const near = main.parentElement ? Array.from(main.parentElement.children).filter(el => el !== main) : [];
+    for (const el of [main, ...near, ...main.querySelectorAll("div, span, img, canvas, svg")]) {
+      if (el.closest('[role="row"], [data-id], header, footer, .message-in, .message-out')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < mw * 0.8 || r.height < mh * 0.5) continue;
+      const kinds = [], cs = getComputedStyle(el), leaf = !el.querySelector('[role="row"], [data-id], header, footer');
+      if (cs.backgroundImage.includes("url(")) kinds.push("own");
+      if (leaf && (/url\(/.test(cs.maskImage || cs.webkitMaskImage || "") || /^(IMG|CANVAS|svg)$/.test(el.tagName))) kinds.push("hide");
+      for (const pseudo of ["before", "after"]) {
+        const ps = getComputedStyle(el, "::" + pseudo);
+        if (ps.content !== "none" && ps.content !== "normal" && /url\(/.test(ps.backgroundImage + (ps.maskImage || ps.webkitMaskImage || ""))) kinds.push(pseudo);
+      }
+      if (!kinds.length) continue;
+      el.setAttribute("data-wak-th-wall", kinds.join(" "));
+      for (let p = el.parentElement; p && p !== main && main.contains(p); p = p.parentElement) if (alpha(getComputedStyle(p).backgroundColor) > 0.5) p.setAttribute("data-wak-th-chat", "");
     }
   }
-  function mark() {
+  function mark(force) {
     const main = document.getElementById("main");
-    if (!main || !root.classList.contains("wak-th-on")) return;
+    if (!main || !(force === true || root.classList.contains("wak-th-on"))) return;
     markWall(main);
     messageRows(main).forEach(markBubble);
   }
@@ -376,13 +410,17 @@
   const toast = text => { try { window.WAk?.toast?.(text); } catch (_) {} };
 
   const UI_CSS = `
-    :host{all:initial;position:fixed;left:0;right:0;bottom:0;z-index:2147483200;display:block;font-family:system-ui,Roboto,sans-serif}
+    :host{all:initial;position:fixed;inset:0;height:100vh;height:100dvh;z-index:2147483200;display:flex;flex-direction:column;justify-content:flex-end;
+      pointer-events:none;font-family:system-ui,Roboto,sans-serif}
+    .sheet,.sample{pointer-events:auto}
     *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
     .sheet{background:#141b26;color:#eef4fa;border-radius:20px 20px 0 0;border-top:1px solid #2c3a52;box-shadow:0 -10px 34px rgba(0,0,0,.55);
-      display:flex;flex-direction:column;max-height:56vh;max-height:56dvh;padding-bottom:env(safe-area-inset-bottom,0)}
+      display:flex;flex-direction:column;max-height:56vh;max-height:56dvh;flex:0 0 auto;position:relative;z-index:2;padding-bottom:env(safe-area-inset-bottom,0)}
     .sheet.low .body,.sheet.low .tabs{display:none}
-    header{display:flex;align-items:center;gap:8px;padding:10px 12px 8px 18px}
-    h2{font-size:17px;font-weight:600;margin:0;flex:1}
+    .top{display:flex;align-items:center;gap:8px;padding:10px 12px 8px}
+    .seg{display:flex;flex:1;min-width:0;background:#0c121b;border-radius:13px;padding:3px}
+    .seg button{flex:1;min-height:40px;border-radius:10px;font-size:14px;color:#a9b8cc;white-space:nowrap;padding:0 4px}
+    .seg [aria-pressed=true]{background:#7dd3fc;color:#08202e;font-weight:600}
     button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;min-height:44px;touch-action:manipulation}
     button:focus-visible,input:focus-visible{outline:2px solid #7dd3fc;outline-offset:2px}
     .ghost{padding:0 14px;border-radius:12px;background:#223048;font-size:14px}
@@ -416,11 +454,54 @@
     footer button{flex:1;border-radius:14px;font-size:15px;font-weight:600;background:#223048}
     footer .save{background:#7dd3fc;color:#08202e}
     .del{width:44px;flex:none;color:#fda4af}
+
+    /* Przykładowa rozmowa: osobna od WhatsAppa, więc nic nie zasłania zmian */
+    .sample{flex:1 1 0;min-height:0;position:relative;overflow:hidden;display:flex;flex-direction:column;margin-bottom:-18px;padding-bottom:18px;
+      background:var(--app);color:#e9edef;font-family:var(--font);font-size:14.2px;line-height:1.35;cursor:pointer}
+    .sample[data-screen=page]{display:none}
+    .sample [data-screen]{display:none;flex:1;min-height:0;flex-direction:column}
+    .sample[data-screen=chat] [data-screen=chat],.sample[data-screen=list] [data-screen=list]{display:flex}
+    .sample svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block;flex:none}
+    .bar{display:flex;align-items:center;gap:12px;padding:8px 14px;background:var(--bar);flex:none}
+    .bar .who{flex:1;min-width:0}.bar b{font-size:16px;font-weight:600;display:block}.bar small{font-size:12.5px;opacity:.7}
+    .who b,.who small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.who small{display:block}
+    .ic{color:var(--icon)}
+    .face{width:38px;height:38px;border-radius:50%;background:#64748b;color:#fff;display:grid;place-items:center;font-weight:600;flex:none}
+    .talk{flex:1;min-height:0;position:relative;background:var(--chat);display:flex;flex-direction:column;justify-content:flex-end;gap:5px;padding:8px 14px;overflow:hidden}
+    .talk::before{content:"";position:absolute;inset:0;opacity:var(--pattern);
+      background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' fill='none' stroke='white' stroke-width='1.5'%3E%3Ccircle cx='14' cy='16' r='6'/%3E%3Cpath d='M40 10l8 8m0-8l-8 8M10 46h12M44 40l7 12H37z'/%3E%3C/svg%3E")}
+    .msg{position:relative;max-width:82%;padding:7px 10px;border-radius:var(--r);font-size:calc(14.2px*var(--k))}
+    .msg.in{align-self:flex-start;background:var(--in);color:var(--in-t)}
+    .msg.out{align-self:flex-end;background:var(--out);color:var(--out-t)}
+    .msg.tail::before{content:"";position:absolute;top:0;width:9px;height:12px;background:inherit}
+    .msg.in.tail{border-top-left-radius:0}.msg.in.tail::before{left:-8px;clip-path:polygon(0 0,100% 0,100% 100%)}
+    .msg.out.tail{border-top-right-radius:0}.msg.out.tail::before{right:-8px;clip-path:polygon(0 0,100% 0,0 100%)}
+    .msg time{font-size:11px;opacity:.7;margin-left:9px;float:right;margin-top:5px}
+    .voice{display:flex;align-items:center;gap:9px}
+    .voice i{height:4px;width:96px;border-radius:2px;background:linear-gradient(90deg,var(--accent) 45%,rgba(140,150,160,.55) 45%)}
+    .write{display:flex;align-items:center;gap:8px;padding:7px 12px 9px;background:var(--chat);flex:none;position:relative}
+    .field{flex:1;display:flex;align-items:center;gap:10px;background:var(--surface);border-radius:24px;height:44px;padding:0 14px}
+    .field span{opacity:.65}
+    .round{width:44px;height:44px;border-radius:50%;background:var(--accent);color:var(--accent-t);display:grid;place-items:center;flex:none}
+    .find{margin:6px 14px 4px;flex:none}.find .field{height:40px}
+    .rows{flex:1;min-height:0;overflow:hidden;position:relative}
+    .line{display:flex;align-items:center;gap:12px;padding:8px 14px}.line .who{flex:1;min-width:0}
+    .line b{display:block;font-size:15.5px;font-weight:500}.line small{font-size:13px;opacity:.65}
+    .count{background:var(--accent);color:var(--accent-t);border-radius:10px;min-width:20px;height:20px;font-size:12px;font-weight:700;display:grid;place-items:center;padding:0 6px}
+    .new{position:absolute;right:14px;bottom:10px;border-radius:15px}
+    .nav{display:flex;background:var(--bar);padding:6px 0 7px;flex:none;border-top:1px solid rgba(255,255,255,.07)}
+    .nav div{flex:1;display:grid;justify-items:center;font-size:11px;color:var(--icon)}
+    .nav span{padding:3px 14px;border-radius:14px}.nav .on{color:#f1f5f9;font-weight:700}.nav .on span{background:var(--soft);color:var(--soft-t)}
+    .tip{position:absolute;left:50%;top:62px;transform:translateX(-50%);background:#7dd3fc;color:#08202e;font:600 13px system-ui,sans-serif;border-radius:12px;
+      padding:7px 13px;opacity:0;transition:opacity .18s;pointer-events:none;white-space:nowrap;z-index:3}
+    .tip.show{opacity:1}
+    .hit{outline:2.5px solid #7dd3fc;outline-offset:-2.5px}
+    .msg.hit,.round.hit,.count.hit,.ic.hit{outline-offset:2px}
   `;
   const SWATCHES = ["#21c063", "#14b8a6", "#38bdf8", "#6366f1", "#c084fc", "#f472b6", "#fb7185", "#f97316",
     "#facc15", "#84cc16", "#000000", "#141414", "#1f2c34", "#17457a", "#5b2a92", "#7f1d3a"];
   const TABS = [["themes", "Motywy"], ["colors", "Kolory"], ["bubbles", "Dymki"], ["text", "Tekst"]];
-  let host = null, shadow = null, tab = "themes", openColor = "", low = false;
+  let host = null, shadow = null, sample = null, sheet = null, tab = "themes", openColor = "", low = false, screen = "chat";
 
   // WhatsApp po każdym dotknięciu wraca do pola pisania, a Android otwiera wtedy klawiaturę.
   // Na czas edycji pola strony są nieaktywne (inert), więc nie mogą przejąć zaznaczenia.
@@ -443,10 +524,13 @@
     if ((host || unlockTimer) && e.target !== host && e.target?.closest?.("#app") && (e.target.isContentEditable || /^(INPUT|TEXTAREA)$/.test(e.target.tagName))) e.target.blur();
   }, true);
 
-  function preview(change) {
-    draft = normalize({ ...draft, ...change });
+  function setDraft(next) {
+    const before = draft;
+    draft = normalize(next);
     apply(draft);
+    updateSample(Object.keys(DEFAULTS).filter(k => before[k] !== draft[k]));
   }
+  const preview = change => setDraft({ ...draft, ...change });
   function close(commit) {
     if (!host) return;
     if (commit) {
@@ -456,10 +540,11 @@
     draft = { ...state.theme };
     apply(draft);
     host.remove();
-    host = shadow = null;
+    host = shadow = sample = sheet = null;
     unlockTimer = setTimeout(unlockInputs, 700); // dopiero po spóźnionym powrocie WhatsAppa do pola
     openColor = "";
     low = false;
+    screen = "chat";
     root.classList.remove("wak-theme-open");
   }
   function open() {
@@ -468,6 +553,7 @@
     unlockTimer = 0;
     document.activeElement?.blur?.(); // zamyka klawiaturę, jeśli była otwarta
     lockInputs();
+    mark(true);
     readPageVars();
     draft = { ...state.theme };
     apply(draft);
@@ -478,12 +564,98 @@
     for (const name of ["keydown", "keypress", "keyup", "beforeinput", "input", "paste"]) host.addEventListener(name, e => e.stopPropagation());
     document.body.appendChild(host);
     root.classList.add("wak-theme-open");
+    sample = buildSample();
+    sheet = make("section", { class: "sheet", "aria-label": "Theme Studio" });
+    shadow.append(make("style", {}, UI_CSS), sample, sheet);
+    updateSample([]);
     render();
     return true;
   }
 
+  // ------------------------------------------------------ przykładowa rozmowa
+  const GLYPHS = {
+    back: "M19 12H5m6-6-6 6 6 6", video: "M3 7h11v10H3zM14 11l6-4v10l-6-4", phone: "M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z",
+    more: "M12 5.5v.1M12 12v.1M12 18.5v.1", mic: "M12 4a2.5 2.5 0 0 0-2.5 2.5v5a2.5 2.5 0 0 0 5 0v-5A2.5 2.5 0 0 0 12 4zM6 11.5a6 6 0 0 0 12 0M12 17.5V21",
+    play: "M8 5l11 7-11 7z", find: "M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12zm4.5 10.5L20 20", chat: "M4 5h16v11H9l-5 4z", user: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM5 20a7 7 0 0 1 14 0",
+    plus: "M12 5v14M5 12h14"
+  };
+  function glyph(name, cls, keys) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    if (cls) svg.setAttribute("class", cls);
+    if (keys) svg.setAttribute("data-k", keys);
+    path.setAttribute("d", GLYPHS[name]);
+    svg.append(path);
+    return svg;
+  }
+  const box = (cls, keys, ...children) => make("div", keys ? { class: cls, "data-k": keys } : { class: cls }, ...children);
+  function buildSample() {
+    const say = (cls, text, time) => box("msg " + cls, `${cls.split(" ")[0]} radius font scale`, text, make("time", {}, time));
+    const face = letter => make("span", { class: "face" }, letter);
+    const line = (name, text, count) => box("line", "", face(name[0]), box("who", "font", make("b", {}, name), make("small", {}, text)), count ? make("span", { class: "count", "data-k": "accent" }, count) : null);
+    const nav = (name, text, on) => box(on ? "on" : "", "", make("span", on ? { "data-k": "accent" } : {}, glyph(name)), text);
+    return make("div", { class: "sample", role: "group", "aria-label": "Podgląd motywu na przykładowej rozmowie", onclick: e => {
+      const keys = e.target.closest("[data-k]")?.getAttribute("data-k");
+      if (keys) goTo(keys.split(" ")[0]);
+    } },
+      make("div", { "data-screen": "chat" },
+        box("bar", "bar", glyph("back", "ic", "icon"), face("P"), box("who", "bar font", make("b", {}, "Przykładowy czat"), make("small", {}, "Tylko podgląd, nic nie wysyła")),
+          glyph("phone", "ic", "icon"), glyph("more", "ic", "icon")),
+        box("talk", "chat pattern", say("in tail", "Hej, jak wygląda nowy motyw?", "19:52"), say("out tail", "Zobacz sam 🙂", "19:53"),
+          box("msg in voice", "in radius", glyph("play"), make("i", { "data-k": "accent" }), "0:14"), say("out", "Tak będą wyglądać Twoje wiadomości, także te dłuższe.", "19:54")),
+        box("write", "chat", box("field", "surface", glyph("plus", "ic", "icon"), make("span", {}, "Wpisz wiadomość")), box("round", "accent", glyph("mic")))),
+      make("div", { "data-screen": "list" },
+        box("bar", "bar", box("who", "bar font", make("b", {}, "Czaty")), glyph("more", "ic", "icon")),
+        box("find", "", box("field", "surface", glyph("find", "ic", "icon"), make("span", {}, "Wyszukaj"))),
+        box("rows", "app", line("Ania", "Do zobaczenia jutro!", "2"), line("Bartek", "Wysłał zdjęcie"), line("Rodzina", "Mama: obiad o 14"), line("Celina", "Dzięki"), box("round new", "accent", glyph("plus"))),
+        box("nav", "bar", nav("chat", "Czaty", true), nav("phone", "Połączenia"), nav("user", "Ty"))),
+      make("div", { class: "tip", role: "status" }));
+  }
+  const NAMES = { ...Object.fromEntries(Object.entries(COLORS).map(([k, v]) => [k, v.label])), pattern: "Wzorek w tle", radius: "Zaokrąglenie dymków", font: "Czcionka", scale: "Rozmiar tekstu" };
+  const partsOf = key => Array.from(sample.querySelectorAll(`:scope > [data-screen="${screen}"] [data-k~="${key}"]`));
+  let tipTimer = 0;
+  /** Pokazuje, której części ekranu dotyczy ustawienie, i w razie potrzeby zmienia ekran. */
+  function point(keys) {
+    if (!sample || screen === "page") return;
+    const list = [].concat(keys);
+    if (!list.length) return;
+    const whole = list.length > 3;
+    if (!whole && !partsOf(list[0]).length) setScreen(screen === "chat" ? "list" : "chat");
+    sample.querySelectorAll(".hit").forEach(el => el.classList.remove("hit"));
+    if (!whole) list.flatMap(partsOf).filter((el, _, all) => !all.some(o => o !== el && o.contains(el))).forEach(el => el.classList.add("hit"));
+    const tip = sample.querySelector(".tip");
+    tip.textContent = whole ? "Cały motyw" : "Zmieniasz: " + list.map(k => NAMES[k]).join(", ");
+    tip.classList.add("show");
+    clearTimeout(tipTimer);
+    tipTimer = setTimeout(() => { sample?.querySelectorAll(".hit").forEach(el => el.classList.remove("hit")); tip.classList.remove("show"); }, 1400);
+  }
+  function updateSample(changed) {
+    if (!sample) return;
+    const v = k => draft[k] || seen[k] || (k === "bar" ? draft.app : "") || COLORS[k].base;
+    const soft = draft.accent ? mix(draft.accent, v("app"), 0.26) : "#103529";
+    const vars = { app: v("app"), bar: v("bar"), chat: v("chat"), surface: v("surface"), icon: v("icon"), accent: v("accent"), "accent-t": textOn(v("accent")),
+      soft, "soft-t": draft.accent ? mix(draft.accent, "#ffffff", 0.35) : "#d9fdd3", in: v("in"), "in-t": textOn(v("in")), out: v("out"), "out-t": textOn(v("out")),
+      r: (draft.radius ?? 8) + "px", k: draft.scale / 100, pattern: draft.pattern ? 0.07 : 0, font: FONTS[draft.font][1] || "Roboto, system-ui, sans-serif" };
+    for (const [name, value] of Object.entries(vars)) sample.style.setProperty("--" + name, value);
+    point(changed);
+  }
+  function setScreen(next) {
+    screen = next;
+    sample.dataset.screen = next;
+    sheet.querySelectorAll("[data-show]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.show === next)));
+  }
+  /** Dotknięcie elementu w podglądzie otwiera jego ustawienie. */
+  function goTo(key) {
+    low = false;
+    tab = ["in", "out", "radius"].includes(key) ? "bubbles" : ["font", "scale"].includes(key) ? "text" : "colors";
+    openColor = COLORS[key] ? key : "";
+    point(key);
+    render();
+    sheet.querySelector(`[data-color="${key}"]`)?.scrollIntoView({ block: "start" });
+  }
+
   function miniature(theme) {
-    const t = normalize(theme), v = k => t[k] || COLORS[k].base;
+    const t = normalize(theme), v = k => t[k] || seen[k] || COLORS[k].base;
     return make("span", { class: "mini", style: `background:${v("chat")}`, "aria-hidden": "true" },
       make("i", { style: `left:8px;top:8px;width:46%;background:${v("in")}` }),
       make("i", { style: `right:8px;top:26px;width:42%;background:${v("out")}` }),
@@ -491,7 +663,7 @@
   }
   function themeCard(name, theme) {
     return make("button", { type: "button", class: "card", "aria-pressed": String(same(normalize(theme), draft)),
-      onclick: () => { draft = normalize(theme); apply(draft); render(); } }, miniature(theme), name);
+      onclick: () => { setDraft(theme); render(); } }, miniature(theme), name);
   }
   function slider(text, value, min, max, step, unit, onInput) {
     const out = make("output", {}, value + unit);
@@ -502,7 +674,7 @@
   function colorRow(key) {
     const info = COLORS[key], value = draft[key], dot = make("span", { class: value ? "dot" : "dot none", style: value ? `background:${value}` : "" });
     const row = make("button", { type: "button", class: "row", "aria-expanded": String(openColor === key), "data-color": key,
-      onclick: () => { openColor = openColor === key ? "" : key; render(); } },
+      onclick: () => { openColor = openColor === key ? "" : key; if (openColor) point(key); render(); } },
       make("span", { class: "t" }, make("b", {}, info.label), make("small", {}, value ? info.hint : info.hint + " · bez zmian")), dot);
     if (openColor !== key) return [row];
     const hsl = toHsl(value || info.base);
@@ -521,7 +693,7 @@
         "aria-pressed": String(c === value), onclick: () => { preview({ [key]: c }); render(); } }))),
       slider("Odcień", hsl[0], 0, 359, 1, "°", v => slide(0, v)),
       slider("Nasycenie", hsl[1], 0, 100, 1, "%", v => slide(1, v)),
-      slider("Jasność", hsl[2], 0, 100, 1, "%", v => slide(2, v)),
+      slider("Jasność", hsl[2], 0, info.max ? 50 : 100, 1, "%", v => slide(2, v)),
       make("label", {}, make("span", {}, "Kod"), hexField,
         make("button", { type: "button", class: "ghost", onclick: () => { preview({ [key]: null }); render(); } }, "Bez zmian")),
       info.max ? make("p", { class: "note" }, "Zbyt jasne tło jest przyciemniane, bo napisy WhatsAppa są tu jasne.") : null);
@@ -544,13 +716,13 @@
         make("div", { class: "grid" }, ...PRESETS.map(([n, t]) => themeCard(n, t))),
         make("h3", {}, "Moje motywy"),
         ...state.saved.map(it => make("div", { class: "row" },
-          make("button", { type: "button", class: "t", style: "text-align:left", onclick: () => { draft = normalize(it.theme); apply(draft); render(); } },
+          make("button", { type: "button", class: "t", style: "text-align:left", onclick: () => { setDraft(it.theme); render(); } },
             make("b", {}, it.name), make("small", {}, same(it.theme, draft) ? "Wybrany" : "Dotknij, aby zobaczyć")),
           make("button", { type: "button", class: "del", "aria-label": "Usuń motyw " + it.name,
             onclick: () => { state.saved = state.saved.filter(x => x !== it); store(); render(); } }, "✕"))),
         make("label", {}, name, make("button", { type: "button", class: "ghost", onclick: save }, "Dodaj")),
         make("button", { type: "button", class: "ghost", style: "width:100%;margin-top:10px", "data-act": "reset",
-          onclick: () => { draft = normalize(null); apply(draft); render(); } }, "Przywróć domyślny wygląd")
+          onclick: () => { setDraft(null); render(); } }, "Przywróć domyślny wygląd")
       ];
     },
     colors: () => ["accent", "app", "bar", "surface", "chat", "icon"].flatMap(colorRow).concat(
@@ -575,17 +747,21 @@
 
   function render() {
     if (!shadow) return;
-    const top = shadow.querySelector(".body")?.scrollTop || 0;
-    const keep = shadow.querySelector(".body")?.dataset.tab === tab;
+    const top = sheet.querySelector(".body")?.scrollTop || 0;
+    const keep = sheet.querySelector(".body")?.dataset.tab === tab;
     const body = make("div", { class: "body", "data-tab": tab }, ...views[tab]());
-    shadow.replaceChildren(make("style", {}, UI_CSS), make("section", { class: low ? "sheet low" : "sheet", "aria-label": "Theme Studio" },
-      make("header", {}, make("h2", {}, "Theme Studio"),
-        make("button", { type: "button", class: "ghost", "data-act": "low", onclick: () => { low = !low; render(); } }, low ? "Rozwiń" : "Zobacz ekran")),
+    sheet.className = low ? "sheet low" : "sheet";
+    sample.dataset.screen = screen;
+    sheet.replaceChildren(
+      make("div", { class: "top" }, make("div", { class: "seg", role: "group", "aria-label": "Podgląd" },
+        ...[["chat", "Czat"], ["list", "Lista"], ["page", "Mój ekran"]].map(([key, title]) => make("button", { type: "button", "data-show": key,
+          "aria-pressed": String(screen === key), onclick: () => setScreen(key) }, title))),
+        make("button", { type: "button", class: "ghost", "data-act": "low", onclick: () => { low = !low; render(); } }, low ? "Edytuj" : "Powiększ")),
       make("div", { class: "tabs", role: "tablist" }, ...TABS.map(([key, title]) => make("button", { type: "button", role: "tab", "data-tab": key,
         "aria-selected": String(tab === key), onclick: () => { tab = key; openColor = ""; render(); } }, title))),
       body,
       make("footer", {}, make("button", { type: "button", "data-act": "cancel", onclick: () => close(false) }, "Anuluj"),
-        make("button", { type: "button", class: "save", "data-act": "save", onclick: () => close(true) }, "Zapisz"))));
+        make("button", { type: "button", class: "save", "data-act": "save", onclick: () => close(true) }, "Zapisz")));
     if (keep) body.scrollTop = top;
   }
 

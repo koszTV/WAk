@@ -146,3 +146,9 @@ WhatsApp does not let linked devices such as WAk open view-once messages. The op
 **Plugin:** WhatsApp Web returns to its message box after every tap, so Android kept opening the keyboard over the editor. Page text fields are now `inert` while the editor is open and for 0.7 s after it closes. Bubbles are found by the layer that really paints them (any CSS colour format, gradient, pseudo-element, separate layer) or, failing that, by their box, with or without the message classes; 1.1.11 changed neither colour nor corners on a real chat. **Kopiuj raport techniczny** copies the bubble structure (tags, sizes, colours; never text, names or numbers) if a future WhatsApp version changes it again.
 
 **APK:** a script update downloads only files whose Git blob hash is not already on the phone, four at a time. Every file is still verified against the commit tree and the pack is still saved atomically.
+
+## Theme Studio — sample chat preview (plugin update, no new APK)
+
+The editor opens over its own sample conversation and chat list instead of the user's messages. The part being changed is outlined and named, the right screen is shown automatically, tapping a part opens its setting, and **Mój ekran** switches to the real page. The sample is local markup in the editor's shadow root and sends nothing. Unset bubble colours use the ones seen in the user's own chat (two colour values stored locally).
+
+Also fixed from a recording of 1.1.12: the bar colour now reaches a nested chat header, icon colour covers icons that set their own colour, and switching the wallpaper pattern off handles patterns drawn as a mask, pseudo-element, image or an element beside the conversation.
