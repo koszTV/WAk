@@ -235,7 +235,10 @@ captureTrack = new FakeAudioTrack();
 await adaptedNavigator.mediaDevices.getUserMedia({audio:true});
 adaptedDocument.visibilityState = 'hidden';
 adaptedDocument.visibilitychange();
-assert.equal((await adaptedNavigator.permissions.query({name:'microphone'})).state, 'prompt');
+assert.equal((await adaptedNavigator.permissions.query({name:'microphone'})).state, 'granted', 'switching apps during a call keeps a live microphone');
+captureTrack.readyState = 'ended';
+adaptedDocument.visibilitychange();
+assert.equal((await adaptedNavigator.permissions.query({name:'microphone'})).state, 'prompt', 'hidden page without a live microphone');
 console.log('Microphone adapter: real capture first, bounded evidence, denied/camera unchanged, no forced unmute.');
 
 // System microphone variant is opt-in; preserves camera constraints and caller
@@ -278,10 +281,12 @@ assert.equal(constraints.audio.deviceId.exact, secret);
 assert.equal(constraints.audio.echoCancellation, false);
 assert.equal(systemWindow.__wakCallAudioTraceV1().liveAudio, 1);
 assert.equal(await systemWindow.__wakCallMeasureAudioV1({cancelled:false}), 'signal-present');
-signalValue = 0;
+signalValue = .0005;
 assert.equal(await systemWindow.__wakCallMeasureAudioV1({cancelled:false}), 'signal-silent');
-assert.equal(closedAudio, 2);
-assert.equal(disconnected, 2);
+signalValue = 0;
+assert.equal(await systemWindow.__wakCallMeasureAudioV1({cancelled:false}), 'signal-zero', 'exact zeros are a broken capture, not a quiet room');
+assert.equal(closedAudio, 3);
+assert.equal(disconnected, 3);
 systemTrack.enabled = false;
 assert.equal(await systemWindow.__wakCallMeasureAudioV1({cancelled:false}), 'no-live-track');
 assert.equal(systemRequests, 1, 'live signal probe does not request another microphone');
@@ -366,8 +371,8 @@ auto = await autoRun(true, false);
 await autoTimers.shift()[0]();
 assert.equal(auto.call(), null, 'a permission probe is not a call');
 auto = await autoRun(true, true);
-assert.equal(autoTimers[0][1], 8000);
-signalValue = 0;
+assert.equal(autoTimers[0][1], 5000);
+signalValue = .0005;
 await autoTimers.shift()[0]();
 assert.equal(auto.call().signal, 'signal-silent');
 signalValue = .02;
@@ -381,6 +386,28 @@ await autoTimers.shift()[0]();
 assert.equal(auto.call().signal, 'signal-present', 'result is kept after hanging up');
 assert.equal(auto.requests(), 1, 'never opens another microphone');
 assert.ok(!JSON.stringify(auto.call()).includes(secret));
+
+// Raw variant: no processing, the rest of the request is kept, also for a running track.
+const rawTrack = new FakeAudioTrack();
+let rawArgs, applied;
+class RawTrack extends FakeAudioTrack { applyConstraints(value) { applied = value; } }
+Object.setPrototypeOf(rawTrack, RawTrack.prototype);
+const rawWindow = { MediaStreamTrack: RawTrack };
+rawWindow.top = rawWindow;
+const rawNavigator = { mediaDevices: { getUserMedia: async arg => { rawArgs = arg; return { getAudioTracks: () => [rawTrack] }; } } };
+runInNewContext(traceSource.replace('const rawMic = false;', 'const rawMic = true;'), { window: rawWindow, navigator: rawNavigator, location: traceContext.location, Date: PathClock, setTimeout });
+const wanted = { audio: { deviceId: { exact: secret }, echoCancellation: { exact: true }, noiseSuppression: true, googEchoCancellation: true, advanced: [{ autoGainControl: true }], sampleRate: 16000 }, video: { width: 640 } };
+await rawNavigator.mediaDevices.getUserMedia(wanted);
+assert.deepEqual(clean(rawArgs), { audio: { echoCancellation: false, noiseSuppression: false, sampleRate: 16000, autoGainControl: false }, video: { width: 640 } });
+assert.equal(wanted.audio.echoCancellation.exact, true, 'caller object unchanged');
+rawTrack.applyConstraints({ echoCancellation: true, channelCount: 1 });
+assert.deepEqual(clean(applied), { echoCancellation: false, channelCount: 1, noiseSuppression: false, autoGainControl: false });
+const testAsk = rawWindow.__wakCallOwnConstraintsV1({ audio: { echoCancellation: true } });
+await rawNavigator.mediaDevices.getUserMedia(testAsk);
+assert.equal(rawArgs, testAsk, 'the explicit comparison can open the processed variant');
+await rawNavigator.mediaDevices.getUserMedia({ video: true });
+assert.deepEqual(clean(rawArgs), { video: true }, 'camera only is untouched');
+console.log('Raw microphone: processing off, other constraints and camera kept.');
 console.log('Automatic call check: opt-in, three short local checks, kept after the call, no second capture.');
 
 // Grey call button: a tap only explains; working buttons and other controls are left alone.

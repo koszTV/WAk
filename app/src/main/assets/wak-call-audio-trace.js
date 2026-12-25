@@ -10,6 +10,11 @@
   // with Android RECORD_AUDIO already granted. Other origins/permissions unchanged.
   const adaptPermission = false;
   const systemMic = false;
+  // Default variant: no echo cancellation, noise suppression or gain control. On
+  // Android 14+ Chromium can deliver all-zero microphone samples while any of them
+  // is on (Chromium issue 502356103).
+  const rawMic = false;
+  const own3A = new WeakSet(); // constraints of WAk's own explicit comparison test
   // Same local measurement as the manual one, started by itself during a call.
   const autoCheck = false;
   const events = [];
@@ -19,11 +24,13 @@
   let verifiedAt = 0;
   let captureVerified = false;
   function verified() {
-    if (!adaptPermission || !captureVerified || window.document?.visibilityState === "hidden") return false;
+    if (!adaptPermission || !captureVerified) return false;
+    // A real live track stays valid when the user switches apps during a call.
     for (const track of liveTracks) {
       if (track.readyState !== "live") liveTracks.delete(track);
       else if (!track.muted) return true;
     }
+    if (window.document?.visibilityState === "hidden") return false;
     // A site may stop its successful probe immediately before checking permission.
     // Scope that evidence to a brief interval within this document.
     return Date.now() - verifiedAt <= 15000;
@@ -46,7 +53,7 @@
     if (adaptPermission) Promise.resolve().then(announce);
   }
   window.document?.addEventListener("visibilitychange", () => {
-    if (window.document.visibilityState === "hidden") forget();
+    if (window.document.visibilityState === "hidden" && !verified()) forget();
   });
   const observed = new WeakSet();
   const errors = new Set(["NotAllowedError", "NotFoundError", "NotReadableError",
@@ -94,8 +101,22 @@
       return true;
     } catch (_) { return false; }
   };
+  // Android picks the microphone; everything else the page asked for is kept.
+  function plainAudio(audio) {
+    const constraints = typeof audio === "object" ? { ...audio } : {};
+    for (const key of ["deviceId", "groupId", "advanced", "voiceIsolation"]) delete constraints[key];
+    for (const key of Object.keys(constraints)) if (/^goog/.test(key)) delete constraints[key];
+    return Object.assign(constraints, { echoCancellation: false, noiseSuppression: false, autoGainControl: false });
+  }
+  // The page could switch the processing back on for a running call.
+  if (rawMic) patch(window.MediaStreamTrack?.prototype, "applyConstraints", original => function (...args) {
+    if (observed.has(this) && args[0]) try { args[0] = plainAudio(args[0]); } catch (_) {}
+    return Reflect.apply(original, this, args);
+  });
   // Return the original capture promise; never request capture ourselves.
   const media = patch(navigator.mediaDevices, "getUserMedia", original => function (...args) {
+    // WAk's own comparison test is not a call and is not measured as one.
+    if (args[0] && typeof args[0] === "object" && own3A.has(args[0])) return Reflect.apply(original, this, args);
     let audio = false;
     try {
       audio = !!args[0]?.audio;
@@ -114,6 +135,12 @@
         constraints.echoCancellation = true;
         args[0] = { ...input, audio: constraints };
         add("capture:system-mic");
+      } catch (_) {}
+    } else if (audio && rawMic) {
+      try {
+        const input = args[0];
+        args[0] = { ...input, audio: plainAudio(input.audio) };
+        add("capture:raw-mic");
       } catch (_) {}
     }
     let result;
@@ -291,7 +318,7 @@
     return result;
   }
   // Up to three short checks per call, so the result survives hanging up.
-  const CHECKS = [8000, 17000, 35000];
+  const CHECKS = [5000, 12000, 30000];
   let lastCall = null, checkTimer = 0, checkStep = 0;
   function planCheck() {
     if (!autoCheck || checkTimer) return;
@@ -321,6 +348,11 @@
       else planCheck();
     }, CHECKS[checkStep]);
   }
+  function inCall() {
+    const live = active();
+    return live.length > 0 && (Array.from(inputs).some(input => live.includes(input.track)) ||
+      Array.from(peers).some(pc => pc.connectionState !== "closed" && pc.signalingState !== "closed"));
+  }
   const active = () => {
     for (const track of captureTracks) if (track.readyState !== "live") captureTracks.delete(track);
     return Array.from(captureTracks);
@@ -348,20 +380,21 @@
       analyser.fftSize = 1024;
       buffer = new Float32Array(analyser.fftSize);
       source.connect(analyser);
-      let loud = 0, sampled = 0;
+      let loud = 0, sampled = 0, zero = 0;
       const until = Date.now() + 2600;
       while (Date.now() < until && !state?.cancelled && track.readyState === "live" && track.enabled && !track.muted) {
         analyser.getFloatTimeDomainData(buffer);
         let sum = 0;
         for (const sample of buffer) sum += sample * sample;
         if (Math.sqrt(sum / buffer.length) > 0.003) loud++;
+        if (sum === 0) zero++; // a real microphone is never exactly silent
         sampled++;
         buffer.fill(0);
         await new Promise(r => setTimeout(r, 80));
       }
       if (state?.cancelled) return "cancelled";
       if (sampled < 3) return "no-live-track";
-      return loud >= 2 ? "signal-present" : "signal-silent";
+      return loud >= 2 ? "signal-present" : zero >= sampled * .9 ? "signal-zero" : "signal-silent";
     } catch (_) { return "signal-unavailable"; }
     finally {
       try { buffer?.fill(0); source?.disconnect(); analyser?.disconnect(); } catch (_) {}
@@ -369,11 +402,13 @@
     }
   }
   try {
+    // Lets only the explicit comparison test open the processed variant too.
+    Object.defineProperty(window, "__wakCallOwnConstraintsV1", { configurable: false, value: value => { own3A.add(value); return value; } });
     Object.defineProperty(window, "__wakCallMeasureAudioV1", { configurable: false, value: measureCall });
     Object.defineProperty(window, "__wakCallAudioTraceV1", {
       configurable: false, value: () => ({
         media, permission, enabled, adapter: adaptPermission, systemMic, liveAudio: active().length, events: events.slice(),
-        outbound: lastOutbound, call: lastCall
+        outbound: lastOutbound, call: lastCall, inCall: inCall(), checked: checkStep > 0
       })
     });
   } catch (_) {}

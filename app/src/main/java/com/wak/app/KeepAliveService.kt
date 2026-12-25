@@ -45,9 +45,15 @@ class KeepAliveService : Service() {
         }
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING
             else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-        val n = notification(if (ownership.uiOwner != null) "Połączenie obsługuje otwarte okno WAk" else "Łączenie po zamknięciu okna…")
+        // Only during a call in call mode, and only started from the visible window.
+        val withMic = callActive && ownership.uiOwner != null && Build.VERSION.SDK_INT >= 30 &&
+            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val n = notification(if (callActive && ownership.uiOwner != null) "Trwa rozmowa, mikrofon jest włączony" else if (ownership.uiOwner != null) "Połączenie obsługuje otwarte okno WAk" else "Łączenie po zamknięciu okna…")
         try {
-            if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIF_ID, n, type)
+            if (withMic) try {
+                startForeground(NOTIF_ID, n, type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            } catch (_: Exception) { startForeground(NOTIF_ID, n, type) }
+            else if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIF_ID, n, type)
             else startForeground(NOTIF_ID, n)
             foreground = true
         } catch (_: Exception) {
@@ -65,7 +71,7 @@ class KeepAliveService : Service() {
             worker?.close(); worker = null
             handler.removeCallbacksAndMessages(null)
             retryUsed = false
-            updateStatus("Połączenie obsługuje otwarte okno WAk")
+            updateStatus(if (callActive) "Trwa rozmowa, mikrofon jest włączony" else "Połączenie obsługuje otwarte okno WAk")
             return
         }
         if (!ownership.canRunWorker(backgroundEnabled(this))) {
@@ -171,6 +177,16 @@ class KeepAliveService : Service() {
         internal fun setBackgroundEnabled(context: Context, enabled: Boolean) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(ENABLED, enabled).apply()
             instance?.reconcile()
+        }
+
+        private var callActive = false
+
+        /** Keeps Android from muting the microphone when the user switches apps during a call. */
+        internal fun setCall(context: Context, active: Boolean) {
+            if (callActive == active) return
+            callActive = active
+            // Outside a call the service simply returns to its usual type.
+            runCatching { context.startForegroundService(Intent(context, KeepAliveService::class.java)) }
         }
 
         internal fun attachUi(token: String) {

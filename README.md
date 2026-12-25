@@ -173,3 +173,13 @@ Also fixed from a recording of 1.1.12: the bar colour now reaches a nested chat 
 - In call mode WAk watches Android's recording configurations. When Android feeds one of the recordings with silence, for example because a screen recorder with sound took the microphone, WAk shows a warning and notes it in the report. Only counts and source types are read; Android does not reveal the other app.
 - The local signal and outbound check now runs by itself up to three times per call and is kept after hanging up. The report starts with a plain conclusion. It still does not prove that the other person hears you, and it is not a confirmed microphone fix.
 - Same package ID and signing key; install over the existing app.
+
+## WAk 1.1.14 — microphone without processing in call mode
+
+A phone recording of 1.1.13 showed a connected call in which the other person heard nothing, without a screen recorder capturing sound. Chromium documents that on Android 14+ a page can receive all-zero microphone samples while echo cancellation, noise suppression or gain control is enabled (issue 502356103). WAk 1.1.8–1.1.13 forced echo cancellation in call mode.
+
+- Call mode now defaults to **Bez obróbki**: all three are switched off for the page's capture and stay off if the page re-applies constraints. The previous variant and WhatsApp's own choice remain in **Zmień obsługę mikrofonu**. Without processing the other person may hear an echo; headphones help.
+- **Porównaj mikrofony** needs no call: it opens the microphone twice for three seconds, with and without processing, and reports only whether sound arrives and the share of exactly empty samples.
+- During a call a bar shows whether the microphone delivers sound and how much data leaves the phone. "Same zera" (exact zeros) is distinguished from a quiet room.
+- The keep-alive service uses the microphone type only during a call, so Android does not mute WAk after switching to another app. A live microphone keeps its verified status on a hidden page.
+- This addresses a documented cause that matches the symptoms. It is not confirmed on the phone yet.

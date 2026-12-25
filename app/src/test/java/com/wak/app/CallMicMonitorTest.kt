@@ -28,4 +28,19 @@ class CallMicMonitorTest {
         assertFalse(verdict(false, "signal-silent", true).contains("nagrywania"))
         assertTrue(verdict(false, "cokolwiek", true).contains("Nie udało się"))
     }
+
+    @Test fun bannerAndComparisonAreHonest() {
+        assertTrue(CallDiagnosticsDialog.liveText("signal-present", 3000, false).contains("3000 B/s ✅"))
+        assertTrue(CallDiagnosticsDialog.liveText("signal-zero", 0, true).let { it.contains("same zera") && it.contains("0 B/s ⚠️") && it.contains("wyciszył") })
+        assertTrue(CallDiagnosticsDialog.compareVerdict("signal-present", "signal-zero").contains("Bez obróbki"))
+        assertTrue(CallDiagnosticsDialog.compareVerdict("signal-zero", "signal-zero").contains("w obu"))
+        assertTrue(CallDiagnosticsDialog.compareVerdict("signal-silent", "signal-silent").contains("głośniej"))
+    }
+
+    @Test fun eachMicrophoneVariantSwitchesOnlyItsOwnFlag() {
+        val script = "const rawMic = false; const systemMic = false;"
+        assertEquals("const rawMic = true; const systemMic = false;", CallMic.RAW.configure(script))
+        assertEquals("const rawMic = false; const systemMic = true;", CallMic.SYSTEM.configure(script))
+        assertEquals(script, CallMic.WHATSAPP.configure(script))
+    }
 }

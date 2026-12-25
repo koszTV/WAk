@@ -141,6 +141,45 @@
       await bounded(window.__wakCallMeasureAudioV1(state), 8000) : "unsupported";
     // The outbound summary exists only after the measurement.
     try { report.audioTrace = window.__wakCallAudioTraceV1?.() ?? report.audioTrace; } catch (_) {}
+  } else if (mode === "compare-mic") {
+    // Explicit test without a call: opens the microphone twice for about three seconds
+    // and keeps only a fixed code and the share of exactly empty samples.
+    const listen = async processing => {
+      let stream, ctx;
+      try {
+        let ask = { audio: { echoCancellation: processing, noiseSuppression: processing, autoGainControl: processing } };
+        ask = window.__wakCallOwnConstraintsV1?.(ask) ?? ask;
+        stream = await bounded(md.getUserMedia(ask), 15000);
+        if (typeof stream === "string") return { code: "timeout", zero: -1 };
+        if (state.cancelled) return { code: "cancelled", zero: -1 };
+        ctx = new (window.AudioContext || window.webkitAudioContext)();
+        await bounded(ctx.resume(), 1000);
+        if (ctx.state !== "running") return { code: "audio-context-suspended", zero: -1 };
+        const analyser = ctx.createAnalyser(), data = new Float32Array(analyser.fftSize = 2048);
+        ctx.createMediaStreamSource(stream).connect(analyser);
+        await new Promise(r => setTimeout(r, 500));
+        let loud = 0, zero = 0, count = 0;
+        for (const until = Date.now() + 3000; Date.now() < until && !state.cancelled; count++) {
+          analyser.getFloatTimeDomainData(data);
+          let sum = 0;
+          for (const v of data) sum += v * v;
+          if (Math.sqrt(sum / data.length) > 0.003) loud++;
+          if (sum === 0) zero++;
+          data.fill(0);
+          await new Promise(r => setTimeout(r, 60));
+        }
+        return { code: loud >= 2 ? "signal-present" : zero >= count * .9 ? "signal-zero" : "signal-silent", zero: Math.round(100 * zero / Math.max(count, 1)) };
+      } catch (e) { return { code: errorKind(e), zero: -1 }; }
+      finally {
+        try { stream?.getTracks?.().forEach(track => track.stop()); } catch (_) {}
+        try { ctx?.close()?.catch?.(() => {}); } catch (_) {}
+      }
+    };
+    if (!secure || !cap.getUserMedia || !cap.audioContext) report.compare = { raw: { code: "unsupported", zero: -1 }, processed: { code: "unsupported", zero: -1 } };
+    else {
+      const raw = await listen(false);
+      report.compare = { raw, processed: state.cancelled ? { code: "cancelled", zero: -1 } : await listen(true) };
+    }
   } else if (mode === "audio" || mode === "video") {
     if (!secure || !cap.getUserMedia) report.capture = "unsupported";
     else {

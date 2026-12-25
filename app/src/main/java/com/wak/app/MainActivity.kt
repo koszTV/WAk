@@ -58,7 +58,8 @@ class MainActivity : AppCompatActivity() {
     private var injectedGeneration = -1L
     private var callDiagnostics: CallDiagnosticsDialog? = null
     private lateinit var callIsolation: CallIsolationExperiment
-    private var useSystemMic = true
+    private var callMic = CallMic.RAW
+    private var callBanner: CallLiveBanner? = null
     private var callAudioRoute: CallAudioRouteSession? = null
     private var callMicMonitor: CallMicMonitor? = null
     private var callModeOffered = false
@@ -181,7 +182,7 @@ class MainActivity : AppCompatActivity() {
         // The opt-in is consumed once, in memory, by the newly created Activity.
         // No change to pairing, WebView profile, persisted plugin settings or cookies.
         val requestedMode = pendingCallCompatibility.also { pendingCallCompatibility = null }
-        useSystemMic = pendingSystemMic.also { pendingSystemMic = true }
+        callMic = pendingCallMic
         val supportsIsolationApi = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) &&
             WebViewFeature.isFeatureSupported(WebViewFeature.CROSS_ORIGIN_ISOLATED_ALLOWLIST)
         callIsolation = CallIsolationExperiment(if (supportsIsolationApi) object : CallIsolationProfile {
@@ -191,7 +192,7 @@ class MainActivity : AppCompatActivity() {
             }
         } else null)
         callIsolation.configure(requestedMode == true)
-        if (callCompatibilityActive && useSystemMic) callAudioRoute = CallAudioRouteSession(this, webView) {
+        if (callCompatibilityActive && callMic == CallMic.SYSTEM) callAudioRoute = CallAudioRouteSession(this, webView) {
             callCompatibilityActive && !isAppInBackground && !isFinishing && !isDestroyed &&
                 isWhatsAppOrigin(webView.url) && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         }
@@ -210,6 +211,10 @@ class MainActivity : AppCompatActivity() {
                 wakFab.y = y.coerceIn(0f, (root.height - wakFab.height).coerceAtLeast(0).toFloat())
             }
         }
+
+        if (callCompatibilityActive) callBanner = CallLiveBanner(this, root, webView, { callMicMonitor?.use }, { active ->
+            KeepAliveService.setCall(this, active)
+        }) { openCallDiagnostics() }.also { it.start() }
 
         setContentView(root)
 
@@ -283,7 +288,7 @@ class MainActivity : AppCompatActivity() {
                     PackageManager.PERMISSION_GRANTED
                 val trace = assets.open("wak-call-audio-trace.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
                     .let { if (canAdaptAudio) it.replace("const adaptPermission = false;", "const adaptPermission = true;") else it }
-                    .let { if (useSystemMic) it.replace("const systemMic = false;", "const systemMic = true;") else it }
+                    .let { callMic.configure(it) }
                     .replace("const autoCheck = false;", "const autoCheck = true;")
                 WebViewCompat.addDocumentStartJavaScript(wv, trace, setOf("https://web.whatsapp.com:443"))
             }
@@ -649,7 +654,7 @@ class MainActivity : AppCompatActivity() {
                     cleanRequested = comparisonCleanRequested,
                     safe = documentSafeMode,
                     compatibility = callIsolation.status,
-                    systemMic = callCompatibilityActive && useSystemMic,
+                    mic = callMic,
                     pluginCount = documentPluginCount,
                     customCount = documentCustomCount,
                     packFingerprint = documentPackFingerprint.ifBlank { activePack.fingerprint.take(12) },
@@ -661,9 +666,9 @@ class MainActivity : AppCompatActivity() {
                 pendingCallCompatibility = enable
                 recreate()
             },
-            switchMic = { enable ->
+            switchMic = { mic ->
                 pendingCallCompatibility = true
-                pendingSystemMic = enable
+                pendingCallMic = mic
                 recreate()
             },
             switchClean = { enable ->
@@ -980,6 +985,7 @@ class MainActivity : AppCompatActivity() {
         isAppInBackground = false
         bgHandler.removeCallbacks(bgHeartbeatRunnable)
         callAudioRoute?.release()
+        callBanner?.stop()
         callMicMonitor?.stop()
         callDiagnostics?.dispose()
         nativeNotifications?.dispose()
@@ -998,7 +1004,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         // Not persisted: crashes, process restarts and ordinary recreations default to OFF.
         private var pendingCallCompatibility: Boolean? = null
-        private var pendingSystemMic: Boolean = true
+        private var pendingCallMic: CallMic = CallMic.RAW
         private const val WA_URL = "https://web.whatsapp.com"
         private const val NOTIF_CHANNEL_ID = "wak_messages"
         private const val BG_HEARTBEAT_MS = 10_000L
