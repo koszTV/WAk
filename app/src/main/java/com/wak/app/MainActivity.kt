@@ -40,8 +40,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.webkit.ScriptHandler
-import androidx.webkit.UserAgentMetadata
-import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import kotlin.math.abs
@@ -50,6 +48,7 @@ import org.json.JSONObject
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
+    private val uiSession = java.util.UUID.randomUUID().toString()
     private lateinit var scriptStore: ScriptStore
     private lateinit var packRepository: PluginPackRepository
     private lateinit var activePack: PluginPack
@@ -58,6 +57,8 @@ class MainActivity : AppCompatActivity() {
     private var injectedGeneration = -1L
     private var callDiagnostics: CallDiagnosticsDialog? = null
     private lateinit var callIsolation: CallIsolationExperiment
+    private var useSystemMic = true
+    private var callAudioRoute: CallAudioRouteSession? = null
     private val callCompatibilityActive get() = callIsolation.status == CallIsolationStatus.ACTIVE
     private val callCompatibilityBlocked get() = callIsolation.status == CallIsolationStatus.BLOCKED
     private val callCompatibilityRestricted get() = callCompatibilityActive || callCompatibilityBlocked
@@ -70,7 +71,7 @@ class MainActivity : AppCompatActivity() {
     private var documentPackFingerprint = ""
     private lateinit var wakFeatures: WakFeatures
     private var desktopChromeMajor: Int = DEFAULT_CHROME_MAJOR
-    private var desktopUa: String = buildDesktopUa(DEFAULT_CHROME_MAJOR)
+    private var desktopUa: String = WakBrowserIdentity.buildDesktopUa(DEFAULT_CHROME_MAJOR)
 
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingWebPermissionRequest: PermissionRequest? = null
@@ -130,6 +131,7 @@ class MainActivity : AppCompatActivity() {
         try {
             if (allGranted && isWhatsAppOrigin(req.origin.toString()) && isWhatsAppOrigin(webView.url)) {
                 req.grant(req.resources)
+                if (req.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) callAudioRoute?.prepare()
             } else {
                 req.deny()
                 Toast.makeText(this, "Brak uprawnień mikrofonu/kamery", Toast.LENGTH_SHORT).show()
@@ -145,9 +147,10 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        KeepAliveService.attachUi(uiSession)
 
-        desktopChromeMajor = detectChromeMajorVersion()
-        desktopUa = buildDesktopUa(desktopChromeMajor)
+        desktopChromeMajor = WakBrowserIdentity.detectChromeMajorVersion(this)
+        desktopUa = WakBrowserIdentity.buildDesktopUa(desktopChromeMajor)
 
         scriptStore = ScriptStore(this)
         packRepository = PluginPackRepository(this)
@@ -173,6 +176,7 @@ class MainActivity : AppCompatActivity() {
         // The opt-in is consumed once, in memory, by the newly created Activity.
         // No change to pairing, WebView profile, persisted plugin settings or cookies.
         val requestedMode = pendingCallCompatibility.also { pendingCallCompatibility = null }
+        useSystemMic = pendingSystemMic.also { pendingSystemMic = true }
         val supportsIsolationApi = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) &&
             WebViewFeature.isFeatureSupported(WebViewFeature.CROSS_ORIGIN_ISOLATED_ALLOWLIST)
         callIsolation = CallIsolationExperiment(if (supportsIsolationApi) object : CallIsolationProfile {
@@ -182,6 +186,10 @@ class MainActivity : AppCompatActivity() {
             }
         } else null)
         callIsolation.configure(requestedMode == true)
+        if (callCompatibilityActive && useSystemMic) callAudioRoute = CallAudioRouteSession(this, webView) {
+            callCompatibilityActive && !isAppInBackground && !isFinishing && !isDestroyed &&
+                isWhatsAppOrigin(webView.url) && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        }
         configureWebView(webView)
         root.addView(webView)
 
@@ -225,120 +233,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun detectChromeMajorVersion(): Int {
-        return try {
-            val defaultUa = WebSettings.getDefaultUserAgent(this)
-            val match = Regex("Chrome/(\\d+)").find(defaultUa)
-            val parsed = match?.groupValues?.getOrNull(1)?.toIntOrNull()
-            if (parsed != null && parsed >= DEFAULT_CHROME_MAJOR) parsed else DEFAULT_CHROME_MAJOR
-        } catch (_: Exception) {
-            DEFAULT_CHROME_MAJOR
-        }
-    }
-
-    private fun applyDesktopBrowserIdentity(wv: WebView) {
-        val majorStr = desktopChromeMajor.toString()
-        val fullVer = "$majorStr.0.0.0"
-
-        try {
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
-                val brands = listOf(
-                    UserAgentMetadata.BrandVersion.Builder()
-                        .setBrand("Not(A:Brand")
-                        .setMajorVersion("99")
-                        .setFullVersion("99.0.0.0")
-                        .build(),
-                    UserAgentMetadata.BrandVersion.Builder()
-                        .setBrand("Google Chrome")
-                        .setMajorVersion(majorStr)
-                        .setFullVersion(fullVer)
-                        .build(),
-                    UserAgentMetadata.BrandVersion.Builder()
-                        .setBrand("Chromium")
-                        .setMajorVersion(majorStr)
-                        .setFullVersion(fullVer)
-                        .build()
-                )
-                val metadata = UserAgentMetadata.Builder()
-                    .setBrandVersionList(brands)
-                    .setFullVersion(fullVer)
-                    .setPlatform("Windows")
-                    .setPlatformVersion("10.0.0")
-                    .setArchitecture("x86")
-                    .setModel("")
-                    .setMobile(false)
-                    .setBitness(64)
-                    .setWow64(false)
-                    .build()
-                WebSettingsCompat.setUserAgentMetadata(wv.settings, metadata)
-            }
-        } catch (_: Exception) {
-        }
-
-        try {
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                val spoofJs = """
-                    (() => {
-                      try {
-                        Object.defineProperty(navigator, 'platform', {
-                          get: () => 'Win32',
-                          configurable: true
-                        });
-                      } catch (_) {}
-                      try {
-                        const brands = [
-                          { brand: 'Not(A:Brand', version: '99' },
-                          { brand: 'Google Chrome', version: '$majorStr' },
-                          { brand: 'Chromium', version: '$majorStr' }
-                        ];
-                        const fullVersionList = [
-                          { brand: 'Not(A:Brand', version: '99.0.0.0' },
-                          { brand: 'Google Chrome', version: '$fullVer' },
-                          { brand: 'Chromium', version: '$fullVer' }
-                        ];
-                        const fakeUaData = {
-                          brands,
-                          mobile: false,
-                          platform: 'Windows',
-                          getHighEntropyValues: async (hints) => {
-                            const out = { brands, mobile: false, platform: 'Windows' };
-                            const all = {
-                              architecture: 'x86',
-                              bitness: '64',
-                              fullVersionList,
-                              model: '',
-                              platformVersion: '10.0.0',
-                              uaFullVersion: '$fullVer',
-                              wow64: false,
-                              formFactors: ['Desktop']
-                            };
-                            if (Array.isArray(hints)) {
-                              for (const h of hints) {
-                                if (h in all) out[h] = all[h];
-                              }
-                            }
-                            return out;
-                          },
-                          toJSON: () => ({ brands, mobile: false, platform: 'Windows' })
-                        };
-                        Object.defineProperty(navigator, 'userAgentData', {
-                          get: () => fakeUaData,
-                          configurable: true
-                        });
-                      } catch (_) {}
-                      try {
-                        if (typeof window.chrome === 'undefined') {
-                          window.chrome = {};
-                        }
-                      } catch (_) {}
-                    })();
-                """.trimIndent()
-                WebViewCompat.addDocumentStartJavaScript(wv, spoofJs, setOf("https://web.whatsapp.com"))
-            }
-        } catch (_: Exception) {
-        }
-    }
-
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureWebView(wv: WebView) {
         WebView.setWebContentsDebuggingEnabled((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0)
@@ -370,7 +264,7 @@ class MainActivity : AppCompatActivity() {
             cacheMode = WebSettings.LOAD_DEFAULT
         }
 
-        applyDesktopBrowserIdentity(wv)
+        WakBrowserIdentity.applyDesktopBrowserIdentity(wv, desktopChromeMajor)
 
         // Explicit experimental opt-in; verified microphone status adapter.
         // The script does not request capture, force unmute or use a native bridge.
@@ -380,6 +274,7 @@ class MainActivity : AppCompatActivity() {
                     PackageManager.PERMISSION_GRANTED
                 val trace = assets.open("wak-call-audio-trace.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
                     .let { if (canAdaptAudio) it.replace("const adaptPermission = false;", "const adaptPermission = true;") else it }
+                    .let { if (useSystemMic) it.replace("const systemMic = false;", "const systemMic = true;") else it }
                 WebViewCompat.addDocumentStartJavaScript(wv, trace, setOf("https://web.whatsapp.com:443"))
             }
         }
@@ -501,6 +396,7 @@ class MainActivity : AppCompatActivity() {
                     if (needed.isEmpty()) {
                         try {
                             req.grant(req.resources)
+                            if (req.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) callAudioRoute?.prepare()
                         } catch (_: Exception) {
                         }
                     } else {
@@ -710,6 +606,7 @@ class MainActivity : AppCompatActivity() {
                     cleanRequested = comparisonCleanRequested,
                     safe = documentSafeMode,
                     compatibility = callIsolation.status,
+                    systemMic = callCompatibilityActive && useSystemMic,
                     pluginCount = documentPluginCount,
                     customCount = documentCustomCount,
                     packFingerprint = documentPackFingerprint.ifBlank { activePack.fingerprint.take(12) }
@@ -718,6 +615,11 @@ class MainActivity : AppCompatActivity() {
             switchCompatibility = { enable ->
                 // Recreate rather than changing isolation on a live document containing scripts.
                 pendingCallCompatibility = enable
+                recreate()
+            },
+            switchMic = { enable ->
+                pendingCallCompatibility = true
+                pendingSystemMic = enable
                 recreate()
             },
             switchClean = { enable ->
@@ -821,7 +723,8 @@ class MainActivity : AppCompatActivity() {
             text = "Powiadomienia Androida: " + (if (enabled && channel?.importance != NotificationManager.IMPORTANCE_NONE) "włączone" else "wyłączone") +
                 "\nOptymalizacja baterii: " + (if (unrestricted) "bez ograniczeń Doze" else "aktywna") +
                 "\nNasłuch wiadomości: " + (if (notificationsReady()) "włączony" else "wyłączony (tryb testowy lub strona niegotowa)") +
-                "\n\nNa Samsungu ustaw Bateria → Bez ograniczeń i usuń WAk z aplikacji uśpionych. Nie zamykaj WAk z ostatnich aplikacji. Tryb Nie przeszkadzać może wyciszyć alerty. WAk nadal wymaga połączonego WhatsApp Web; po zamknięciu procesu nie ma niezależnego push."
+                "\nPo zamknięciu okna: " + (if (KeepAliveService.backgroundEnabled(this@MainActivity)) "włączone" else "wyłączone") +
+                "\n\nPraca po zamknięciu utrzymuje osobne połączenie w usłudze WAk, bez dodatków i bez mikrofonu. Wymaga działającego procesu i internetu. Android nadal może zatrzymać usługę; wymuszone zatrzymanie wyłącza powiadomienia. Ustaw Bateria → Bez ograniczeń."
             textSize = 14f
         }
         content.addView(summary)
@@ -836,7 +739,7 @@ class MainActivity : AppCompatActivity() {
         }
         val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Powiadomienia")
-            .setView(content)
+            .setView(DialogContentScroll(this).apply { addView(content) })
             .setNegativeButton("Zamknij", null)
             .create()
         fun action(title: String, run: () -> Unit) {
@@ -844,6 +747,24 @@ class MainActivity : AppCompatActivity() {
                 text = title; setAllCaps(false)
                 setOnClickListener { dialog.dismiss(); run() }
             })
+        }
+        val persist = KeepAliveService.backgroundEnabled(this)
+        action(if (persist) "Wyłącz pracę po zamknięciu WAk" else "Włącz pracę po zamknięciu WAk") {
+            if (persist) {
+                KeepAliveService.setBackgroundEnabled(this, false)
+                startKeepAliveService()
+                Toast.makeText(this, "Praca po zamknięciu wyłączona", Toast.LENGTH_SHORT).show()
+            } else {
+                com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                    .setTitle("Powiadomienia po zamknięciu WAk")
+                    .setMessage("WAk spróbuje pozostać połączony z WhatsApp Web nawet po usunięciu okna z ostatnich aplikacji. Może zwiększyć zużycie baterii i internetu. Usługę można wyłączyć z powiadomienia lub tego panelu. Nie działa po wymuszonym zatrzymaniu i nie jest niezależnym push. W tle nie są uruchamiane dodatki, mikrofon ani kamera.")
+                    .setNegativeButton("Anuluj", null)
+                    .setPositiveButton("Włącz") { _, _ ->
+                        KeepAliveService.setBackgroundEnabled(this, true)
+                        startKeepAliveService()
+                        Toast.makeText(this, "Praca po zamknięciu włączona", Toast.LENGTH_LONG).show()
+                    }.show()
+            }
         }
         action("Powiadomienie próbne za 5 sekund") {
             val app = applicationContext
@@ -982,6 +903,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         isAppInBackground = true
+        callAudioRoute?.release()
         bgHandler.removeCallbacks(bgHeartbeatRunnable)
         bgHandler.post(bgHeartbeatRunnable)
         wakFeatures.onActivityStop()
@@ -998,15 +920,14 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         isAppInBackground = false
         bgHandler.removeCallbacks(bgHeartbeatRunnable)
-        if (isFinishing) {
-            stopService(Intent(this, KeepAliveService::class.java))
-        }
+        callAudioRoute?.release()
         callDiagnostics?.dispose()
         nativeNotifications?.dispose()
         notificationScript?.remove()
         // The new Activity also clears the allowlist before navigation.
         if (::callIsolation.isInitialized && callCompatibilityRestricted) callIsolation.close()
         webView.destroy()
+        KeepAliveService.detachUi(uiSession, isFinishing)
         super.onDestroy()
     }
 
@@ -1017,12 +938,11 @@ class MainActivity : AppCompatActivity() {
     companion object {
         // Not persisted: crashes, process restarts and ordinary recreations default to OFF.
         private var pendingCallCompatibility: Boolean? = null
+        private var pendingSystemMic: Boolean = true
         private const val WA_URL = "https://web.whatsapp.com"
         private const val NOTIF_CHANNEL_ID = "wak_messages"
         private const val BG_HEARTBEAT_MS = 10_000L
         private const val DEFAULT_CHROME_MAJOR = 145
 
-        private fun buildDesktopUa(major: Int): String =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$major.0.0.0 Safari/537.36"
     }
 }

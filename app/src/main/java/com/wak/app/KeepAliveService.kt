@@ -1,73 +1,193 @@
 package com.wak.app
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 
+/** Explicit opt-in for continuing the linked messaging session after the UI closes. */
 class KeepAliveService : Service() {
+    private val handler = Handler(Looper.getMainLooper())
+    private var worker: BackgroundMessagingSession? = null
+    private var foreground = false
+    private var handoffAt = 0L
+    private var retryUsed = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
         createChannel()
+    }
 
-        val openIntent = Intent(this, MainActivity::class.java).apply {
-            this.flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            setBackgroundEnabled(this, false)
+            shutDown()
+            stopSelf()
+            return START_NOT_STICKY
         }
-        val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        } else {
-            PendingIntent.FLAG_UPDATE_CURRENT
+        // Foreground service starts from the visible Activity. A sticky restart
+        // is useful only when the user explicitly enabled closed-window delivery.
+        if (ownership.uiOwner == null && !backgroundEnabled(this)) {
+            stopSelf()
+            return START_NOT_STICKY
         }
-        val pendingIntent = PendingIntent.getActivity(this, 0, openIntent, piFlags)
-
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentTitle("WAk działa w tle")
-            .setContentText("Utrzymuje połączenie dla powiadomień")
-            .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_MIN)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setContentIntent(pendingIntent)
-            .build()
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            startForeground(NOTIF_ID, notification)
+        val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING
+            else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        val n = notification(if (ownership.uiOwner != null) "Połączenie obsługuje otwarte okno WAk" else "Łączenie po zamknięciu okna…")
+        try {
+            if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIF_ID, n, type)
+            else startForeground(NOTIF_ID, n)
+            foreground = true
+        } catch (_: Exception) {
+            shutDown()
+            stopSelf()
+            return START_NOT_STICKY
         }
+        reconcile()
+        return if (backgroundEnabled(this)) START_STICKY else START_NOT_STICKY
+    }
 
-        return START_STICKY
+    private fun reconcile() {
+        if (!foreground) return
+        if (ownership.uiOwner != null) {
+            worker?.close(); worker = null
+            handler.removeCallbacksAndMessages(null)
+            retryUsed = false
+            updateStatus("Połączenie obsługuje otwarte okno WAk")
+            return
+        }
+        if (!ownership.canRunWorker(backgroundEnabled(this))) {
+            shutDown()
+            stopSelf()
+            return
+        }
+        if (worker != null) return
+        updateStatus("Łączenie po zamknięciu okna…")
+        lateinit var session: BackgroundMessagingSession
+        session = BackgroundMessagingSession(this, handoffAt, { text ->
+            if (worker === session) updateStatus(text)
+        }, {
+            // Renderer gone: one bounded restart, never an infinite loop.
+            // Ignore a delayed callback from a replaced service-owned page.
+            if (worker === session) {
+                worker?.close()
+                worker = null
+                if (!retryUsed && ownership.canRunWorker(backgroundEnabled(this))) {
+                    retryUsed = true
+                    handler.postDelayed({ reconcile() }, 15000L)
+                } else updateStatus("Połączenie przerwane — otwórz WAk")
+            }
+        })
+        worker = session
+        if (!session.start()) {
+            session.close()
+            worker = null
+            updateStatus("Nie udało się połączyć — otwórz WAk")
+        }
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        stopSelf()
         super.onTaskRemoved(rootIntent)
+        // The Activity destroys its own WebView before handing off. Never have
+        // two concurrent WhatsApp WebView sessions intentionally running.
+        if (!backgroundEnabled(this)) stopSelf()
+        else if (ownership.uiOwner == null) reconcile()
+    }
+
+    private fun updateStatus(text: String) {
+        if (!foreground) return
+        runCatching { getSystemService(NotificationManager::class.java)?.notify(NOTIF_ID, notification(text)) }
+    }
+
+    private fun notification(text: String): Notification {
+        val open = PendingIntent.getActivity(this, 0,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val stop = PendingIntent.getService(this, 1, Intent(this, KeepAliveService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_wak_fab)
+            .setContentTitle("WAk · powiadomienia")
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setContentIntent(open)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Zatrzymaj", stop)
+            .build()
     }
 
     private fun createChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Praca w tle",
-                NotificationManager.IMPORTANCE_MIN
-            ).apply {
-                setShowBadge(false)
-                setSound(null, null)
-            }
-            val nm = getSystemService(NotificationManager::class.java)
-            nm?.createNotificationChannel(channel)
+        val channel = NotificationChannel(CHANNEL_ID, "Połączenie WAk w tle", NotificationManager.IMPORTANCE_LOW).apply {
+            setShowBadge(false)
+            setSound(null, null)
         }
+        getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
+    }
+
+    private fun shutDown() {
+        foreground = false
+        handler.removeCallbacksAndMessages(null)
+        worker?.close()
+        worker = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+    }
+
+    override fun onDestroy() {
+        shutDown()
+        if (instance === this) instance = null
+        super.onDestroy()
     }
 
     companion object {
-        private const val CHANNEL_ID = "wak_keep_alive"
+        private const val CHANNEL_ID = "wak_keep_alive_v2"
         private const val NOTIF_ID = 1001
+        private const val ACTION_STOP = "com.wak.app.STOP_BACKGROUND_MESSAGES"
+        private const val PREFS = "wak_background_delivery"
+        private const val ENABLED = "after_window_close"
+        // All Activity and Service callbacks run on the main looper. Store a token,
+        // never the Activity, and close the worker before a new UI WebView exists.
+        private val ownership = BackgroundOwnership()
+        private var instance: KeepAliveService? = null
+
+        internal fun backgroundEnabled(context: Context): Boolean =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ENABLED, false)
+
+        internal fun setBackgroundEnabled(context: Context, enabled: Boolean) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(ENABLED, enabled).apply()
+            instance?.reconcile()
+        }
+
+        internal fun attachUi(token: String) {
+            ownership.attach(token)
+            instance?.reconcile()
+        }
+
+        internal fun detachUi(token: String, finishing: Boolean) {
+            if (!ownership.detach(token)) return
+            val service = instance ?: return
+            service.handoffAt = System.currentTimeMillis()
+            if (finishing) service.reconcile()
+            else {
+                // Activity.recreate() and system recreation should not churn
+                // the linked session before the replacement Activity attaches.
+                service.handler.postDelayed({ if (ownership.uiOwner == null) service.reconcile() }, 1500L)
+            }
+        }
     }
 }

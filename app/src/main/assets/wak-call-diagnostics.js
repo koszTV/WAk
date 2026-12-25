@@ -114,7 +114,7 @@
       pack: typeof window.__wakBootToken === "string",
       mobile: typeof window.__wakMobileViewV68 !== "undefined",
       callsTab: typeof window.__wakCallsTabFixV7 !== "undefined"
-    }, offer: "not-tested", capture: "not-tested"
+    }, offer: "not-tested", capture: "not-tested", liveSignal: "not-tested"
   };
   // Snapshot only the allowlisted observer codes; no media or site internals.
   try {
@@ -136,6 +136,9 @@
       } catch (e) { report.offer = errorKind(e); }
       finally { if (pc) { try { pc.close(); } catch (_) {} } }
     }
+  } else if (mode === "live-audio") {
+    report.liveSignal = typeof window.__wakCallMeasureAudioV1 === "function" ?
+      await bounded(window.__wakCallMeasureAudioV1(state), 6000) : "unsupported";
   } else if (mode === "audio" || mode === "video") {
     if (!secure || !cap.getUserMedia) report.capture = "unsupported";
     else {

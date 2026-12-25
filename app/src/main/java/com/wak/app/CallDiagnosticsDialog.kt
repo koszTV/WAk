@@ -30,6 +30,7 @@ internal data class CallDiagnosticsPage(
     val cleanRequested: Boolean,
     val safe: Boolean,
     val compatibility: CallIsolationStatus,
+    val systemMic: Boolean,
     val pluginCount: Int,
     val customCount: Int,
     val packFingerprint: String
@@ -40,7 +41,8 @@ internal class CallDiagnosticsDialog(
     private val webView: WebView,
     private val page: () -> CallDiagnosticsPage,
     private val switchClean: (Boolean) -> Unit,
-    private val switchCompatibility: (Boolean) -> Unit
+    private val switchCompatibility: (Boolean) -> Unit,
+    private val switchMic: (Boolean) -> Unit
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private var dialog: AlertDialog? = null
@@ -51,6 +53,7 @@ internal class CallDiagnosticsDialog(
     private var offer = "not-tested"
     private var audio = "not-tested"
     private var video = "not-tested"
+    private var liveSignal = "not-tested"
     private lateinit var report: TextView
     private lateinit var status: TextView
     private val actions = mutableListOf<Button>()
@@ -84,6 +87,26 @@ internal class CallDiagnosticsDialog(
         addAction("Test mikrofonu") { confirmCapture("audio") }
         addAction("Test kamery") { confirmCapture("video") }
         val compatibility = page().compatibility
+        if (compatibility == CallIsolationStatus.ACTIVE) {
+            addAction("Sprawdź sygnał w trakcie rozmowy") {
+                MaterialAlertDialogBuilder(activity)
+                    .setTitle("Powiedz kilka słów podczas rozmowy")
+                    .setMessage("Przez około 3 sekundy WAk sprawdzi poziom istniejącej ścieżki mikrofonu. Nie otwiera drugiego mikrofonu, niczego nie nagrywa, nie odtwarza ani nie wysyła. Wynik to tylko sygnał lub cisza.")
+                    .setNegativeButton("Anuluj", null)
+                    .setPositiveButton("Sprawdź") { _, _ -> run("live-audio") }
+                    .show()
+            }
+            val system = page().systemMic
+            addAction(if (system) "Użyj wyboru mikrofonu WhatsApp" else "Użyj mikrofonu systemowego") {
+                MaterialAlertDialogBuilder(activity)
+                    .setTitle("Zmienić obsługę mikrofonu?")
+                    .setMessage(if (system) "Przywróci poprzedni wybór urządzenia i parametry przechwytywania. Zakończ rozmowę przed zmianą."
+                        else "Android wybierze domyślny mikrofon i tryb komunikacji. WAk włączy echo cancellation dla żądania audio, bez zmieniania wyciszenia. Zakończ rozmowę przed zmianą.")
+                    .setNegativeButton("Anuluj", null)
+                    .setPositiveButton("Przeładuj") { _, _ -> dialog?.dismiss(); switchMic(!system) }
+                    .show()
+            }
+        }
         if (compatibility == CallIsolationStatus.ACTIVE ||
             compatibility == CallIsolationStatus.OFF || compatibility == CallIsolationStatus.FAILED) {
             val enable = compatibility != CallIsolationStatus.ACTIVE
@@ -91,7 +114,7 @@ internal class CallDiagnosticsDialog(
                 MaterialAlertDialogBuilder(activity)
                     .setTitle(if (enable) "Eksperymentalne połączenia" else "Przywrócić zwykły tryb?")
                     .setMessage(if (enable)
-                        "Android pozwoli stronie web.whatsapp.com korzystać z funkcji pamięci współdzielonej, jeśli sama je włączy. Wymaga to ograniczenia izolacji procesu WebView, co zwiększa ryzyko odczytu danych przez złośliwe treści w tym procesie. Na czas próby wyłączymy wszystkie dodatki, własne skrypty i most WAk. WAk przetłumaczy status mikrofonu zgłaszany przez WebView tylko po rzeczywistym udanym przechwyceniu dźwięku. Nie wymusi włączenia mikrofonu ani nie zmieni uprawnień Androida. Lokalna diagnostyka zapisze wyłącznie kody zdarzeń, bez nagrań. Nie zmieniamy logowania ani ustawień. Połączenia mogą nadal nie działać. Używaj tylko do krótkiej próby."
+                        "Android pozwoli stronie web.whatsapp.com korzystać z funkcji pamięci współdzielonej, jeśli sama je włączy. Wymaga to ograniczenia izolacji procesu WebView, co zwiększa ryzyko odczytu danych przez złośliwe treści w tym procesie. Na czas próby wyłączymy wszystkie dodatki, własne skrypty i most WAk. WAk przetłumaczy status mikrofonu zgłaszany przez WebView tylko po rzeczywistym udanym przechwyceniu dźwięku. Domyślnie użyje mikrofonu wybranego przez Androida i trybu komunikacji z redukcją echa; można wrócić do wyboru WhatsApp. Nie wymusi włączenia mikrofonu ani nie zmieni uprawnień Androida. Lokalna diagnostyka zapisze wyłącznie kody zdarzeń, bez nagrań. Nie zmieniamy logowania ani ustawień. Połączenia mogą nadal nie działać. Używaj tylko do krótkiej próby."
                     else "Przywrócimy pełne zabezpieczenie WebView i dodatki bez usuwania danych. Strona przeładuje się.")
                     .setNegativeButton("Anuluj", null)
                     .setPositiveButton(if (enable) "Rozumiem, przetestuj" else "Przywróć") { _, _ ->
@@ -157,7 +180,7 @@ internal class CallDiagnosticsDialog(
         if (generation != snapshot.generation) {
             generation = snapshot.generation
             latest = null
-            offer = "not-tested"; audio = "not-tested"; video = "not-tested"
+            offer = "not-tested"; audio = "not-tested"; video = "not-tested"; liveSignal = "not-tested"
         }
         if (!snapshot.ready) {
             latest = null
@@ -175,7 +198,11 @@ internal class CallDiagnosticsDialog(
             return
         }
         setBusy(true)
-        status.text = if (mode == "passive") "Sprawdzam WebView i stan przycisków…" else "Sprawdzam dostęp — może pojawić się pytanie Androida…"
+        status.text = when (mode) {
+            "passive" -> "Sprawdzam WebView i stan przycisków…"
+            "live-audio" -> "Mów teraz przez około 3 sekundy…"
+            else -> "Sprawdzam dostęp — może pojawić się pytanie Androida…"
+        }
         val deadline = SystemClock.elapsedRealtime() + if (mode == "passive") 9000L else 26000L
         val js = """
             (() => {
@@ -251,7 +278,7 @@ internal class CallDiagnosticsDialog(
         if (!isShowing) return
         val snap = page()
         if (snap.generation != generation || !snap.ready) {
-            latest = null; offer = "not-tested"; audio = "not-tested"; video = "not-tested"
+            latest = null; offer = "not-tested"; audio = "not-tested"; video = "not-tested"; liveSignal = "not-tested"
             status.text = "Strona zmieniła się podczas testu. Odśwież diagnostykę."
             report.text = nativeReport(snap)
         } else {
@@ -261,12 +288,14 @@ internal class CallDiagnosticsDialog(
                     "passive" -> offer = safeStatus(result.optString("offer"))
                     "audio" -> audio = safeStatus(result.optString("capture"))
                     "video" -> video = safeStatus(result.optString("capture"))
+                    "live-audio" -> liveSignal = result.optString("liveSignal").takeIf { it in SIGNALS } ?: "signal-unavailable"
                 }
             } else {
                 when (mode) {
                     "passive" -> offer = "probe-failed"
                     "audio" -> audio = "probe-failed"
                     "video" -> video = "probe-failed"
+                    "live-audio" -> liveSignal = "signal-unavailable"
                 }
             }
             status.text = problem ?: if (mode == "passive")
@@ -307,12 +336,21 @@ internal class CallDiagnosticsDialog(
         val apkVersion = runCatching {
             activity.packageManager.getPackageInfo(activity.packageName, 0).versionName
         }.getOrNull()?.takeIf { it.matches(Regex("[0-9.]{1,30}")) } ?: "nieznana"
-        appendLine("WAk Call Diagnostics v3 · APK $apkVersion")
+        appendLine("WAk Call Diagnostics v4 · APK $apkVersion")
         appendLine("Android API: ${Build.VERSION.SDK_INT}")
         appendLine("WebView: $providerName $providerVersion")
         appendLine("Deklarowany Chrome: $displayedMajor")
         appendLine("Android mikrofon: ${permission(Manifest.permission.RECORD_AUDIO)}")
         appendLine("Android kamera: ${permission(Manifest.permission.CAMERA)}")
+        val audioManager = activity.getSystemService(android.media.AudioManager::class.java)
+        appendLine("Android wyciszenie systemowe: " + if (audioManager?.isMicrophoneMute == true) "tak" else "nie")
+        appendLine("Android tryb audio: " + when (audioManager?.mode) {
+            android.media.AudioManager.MODE_NORMAL -> "normal"
+            android.media.AudioManager.MODE_IN_COMMUNICATION -> "communication"
+            android.media.AudioManager.MODE_IN_CALL -> "phone-call"
+            else -> "other"
+        })
+        appendLine("Mikrofon systemowy: " + if (snap.systemMic) "tak" else "nie")
         appendLine("Strona gotowa: ${if (snap.ready) "tak" else "nie"}")
         appendLine("Tryb: ${if (snap.compatibility == CallIsolationStatus.ACTIVE) "zgodność bez skryptów" else if (snap.clean) "porównawczy bez paczki" else if (snap.safe) "awaryjny" else "normalny"}")
         appendLine("API zgodności WebView: ${snap.compatibility.label}")
@@ -321,6 +359,8 @@ internal class CallDiagnosticsDialog(
     }
 
     companion object {
+        private val SIGNALS = setOf("signal-present", "signal-silent", "no-live-track", "audio-context-suspended",
+            "signal-unavailable", "unsupported", "timeout", "cancelled", "not-tested")
         private val STATUSES = setOf("ok", "unsupported", "not-tested", "timeout", "cancelled", "no-track",
             "probe-failed", "other-error", "NotAllowedError", "NotFoundError", "NotReadableError",
             "OverconstrainedError", "SecurityError", "AbortError", "InvalidStateError",
@@ -337,6 +377,7 @@ internal class CallDiagnosticsDialog(
             appendLine()
             appendLine("Test lokalny WebRTC (bez ICE): ${safeStatus(offer)}")
             appendLine("Dostęp do mikrofonu: ${safeStatus(audio)}")
+            appendLine("Sygnał w trwającym połączeniu: $liveSignal")
             appendLine("Dostęp do kamery: ${safeStatus(video)}")
             if (data == null) { appendLine("Brak wyniku strony."); return@buildString }
             fun boolean(obj: JSONObject?, key: String) = when (obj?.opt(key)) {
@@ -365,9 +406,10 @@ internal class CallDiagnosticsDialog(
             val trace = data.optJSONObject("audioTrace")
             if (trace != null) {
                 appendLine("Adapter mikrofonu: ${boolean(trace, "adapter")}")
+                appendLine("Aktywne ścieżki audio: ${trace.optInt("liveAudio").coerceIn(0,32)}")
                 appendLine("Śledzenie mikrofonu: capture=${boolean(trace, "media")}, permission=${boolean(trace, "permission")}, track=${boolean(trace, "enabled")}")
                 val events = trace.optJSONArray("events")
-                val capture = setOf("capture:device", "capture:default", "capture:ok", "capture:no-track",
+                val capture = setOf("capture:device", "capture:default", "capture:system-mic", "capture:ok", "capture:no-track",
                     "permission:granted", "permission:prompt", "permission:denied", "permission:error",
                     "permission:verified-capture", "permission:adapter-unavailable")
                 val safeEvents = (0 until minOf(events?.length() ?: 0, 48)).mapNotNull { i ->

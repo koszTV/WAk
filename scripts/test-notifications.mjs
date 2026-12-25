@@ -100,3 +100,28 @@ await Promise.resolve();
 assert.ok(!posted.some(x => x.key === 'history'));
 assert.ok(api.status().chat && api.status().msg);
 console.log('Notification reconciliation: individual WA modules, unread counter without DOM, exact ID, no old history or duplicate.');
+
+// A fresh service-only document can recover a recent unread message that arrived
+// during the Activity -> service handoff without replaying older history.
+const now = Date.now();
+const handoffPosts = [];
+const recentMsg = { ...msg('111@c.us', false, 'during-handoff', 'Nowa podczas przełączenia'), t: Math.floor((now - 5000) / 1000) };
+const oldMsg = { ...msg('222@lid', false, 'before-handoff', 'Stara'), t: Math.floor((now - 120000) / 1000) };
+const a = { ...alice, unreadCount: 1, lastReceivedKey: recentMsg.id };
+const b = { ...bob, unreadCount: 1, lastReceivedKey: oldMsg.id };
+const handoffChats = { get: key => key === a.id._serialized ? a : key === b.id._serialized ? b : null,
+  getModelsArray: () => [a,b] };
+const handoffMsgs = { on() {}, get: key => {
+  const serialized = key?._serialized || key;
+  return serialized === recentMsg.id._serialized ? recentMsg : serialized === oldMsg.id._serialized ? oldMsg : null;
+} };
+const handoffWin = { WakNativeNotifications: { postMessage: value => handoffPosts.push(JSON.parse(value)) },
+  require(name) { if (name === 'WAWebCollections') return { Chat: handoffChats, Msg: handoffMsgs }; throw Error('missing'); } };
+handoffWin.top = handoffWin;
+runInNewContext(src.replace('const handoffStart = 0;', 'const handoffStart = ' + (now - 10000) + ';'),
+  { ...context, window: handoffWin, document: { ...document, getElementById: () => null } });
+assert.ok(handoffPosts.some(x => x.key === 'during-handoff'));
+assert.ok(!handoffPosts.some(x => x.key === 'before-handoff'));
+handoffWin.__wakNotificationsV3.scan();
+assert.equal(handoffPosts.filter(x => x.key === 'during-handoff').length, 1);
+console.log('Background handoff: bounded unread catch-up, no historic replay or duplicate.');

@@ -24,7 +24,9 @@
       return dataAvatar(canvas.toDataURL("image/jpeg", .8));
     } catch (_) { return ""; }
   };
-  const seen = new Map(), pending = new Map(), avatars = new Map(), started = Date.now();
+  const handoffStart = 0;
+  const seen = new Map(), pending = new Map(), avatars = new Map(),
+    started = handoffStart > 0 ? Math.floor(Math.max(Date.now() - 120000, handoffStart) / 1000) * 1000 : Date.now();
   function rememberAvatar(id, source) {
     if (!id || !source || avatars.has(id)) return;
     imageFrom(source).then(value => {

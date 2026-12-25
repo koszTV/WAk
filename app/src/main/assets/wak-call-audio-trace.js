@@ -1,6 +1,7 @@
 /* Opt-in WebView call compatibility. Actual capture is still controlled by Android.
  * Adapt only the desktop-facing microphone permission status after a real capture.
- * No recording, automatic capture, change to constraints, or forced unmute. */
+ * No recording, automatic capture or forced unmute. The separate opt-in system
+ * microphone variant uses default Android routing and echo cancellation. */
 (() => {
   "use strict";
   if (location.origin !== "https://web.whatsapp.com" || window.top !== window ||
@@ -8,8 +9,10 @@
   // Native code enables this only in the explicitly selected experimental mode,
   // with Android RECORD_AUDIO already granted. Other origins/permissions unchanged.
   const adaptPermission = false;
+  const systemMic = false;
   const events = [];
   const liveTracks = new Set();
+  const captureTracks = new Set();
   const statuses = new Map();
   let verifiedAt = 0;
   let captureVerified = false;
@@ -63,6 +66,8 @@
   const watch = track => {
     if (track.kind !== "audio" || observed.has(track)) return;
     observed.add(track);
+    for (const t of captureTracks) if (t.readyState !== "live") captureTracks.delete(t);
+    if (captureTracks.size < 32) captureTracks.add(track);
     if (adaptPermission) {
       for (const t of liveTracks) if (t.readyState !== "live") liveTracks.delete(t);
       if (liveTracks.size < 32) liveTracks.add(track);
@@ -70,7 +75,7 @@
     status("track-start", track);
     for (const event of ["mute", "unmute", "ended"]) {
       track.addEventListener(event, () => {
-        if (event === "ended") liveTracks.delete(track);
+        if (event === "ended") { liveTracks.delete(track); captureTracks.delete(track); }
         if (event === "mute" && adaptPermission) forget();
         status("track-event", track);
       });
@@ -94,6 +99,20 @@
       if (audio) add(typeof args[0].audio === "object" && args[0].audio.deviceId ?
         "capture:device" : "capture:default");
     } catch (_) {}
+    // Only the explicit experimental system-microphone variant. Desktop
+    // device IDs can select virtual Android communication endpoints. Let
+    // Android choose the current real microphone; request its voice EC preset.
+    if (audio && systemMic) {
+      try {
+        const input = args[0];
+        const constraints = typeof input.audio === "object" ? { ...input.audio } : {};
+        delete constraints.deviceId;
+        delete constraints.groupId;
+        constraints.echoCancellation = true;
+        args[0] = { ...input, audio: constraints };
+        add("capture:system-mic");
+      } catch (_) {}
+    }
     let result;
     try { result = Reflect.apply(original, this, args); }
     catch (e) { if (audio) { forget(); add("capture-error:" + errorKind(e)); } throw e; }
@@ -168,14 +187,64 @@
     const result = Reflect.apply(original, this, args);
     if (observed.has(this)) {
       liveTracks.delete(this);
+      captureTracks.delete(this);
       status("track-stop", this);
     }
     return result;
   });
+  patch(window.MediaStreamTrack?.prototype, "clone", original => function (...args) {
+    const clone = Reflect.apply(original, this, args);
+    if (observed.has(this)) try { watch(clone); } catch (_) {}
+    return clone;
+  });
+  const active = () => {
+    for (const track of captureTracks) if (track.readyState !== "live") captureTracks.delete(track);
+    return Array.from(captureTracks);
+  };
+  // Explicit local live-signal test. Reuses the existing call track, never
+  // starts a capture or attaches anything to the speakers. Only a fixed code
+  // is returned; the temporary sample buffer is not retained or transmitted.
+  async function measure(state) {
+    let ctx, source, analyser, buffer;
+    try {
+      if (state?.cancelled) return "cancelled";
+      const track = active().find(t => t.enabled && !t.muted);
+      if (!track) return "no-live-track";
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (!Audio || !window.MediaStream) return "unsupported";
+      ctx = new Audio();
+      await Promise.race([ctx.resume(), new Promise(r => setTimeout(r, 1000))]);
+      if (ctx.state !== "running") return "audio-context-suspended";
+      source = ctx.createMediaStreamSource(new window.MediaStream([track]));
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      buffer = new Float32Array(analyser.fftSize);
+      source.connect(analyser);
+      let loud = 0, sampled = 0;
+      const until = Date.now() + 2600;
+      while (Date.now() < until && !state?.cancelled && track.readyState === "live" && track.enabled && !track.muted) {
+        analyser.getFloatTimeDomainData(buffer);
+        let sum = 0;
+        for (const sample of buffer) sum += sample * sample;
+        if (Math.sqrt(sum / buffer.length) > 0.003) loud++;
+        sampled++;
+        buffer.fill(0);
+        await new Promise(r => setTimeout(r, 80));
+      }
+      if (state?.cancelled) return "cancelled";
+      if (sampled < 3) return "no-live-track";
+      return loud >= 2 ? "signal-present" : "signal-silent";
+    } catch (_) { return "signal-unavailable"; }
+    finally {
+      try { buffer?.fill(0); source?.disconnect(); analyser?.disconnect(); } catch (_) {}
+      try { ctx?.close()?.catch?.(() => {}); } catch (_) {}
+    }
+  }
   try {
+    Object.defineProperty(window, "__wakCallMeasureAudioV1", { configurable: false, value: measure });
     Object.defineProperty(window, "__wakCallAudioTraceV1", {
       configurable: false, value: () => ({
-        media, permission, enabled, adapter: adaptPermission, events: events.slice()
+        media, permission, enabled, adapter: adaptPermission, systemMic, liveAudio: active().length, events: events.slice()
       })
     });
   } catch (_) {}

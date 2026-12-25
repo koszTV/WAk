@@ -237,3 +237,57 @@ adaptedDocument.visibilityState = 'hidden';
 adaptedDocument.visibilitychange();
 assert.equal((await adaptedNavigator.permissions.query({name:'microphone'})).state, 'prompt');
 console.log('Microphone adapter: real capture first, bounded evidence, denied/camera unchanged, no forced unmute.');
+
+// System microphone variant is opt-in; preserves camera constraints and caller
+// objects, uses the real capture promise, never enables a disabled track.
+const systemSource = traceSource.replace('const systemMic = false;', 'const systemMic = true;');
+const systemTrack = new FakeAudioTrack();
+let systemArgs, systemRequests = 0, disconnected = 0, closedAudio = 0;
+const systemPromise = Promise.resolve({getAudioTracks: () => [systemTrack]});
+const constraints = { audio: { deviceId: { exact: secret }, groupId: 'private-group', echoCancellation: false, sampleRate: 48000 }, video: {width: 640} };
+let signalValue = .02;
+let sampleClock = 0;
+class SampleClock extends Date { static now() { return sampleClock; } }
+class SampleAudio {
+  state = 'running';
+  async resume() {}
+  createMediaStreamSource(stream) {
+    assert.equal(stream.tracks[0], systemTrack);
+    return { connect() {}, disconnect() { disconnected++; } };
+  }
+  createAnalyser() { return { fftSize: 1024, getFloatTimeDomainData(buffer) { buffer.fill(signalValue); }, disconnect() {} }; }
+  async close() { closedAudio++; }
+}
+const systemWindow = { MediaStreamTrack: FakeAudioTrack, AudioContext: SampleAudio,
+  MediaStream: class { constructor(tracks) { this.tracks = tracks; } } };
+systemWindow.top = systemWindow;
+const systemNavigator = { mediaDevices: { getUserMedia(arg) { systemArgs = arg; systemRequests++; return systemPromise; } }, permissions: { query: async () => ({state:'prompt'}) } };
+runInNewContext(systemSource, { window: systemWindow, navigator: systemNavigator, location: traceContext.location,
+  Date: SampleClock, setTimeout(fn, ms) { if (ms === 80) sampleClock += ms; return setTimeout(fn, 0); } });
+assert.equal(systemWindow.__wakCallAudioTraceV1().liveAudio, 0);
+assert.equal(await systemWindow.__wakCallMeasureAudioV1({cancelled:false}), 'no-live-track');
+assert.equal(systemRequests, 0);
+assert.equal(systemNavigator.mediaDevices.getUserMedia(constraints), systemPromise);
+await systemPromise;
+assert.equal(systemArgs.audio.deviceId, undefined);
+assert.equal(systemArgs.audio.groupId, undefined);
+assert.equal(systemArgs.audio.echoCancellation, true);
+assert.equal(systemArgs.audio.sampleRate, 48000);
+assert.equal(systemArgs.video, constraints.video);
+assert.equal(constraints.audio.deviceId.exact, secret);
+assert.equal(constraints.audio.echoCancellation, false);
+assert.equal(systemWindow.__wakCallAudioTraceV1().liveAudio, 1);
+assert.equal(await systemWindow.__wakCallMeasureAudioV1({cancelled:false}), 'signal-present');
+signalValue = 0;
+assert.equal(await systemWindow.__wakCallMeasureAudioV1({cancelled:false}), 'signal-silent');
+assert.equal(closedAudio, 2);
+assert.equal(disconnected, 2);
+systemTrack.enabled = false;
+assert.equal(await systemWindow.__wakCallMeasureAudioV1({cancelled:false}), 'no-live-track');
+assert.equal(systemRequests, 1, 'live signal probe does not request another microphone');
+assert.ok(!JSON.stringify(systemWindow.__wakCallAudioTraceV1()).includes(secret));
+win.__wakCallMeasureAudioV1 = async () => 'signal-present';
+const measured = await probe('live-audio', {cancelled:false});
+assert.equal(measured.liveSignal, 'signal-present');
+delete win.__wakCallMeasureAudioV1;
+console.log('System microphone: opt-in real default device, caller/video preserved, explicit live-signal measurement, no second capture.');
