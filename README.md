@@ -206,3 +206,11 @@ The first call in which the other person heard the owner was made with 1.1.15: a
 - Voice notes are recognised by the touch in the message bar and keep WhatsApp's own recording.
 - In everyday use the bar appears only when the microphone gives nothing. It waits while the other phone rings.
 - Add-ons together with calls are tested on a mock page only.
+
+### Hanging up is always reachable (scripts only)
+
+A recording of 1.1.16 showed a running call with no way to end it: the mobile layout hid the part of the page that holds WhatsApp's call window.
+
+- The part of the page holding the call window is no longer hidden during a call, and the window is moved above the message bar or the bottom tabs when it would be covered or off screen.
+- If the window still cannot be shown or touched, WAk shows its own bar with **Rozłącz**. It presses WhatsApp's own end button; when there is none, or the call is still running after 4 seconds, it reloads the page, which ends the call. This happens only after the user taps the bar.
+- `scripts/test-call-window.mjs` covers six places where the window may be mounted. It is a mock page; the real place in WhatsApp is not confirmed.

@@ -484,7 +484,9 @@ assert.equal(touch(110), 1, 'not a call button');
 assert.equal(touch(10, 25), 1, 'scrolling is not a tap');
 covered = headerButton('okno', false, 0);
 assert.equal(touch(10), 1, 'a window on top');
-assert.ok(!/\.click\(|disabled *=/.test(buttonSource), 'never enables or presses the control');
+const callWindowAt = buttonSource.indexOf('  // ------------------------------------------------------------ okno rozmowy');
+assert.ok(callWindowAt > 0 && !/\.click\(/.test(buttonSource.slice(0, callWindowAt)) && !/disabled *=/.test(buttonSource), 'never enables or presses the call control');
+assert.equal(buttonSource.split('.click(').length, 2, 'the only press is hanging up, after the user taps the bar');
 console.log('Grey call button: explains on tap, never enables or presses anything.');
 
 // Consent and scope of everyday calls: off by default, asked for, exact page only.

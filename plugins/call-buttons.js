@@ -1,6 +1,7 @@
 /* Połączenia w widoku WAka. Szara słuchawka: dotknięcie mówi, dlaczego nie działa, i proponuje
  * włączenie połączeń. Okno rozmowy: mieści się na ekranie i nie zasłania pola pisania.
- * Dodatek nie włącza przycisków, nie dzwoni, nie odbiera i nie rozłącza. */
+ * Gdy WhatsApp nie pokazuje okna rozmowy, WAk daje własny pasek z przyciskiem Rozłącz.
+ * Dodatek sam nie dzwoni, nie odbiera i nie rozłącza; robi to tylko dotknięcie użytkownika. */
 (() => {
   "use strict";
   if (window.__wakCallButtonsV1) return;
@@ -45,77 +46,163 @@
 
   // ------------------------------------------------------------ okno rozmowy
   const root = document.documentElement;
-  const END = /call-end|end-call|hang-?up|rozłącz|zakończ (połączenie|rozmowę)|end call|leave call|odrzuć|decline|reject call/i;
+  const END = /call-end|end-call|hang-?up|rozłącz|zakończ (połączenie|rozmowę)|end call|leave call/i;
+  const DECLINE = /odrzuć|decline|reject|ignoruj|ignore/i;
+  const KEEP = "#side, #main, #pane-side, #wak-bottom-nav, #app";
   const style = document.createElement("style");
   style.textContent = `
-    [data-wak-call-window]{max-width:calc(100vw - 12px) !important;translate:var(--wak-call-x,0px) var(--wak-call-y,0px) !important}
+    [data-wak-call-window],[data-wak-call-window] *{pointer-events:auto !important}
+    [data-wak-call-window]{max-width:calc(100vw - 12px) !important;translate:var(--wak-call-x,0px) var(--wak-call-y,0px) !important;visibility:visible !important;pointer-events:auto !important}
+    [data-wak-call-window="dock"]{position:fixed !important;left:8px !important;right:8px !important;top:auto !important;bottom:var(--wak-call-b,72px) !important;width:auto !important;height:auto !important;
+      min-width:0 !important;min-height:0 !important;max-height:60vh !important;margin:0 !important;transform:none !important;translate:none !important;opacity:1 !important;z-index:9700 !important;overflow:auto !important}
+    html.wak-v62 .wak-pane-hide:has([data-wak-call-root]):not([data-wak-call-root]),html.wak-v62.wak-mode-chat #side:has([data-wak-call-root]),html.wak-v62.wak-mode-list #main:has([data-wak-call-root]){
+      position:absolute !important;width:0 !important;height:0 !important;min-width:0 !important;overflow:visible !important;visibility:hidden !important;pointer-events:none !important}
+    html.wak-v62 :is(.wak-rail-col,[data-wak-lrf-rail]):not(#wak-none):has([data-wak-call-root]){opacity:1 !important;overflow:visible !important;visibility:hidden !important;z-index:9700 !important}
     html.wak-call-open :is([data-wak-hub-shortcut="1"],#wak-fabs-wrap,#wak-calls-fab){opacity:0 !important;pointer-events:none !important}
-    html.wak-call-open :is(#wak-fabs-wrap,#wak-calls-fab) *{pointer-events:none !important}`;
+    html.wak-call-open :is(#wak-fabs-wrap,#wak-calls-fab) *{pointer-events:none !important}
+    #wak-call-bar{position:fixed;left:8px;right:8px;bottom:var(--wak-call-b,72px);z-index:9710;display:flex;align-items:center;gap:12px;padding:10px 12px 10px 16px;border-radius:18px;
+      background:#172033;color:#f1f5f9;border:1.5px solid #7dd3fc;box-shadow:0 8px 26px rgba(0,0,0,.5);font:500 15px system-ui,Roboto,sans-serif}
+    #wak-call-bar span{flex:1;min-width:0}
+    #wak-call-bar button{min-height:46px;padding:0 20px;border:0;border-radius:23px;background:#e11d48;color:#fff;font:600 15px system-ui,Roboto,sans-serif}`;
   (document.head || root).appendChild(style);
 
+  /** Czy trwa rozmowa (także dzwonienie). Wie to skrypt połączeń z APK. */
+  function talking() {
+    try { return window.__wakCallAudioTraceV1?.().inCall === true; } catch (_) { return false; }
+  }
   const names = btn => [btn.getAttribute("aria-label"), btn.title, btn.querySelector("svg title")?.textContent,
     ...Array.from(btn.querySelectorAll("[data-icon]"), e => e.getAttribute("data-icon"))].join(" ");
-  /** Czerwony przycisk ze słuchawką: po nazwie albo po kolorze, bo nazwy się zmieniają. */
-  function isEndButton(btn) {
-    const r = btn.getBoundingClientRect();
-    if (r.width < 28 || r.height < 24 || r.width > 140) return false;
-    if (END.test(names(btn))) return true;
-    if (!btn.querySelector("svg, [data-icon]")) return false;
+  const shows = el => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.left >= -4 && r.right <= innerWidth + 4 && r.top >= -4 && r.bottom <= innerHeight + 4 &&
+      (el.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) ?? true);
+  };
+  /** Przycisk rozłączania: po nazwie albo po czerwonym kolorze, bo nazwy się zmieniają. */
+  function endScore(btn) {
+    const r = btn.getBoundingClientRect(), hidden = !r.width;
+    if (!hidden && (r.width < 28 || r.height < 24 || r.width > 160)) return 0;
+    const text = names(btn);
+    if (END.test(text)) return 3;
+    if (/usu[nń]|skasuj|zablokuj|zgłoś|wyloguj|nagr|delete|remove|block|report|log ?out|record|trash/i.test(text + " " + btn.textContent)) return 0; // inne czerwone przyciski
+    if (!btn.querySelector("svg, [data-icon]")) return 0;
     for (const el of [btn, btn.firstElementChild]) {
       const m = el && /^rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)$/.exec(getComputedStyle(el).backgroundColor);
-      if (m && +m[1] >= 190 && +m[2] <= 70 && +m[3] <= 110 && (m[4] === undefined || +m[4] > 0.6)) return true;
+      if (m && +m[1] >= 190 && +m[2] <= 70 && +m[3] <= 110 && (m[4] === undefined || +m[4] > 0.6)) return 2;
     }
-    return false;
+    return DECLINE.test(text) && /połącz|rozmow|call|dzwoni/i.test(outer(btn)?.textContent || "") ? 1 : 0;
   }
-  /** Największe pływające okno wokół przycisku. Nigdy część czatu ani listy. */
-  function windowOf(btn) {
-    let floating = null;
-    for (let el = btn.parentElement; el && el !== document.body && el.id !== "app"; el = el.parentElement) {
-      if (el.querySelector("#side, #main, #pane-side, #wak-bottom-nav")) break;
-      const r = el.getBoundingClientRect(), position = getComputedStyle(el).position;
-      if (r.height > innerHeight * 0.75) break; // rozmowa na całym ekranie układa się sama
-      if ((position === "fixed" || position === "absolute") && r.width >= 180 && r.height >= 60) floating = el;
-    }
-    return floating;
+  /** Najwyższy element okna: nigdy nie obejmuje czatu, listy ani paska WAka. */
+  function outer(btn) {
+    let top = null;
+    for (let el = btn; el && el !== document.body && !el.matches(KEEP) && !el.querySelector(KEEP) && !el.classList.contains("wak-rail-col"); el = el.parentElement) top = el;
+    return top === btn ? null : top;
   }
-  function findWindow() {
+  function findEnd(inCall) {
+    let best = null, score = 0;
     for (const btn of document.querySelectorAll('button, [role="button"]')) {
-      if (btn.closest('#side, #main, #pane-side, #wak-bottom-nav, #wak-fabs-wrap, #wak-con-panel, [id^="wak-"]') || !isEndButton(btn)) continue;
-      const found = windowOf(btn);
-      if (found) return found;
+      if (btn.closest('#pane-side, [role="row"], [role="listitem"], #main header, #main footer, [id^="wak-"]')) continue;
+      if (!inCall && !btn.getBoundingClientRect().width) continue; // ukryte okna liczą się tylko w trakcie rozmowy
+      const s = endScore(btn);
+      if (s > score) { best = btn; score = s; }
     }
-    return null;
+    return best;
   }
-  let current = null, timer = 0, looked = -9999;
-  function place() {
-    const shown = current?.isConnected && current.getBoundingClientRect().width > 0 && Array.from(current.querySelectorAll('button, [role="button"]')).some(isEndButton);
-    if (!shown) {
-      if (current) { current.removeAttribute("data-wak-call-window"); current = null; }
-      looked = performance.now();
-      current = findWindow();
-      current?.setAttribute("data-wak-call-window", "");
+  /** Właściwe okienko wewnątrz (czasem przezroczystej, pełnoekranowej) warstwy. */
+  function panelOf(btn, top) {
+    let panel = null;
+    for (let el = btn.parentElement; el; el = el === top ? null : el.parentElement) {
+      const r = el.getBoundingClientRect();
+      if (r.width >= 180 && r.height >= 56 && r.height <= innerHeight * 0.75) panel = el;
     }
-    if (root.classList.contains("wak-call-open") !== !!current) root.classList.toggle("wak-call-open", !!current);
-    clearTimeout(timer);
-    timer = 0;
-    if (!current) return;
-    const x = parseFloat(current.style.getPropertyValue("--wak-call-x")) || 0, y = parseFloat(current.style.getPropertyValue("--wak-call-y")) || 0;
-    const r = current.getBoundingClientRect(), left = r.left - x, top = r.top - y;
-    // Nad polem pisania, a na liście nad dolnym paskiem.
-    const floor = [document.querySelector("#main footer"), document.getElementById("wak-bottom-nav")].map(el => el?.getBoundingClientRect())
-      .filter(b => b && b.width > 100 && b.height > 20 && b.top > innerHeight * 0.4 && b.top < innerHeight).reduce((min, b) => Math.min(min, b.top), innerHeight);
+    return panel;
+  }
+  function clear(...attributes) {
+    for (const name of attributes) document.querySelectorAll(`[${name}]`).forEach(el => el.removeAttribute(name));
+  }
+  /** Dolna krawędź wolnego miejsca: pole pisania w czacie, dolny pasek na liście. */
+  const floorTop = () => [document.querySelector("#main footer"), document.getElementById("wak-bottom-nav")].map(el => el?.getBoundingClientRect())
+    .filter(b => b && b.width > 100 && b.height > 20 && b.top > innerHeight * 0.4 && b.top < innerHeight).reduce((min, b) => Math.min(min, b.top), innerHeight);
+
+  function nudge(el, floor) {
+    const x = parseFloat(el.style.getPropertyValue("--wak-call-x")) || 0, y = parseFloat(el.style.getPropertyValue("--wak-call-y")) || 0;
+    const r = el.getBoundingClientRect(), left = r.left - x, top = r.top - y;
     const nextX = Math.round(Math.max(6 - left, Math.min(0, innerWidth - 6 - (left + r.width))));
     const nextY = Math.round(Math.max(6 - top, Math.min(0, floor - 6 - (top + r.height))));
-    if (nextX !== x) current.style.setProperty("--wak-call-x", nextX + "px");
-    if (nextY !== y) current.style.setProperty("--wak-call-y", nextY + "px");
-    try { window.WAk?.setOverlayOpen?.(true); } catch (_) {} // pingwin nie może zasłaniać rozłączania
-    timer = setTimeout(place, 1000);
+    if (nextX !== x) el.style.setProperty("--wak-call-x", nextX + "px");
+    if (nextY !== y) el.style.setProperty("--wak-call-y", nextY + "px");
   }
-  let queued = 0;
+  /** Czy dotknięcie naprawdę trafi w przycisk. */
+  function touchable(btn) {
+    const r = btn.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return !!hit && (btn.contains(hit) || hit.contains(btn) && hit !== document.body && hit !== root);
+  }
+  function floats(panel, top) {
+    for (let el = panel; el; el = el === top ? null : el.parentElement) if (/fixed|absolute/.test(getComputedStyle(el).position)) return true;
+    return false;
+  }
+  let end = null, bar = null, timer = 0, hiddenFor = 0, blocked = 0;
+  function hangUp() {
+    const btn = findEnd(true);
+    if (btn) btn.click(); // przycisk WhatsAppa, tylko po dotknięciu użytkownika
+    // Gdy WhatsApp nie zareaguje, przeładowanie strony zawsze kończy rozmowę.
+    setTimeout(() => { if (talking()) location.reload(); }, btn ? 4000 : 0);
+    if (bar) bar.firstChild.textContent = "Rozłączam…";
+  }
+  function showBar(on) {
+    if (on && !bar) {
+      bar = document.createElement("div");
+      bar.id = "wak-call-bar";
+      const text = document.createElement("span"), button = document.createElement("button");
+      text.textContent = "📞 Trwa rozmowa";
+      button.type = "button";
+      button.textContent = "Rozłącz";
+      button.addEventListener("click", hangUp);
+      bar.append(text, button);
+      document.body.appendChild(bar);
+    } else if (!on && bar) { bar.remove(); bar = null; }
+  }
+  function place() {
+    clearTimeout(timer);
+    timer = 0;
+    const inCall = talking();
+    if (!end?.isConnected || !endScore(end)) end = findEnd(inCall);
+    const top = end && outer(end), old = document.querySelector("[data-wak-call-root]");
+    if (old && old !== top) clear("data-wak-call-root", "data-wak-call-window");
+    const floor = floorTop(), below = Math.round(innerHeight - floor + 8) + "px";
+    if ((top || bar || inCall) && root.style.getPropertyValue("--wak-call-b") !== below) root.style.setProperty("--wak-call-b", below);
+    if (top) {
+      if (!top.hasAttribute("data-wak-call-root")) top.setAttribute("data-wak-call-root", ""); // od tej chwili ukryta kolumna go nie chowa
+      let panel = document.querySelector("[data-wak-call-window]");
+      if (!panel || !top.contains(panel)) {
+        const full = shows(end) && end.closest('[role="dialog"]') === null && top.getBoundingClientRect().height > innerHeight * 0.75 && !panelOf(end, top);
+        panel = full ? null : panelOf(end, top) || top;
+        panel?.setAttribute("data-wak-call-window", "");
+      }
+      if (panel) {
+        if (panel.getAttribute("data-wak-call-window") === "") {
+          nudge(panel, floor);
+          // Okno ułożone w zwykłej kolumnie weszłoby na nagłówek; niedotykalne trzeba wyciągnąć na wierzch.
+          if (!floats(panel, top) || !shows(end) || blocked >= 2) panel.setAttribute("data-wak-call-window", "dock");
+        }
+      }
+    }
+    blocked = end && shows(end) && !touchable(end) ? blocked + 1 : 0;
+    const visible = !!end && shows(end) && blocked < 3;
+    // Krótkie zniknięcie to zwykłe przerysowanie, dopiero dłuższe wymaga własnego paska.
+    hiddenFor = inCall && !visible ? hiddenFor + 1 : 0;
+    showBar(inCall && !visible && (hiddenFor >= 2 || !!bar));
+    const open = visible || !!bar;
+    if (root.classList.contains("wak-call-open") !== open) root.classList.toggle("wak-call-open", open);
+    if (open) try { window.WAk?.setOverlayOpen?.(true); } catch (_) {} // pingwin nie może zasłaniać rozłączania
+    if (end || inCall) timer = setTimeout(place, 900);
+  }
+  let queued = 0, looked = -9999;
   new MutationObserver(records => {
-    if (queued || current || !records.some(r => r.addedNodes.length && !r.target.closest?.("#pane-side, [role=row]"))) return;
-    queued = setTimeout(() => { queued = 0; place(); }, performance.now() - looked < 400 ? 300 : 60);
+    if (queued || timer || !records.some(r => r.addedNodes.length && !r.target.closest?.('#pane-side, [role="row"]'))) return;
+    queued = setTimeout(() => { queued = 0; looked = performance.now(); place(); }, performance.now() - looked < 400 ? 300 : 60);
   }).observe(document.body, { childList: true, subtree: true });
-  window.addEventListener("resize", () => { if (current) place(); });
+  window.addEventListener("resize", () => { if (timer) place(); });
+  // Rozmowa może się zacząć bez żadnej zmiany w widocznej części strony.
+  setInterval(() => { if (!timer && talking()) place(); }, 1500);
   place();
 })();

@@ -165,7 +165,8 @@
  box-sizing: border-box !important;
  }
 
- html.wak-v62 .wak-pane-hide,
+ /* Okno trwającej rozmowy WhatsAppa (call-buttons.js) nie znika razem z ukrytą kolumną */
+ html.wak-v62 .wak-pane-hide:not(:where([data-wak-call-root], :has([data-wak-call-root]))),
  html.wak-v62 .wak-banner-hide {
  display: none !important;
  }
@@ -1145,10 +1146,10 @@
  }
 
  /* === TWARDA GWARANCJA 1 KOLUMNY (NIGDY #side OBOK #main) === */
- html.wak-v62.wak-mode-chat #side {
+ html.wak-v62.wak-mode-chat #side:not(:where(:has([data-wak-call-root]))) {
    display: none !important;
  }
- html.wak-v62.wak-mode-list #main {
+ html.wak-v62.wak-mode-list #main:not(:where(:has([data-wak-call-root]))) {
    display: none !important;
  }
 
@@ -4114,6 +4115,7 @@
 
  const cols = Array.from(workspaceRow.children).filter(c =>
  c !== railCol &&
+ !c.hasAttribute("data-wak-call-root") &&
  isElementVisibleByWA(c) &&
  c.getAttribute("role") !== "dialog" &&
  !c.hasAttribute("data-animate-modal-backdrop") &&

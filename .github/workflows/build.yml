@@ -40,6 +40,7 @@ jobs:
           node scripts/test-layout-regressions.mjs
           node scripts/test-theme-studio.mjs
           node scripts/test-call-diagnostics.mjs
+          node scripts/test-call-window.mjs
           node scripts/test-notifications.mjs
           bash scripts/test-signing.sh
 
