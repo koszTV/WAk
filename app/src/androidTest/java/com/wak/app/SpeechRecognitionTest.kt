@@ -80,13 +80,14 @@ class SpeechRecognitionTest {
                 var state = ""
                 until(420, "text of voice$i: $state") {
                     state = text(js(page, "(() => { const r = document.getElementById('wak-voice-plus')?.shadowRoot; return r ? r.querySelector('[data-act=copy]').hidden + '|' + r.querySelector('.read').textContent : 'no bar'; })()"))
-                    state.startsWith("false|") || state.contains("Nie ") || state.contains("pamięci")
+                    state.startsWith("false|") || state.contains("Nie ") || state.contains("RAM")
                 }
                 assertTrue(state, state.startsWith("false|"))
                 val heard = text(js(page, "document.getElementById('wak-voice-plus').shadowRoot.querySelector('.read p').textContent"))
                 log("said : $said"); log("heard: $heard  (${(SystemClock.elapsedRealtime() - started) / 1000}s on the emulator)")
                 wrong += distance(words(said), words(heard)); count += words(said).size
             }
+            log("memory of the app: " + java.io.File("/proc/self/status").readLines().filter { it.startsWith("VmHWM") || it.startsWith("VmRSS") }.joinToString().replace(Regex("\\s+"), " "))
             log("RESULT speech: ${100 * wrong / count}% of words differ")
             assertTrue("too many wrong words: $wrong of $count", wrong * 100 < count * 40)
             assertEquals("text must not be stored", "false", js(page, "JSON.stringify(localStorage).includes('false_test')"))

@@ -25,6 +25,7 @@ internal class SpeechFeature(private val activity: MainActivity, private val web
             .put("supported", SpeechNative.available)
             .put("ready", model != null)
             .put("hints", true)
+            .put("force", true)
             .put("model", model?.let { "${it.name.lowercase()}, ${it.megabytes} MB" } ?: "")
             .put("downloading", fetching != null)
             .put("percent", (fetching?.percent ?: 0).coerceAtLeast(0))
@@ -40,6 +41,7 @@ internal class SpeechFeature(private val activity: MainActivity, private val web
     }
 
     fun stop() = engine.stop()
+    fun force() { engine.force = true }
 
     /** UI thread. One question before anything is fetched. */
     fun offer() {

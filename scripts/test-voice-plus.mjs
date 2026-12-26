@@ -13,9 +13,9 @@ assert.ok(entry.optional && entry.tool);
 assert.ok(!/XMLHttpRequest|sendBeacon|WebSocket|saveBase64File|MediaRecorder|captureStream|createMediaElementSource|https?:\/\/(?!www\.w3\.org)/.test(source), 'Voice+ must not save or send recordings');
 assert.deepEqual(source.match(/.*fetch\(.*/g).map(l => l.trim().slice(0, 70)), ['if (item.src.startsWith("blob:")) try { return await (await fetch(item'], 'only a recording already in the page may be read');
 const code = source.replaceAll('</script', '<\\/script');
-const html = `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><div id="app"><div id="main"><header style="height:60px">Ola</header><div id="list"></div><footer style="position:fixed;bottom:0;height:60px;width:100%"><div contenteditable="true" id="box">x</div></footer></div></div>
+const html = `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><div id="app"><div id="main"><header style="height:60px">Ola</header><div id="scroll" style="height:300px;overflow-y:auto"><div id="list"></div></div><footer style="position:fixed;bottom:0;height:60px;width:100%"><div contenteditable="true" id="box">x</div></footer></div></div>
 <script>
-const wait = ms => new Promise(r => setTimeout(r, ms)), check = (ok, why) => { if (!ok) throw Error(why); };
+const scroll = document.getElementById('scroll'), wait = ms => new Promise(r => setTimeout(r, ms)), check = (ok, why) => { if (!ok) throw Error(why); };
 const until = async (fn, why, ms = 6000) => { const end = performance.now() + ms; while (performance.now() < end) { if (fn()) return; await wait(30); } throw Error(why); };
 function wav(seconds) { const n = 8000 * seconds, b = new DataView(new ArrayBuffer(44 + n)), s = (o, t) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
   s(0, 'RIFF'); b.setUint32(4, 36 + n, true); s(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, 8000, true); b.setUint32(28, 8000, true); b.setUint16(32, 1, true); b.setUint16(34, 8, true); s(36, 'data'); b.setUint32(40, n, true);
@@ -79,7 +79,9 @@ const press = id => document.querySelector('[data-id="' + id + '"] .pp').click()
   // the page forgets the address of the recording; another message replaces the job
   URL.revokeObjectURL(B.src); sent = []; q('[data-act=speed]').click(); q('[data-set=auto]').click(); q('[data-act=done]').click(); check(stored().auto === true, 'automatic text');
   await quiet('false_1@c.us_B').catch(() => {}); await until(() => sent.some(p => p.last), 'automatic text did not start'); const second = sent[0].id; check(second !== first && text() === '', 'second'); say({ type: 'done', id: first, text: 'old' }); check(text() === '', 'answer to an older question');
-  say({ type: 'error', id: second, text: 'memory' }); check(text().includes('pamięci'), 'error'); press2(); press2(); await until(() => sent.filter(p => p.last).length === 2, 'no second attempt'); say({ type: 'done', id: second, percent: 100 }); check(text() === 'Nie słychać tu mowy.', 'silence');
+  say({ type: 'error', id: second, text: 'memory:1400:874' }); check(text().includes('RAM') && text().includes('1,4 GB') && text().includes('0,9 GB') && q('[data-act=force]').hidden, 'error');
+  let forced = 0; info.force = true; window.WAk.speechForce = () => forced++; const tries = sent.filter(p => p.last).length; press2(); press2(); await until(() => sent.filter(p => p.last).length === tries + 1, 'again'); say({ type: 'error', id: second, text: 'memory:1400:874' });
+  check(!q('[data-act=force]').hidden, 'no way past the refusal'); q('[data-act=force]').click(); await until(() => forced === 1 && sent.filter(p => p.last).length === tries + 2, 'try anyway'); say({ type: 'error', id: second, text: 'engine' }); check(text().includes('(engine)') && q('.read div').hidden, 'other error'); press2(); press2(); await until(() => sent.filter(p => p.last).length === tries + 3, 'no second attempt'); say({ type: 'done', id: second, percent: 100 }); check(text() === 'Nie słychać tu mowy.', 'silence');
   // WhatsApp's own short sound between messages is not a message; the text stays when the next one starts by itself
   q('[data-act=speed]').click(); q('[data-set=auto]').click(); q('[data-act=done]').click(); toasts.length = 0;
   voice('false_1@c.us_F', 3); const F = audio['false_1@c.us_F']; press('false_1@c.us_F'); await until(() => ui() && !F.paused, 'F'); sent = []; info.hints = true; press2(); await until(() => sent.some(p => p.last), 'F not sent'); check(sent.every(p => p.hint.includes('gówno')), 'hint for the newer app'); const sixth = sent[0].id;
@@ -87,6 +89,9 @@ const press = id => document.querySelector('[data-id="' + id + '"] .pp').click()
   await wait(1700); audio['false_1@c.us_E'].currentTime = 0; audio['false_1@c.us_E'].play(); await until(() => q('.read')?.textContent.includes('Poprzednia'), 'next message after the sound has no bar'); check(q('time:last-of-type').textContent === '0:30', 'wrong player');
   say({ type: 'done', id: sixth, percent: 100, text: 'Co za główno. Kuj z tym, kój mnie to obchodzi. Kuj żelazo, główna ulica, kujmy.' }); check(text() === 'Co za gówno. Chuj z tym, chuj mnie to obchodzi. Kuj żelazo, główna ulica, kujmy.', 'text lost when the next message started'); audio['false_1@c.us_E'].pause();
   press('false_1@c.us_A'); await until(() => !A.paused, 'A'); await wait(100); check(text() === null, 'old text kept after another message was chosen'); A.pause(); await wait(100);
+  // the bar at the bottom does not cover the last message
+  check(stored().low === true && parseInt(scroll.style.paddingBottom) >= q('.box').offsetHeight, 'no space under the list: ' + scroll.style.paddingBottom);
+  scroll.scrollTop = scroll.scrollHeight; q('[data-act=speed]').click(); check(!scroll.style.paddingBottom, 'space left while settings are open'); q('[data-act=done]').click(); check(scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 2 && parseInt(scroll.style.paddingBottom) > 50, 'list not kept at the end');
   // view once is never read
   sent = []; press('false_1@c.us_C'); await wait(500); check(!sent.length && !ui(), 'view-once message read'); C.pause();
   document.body.setAttribute('data-result', 'pass');

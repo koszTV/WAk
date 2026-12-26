@@ -193,8 +193,8 @@
   // ------------------------------------------------------------- tekst z głosówki
   const texts = new Map(); // tylko w pamięci, do zamknięcia WAka
   let opened = "", job = "", waiting = "", loading = -1, since = 0;
-  const ERRORS = { long: "Ta głosówka jest za długa. Limit to 15 minut.", memory: "Za mało wolnej pamięci. Zamknij inne aplikacje albo wybierz szybki plik w ustawieniach głosówek.",
-    open: "Plik rozpoznawania nie działa. Usuń go w ustawieniach głosówek i pobierz ponownie.", source: "Nie udało się odczytać tej głosówki.", call: "Podczas rozmowy nie zamieniam na tekst." };
+  const ERRORS = { long: "Ta głosówka jest za długa. Limit to 15 minut.", memory: "Telefon ma teraz za mało wolnej pamięci RAM. Zamknij aplikacje działające w tle. Plików nie musisz kasować, to nie ta pamięć.",
+    open: "Rozpoznawanie się nie uruchomiło. Zamknij inne aplikacje i spróbuj ponownie. Jeśli to nie pomoże, pobierz plik jeszcze raz w ustawieniach głosówek.", source: "Nie udało się odczytać tej głosówki.", call: "Podczas rozmowy nie zamieniam na tekst." };
 
   // Bez tej podpowiedzi silnik pisze podobne, grzeczne słowo („górna” zamiast „gówno”). Zmierzone w scripts/speech-swear.py.
   const HINT = "Prywatna rozmowa, także z przekleństwami: kurwa, gówno, dupa, chuj, pierdolić, jebać, zajebiście, spierdalaj, skurwysyn.";
@@ -223,7 +223,11 @@
   }
   setInterval(() => { if (job && host?.isConnected) draw(); }, 1000); // licznik sekund
   const engine = () => { try { return JSON.parse(window.WAk.speechState()); } catch (_) { return null; } };
-  function fail(key, code) { if (job === key) job = ""; texts.set(key, { status: "error", text: ERRORS[code] || "Nie udało się zamienić na tekst (" + code + ")." }); draw(); }
+  function fail(key, code) { if (job === key) job = "";
+    const [kind, free, need] = String(code).split(":"), gb = mb => (mb / 1000).toFixed(1).replace(".", ",") + " GB";
+    texts.set(key, { status: "error", kind, text: (ERRORS[kind] || "Nie udało się zamienić na tekst (" + code + ").") + (need ? " Wolne: " + gb(free) + ", potrzeba około " + gb(need) + "." : "") });
+    draw();
+  }
 
   async function toText(item, asked) {
     const info = engine();
@@ -305,7 +309,7 @@
     svg.setAttribute("viewBox", "0 0 24 24"); path.setAttribute("d", d); svg.append(path);
     return svg;
   }
-  const CSS = `:host{all:initial}*{box-sizing:border-box;font-family:Roboto,system-ui,sans-serif}
+  const CSS = `:host{all:initial}*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;font-family:Roboto,system-ui,sans-serif}
     .box{position:fixed;left:8px;right:8px;max-width:520px;margin:0 auto;z-index:2147483647;background:#10171c;color:#f1f5f7;border:1px solid #33414b;border-radius:16px;padding:4px 6px 6px;box-shadow:0 6px 22px #000a;touch-action:manipulation;user-select:none}
     .line{display:flex;align-items:center;justify-content:space-between}
     button{min-width:44px;height:44px;padding:0 6px;border:0;border-radius:12px;background:none;color:inherit;font-size:14px;font-weight:600}
@@ -347,12 +351,13 @@
       say: make("button", { type: "button", class: "say", "data-act": "text", onclick: () => { if (!cur) return; if (opened && opened === cur.key) { opened = waiting = ""; draw(); } else toText(cur, true); } }, "Tekst"),
       words: make("p", { "aria-live": "polite" }), step: make("span"),
       copy: make("button", { type: "button", "data-act": "copy", onclick: () => { const t = texts.get(opened)?.text; if (t) copy(t); } }, "Kopiuj"),
+      force: make("button", { type: "button", "data-act": "force", onclick: () => { window.WAk.speechForce(); if (cur?.key === opened) toText(cur, true); else texts.delete(opened); draw(); } }, "Spróbuj mimo to"),
       model: make("button", { type: "button", class: "wide", "data-act": "model", onclick: () => window.WAk.speechManage() }),
       chips: SPEEDS.map(v => make("button", { type: "button", "data-speed": v, onclick: () => choose(v) }, label(v)))
     };
     ui.note = make("div", { class: "note" }, ui.noteText, make("button", { type: "button", "data-act": "begin", onclick: () => { if (cur) { cur.resumedAt = 0; seek(0); } } }, "Od początku"));
     ui.player = make("div", {}, make("div", { class: "line" }, jump(-10), jump(-5), ui.go, jump(5), jump(10), ui.speed, ui.close),
-      make("div", { class: "line" }, ui.now, track, ui.all, ui.say), ui.note, ui.read = make("div", { class: "read" }, ui.words, make("div", {}, ui.step, ui.copy)));
+      make("div", { class: "line" }, ui.now, track, ui.all, ui.say), ui.note, ui.read = make("div", { class: "read" }, ui.words, ui.row = make("div", {}, ui.step, ui.force, ui.copy)));
     ui.panel = make("div", { class: "panel" }, make("b", {}, "Prędkość głosówek"), make("div", { class: "chips" }, ...ui.chips), range,
       check("Wznawiaj tam, gdzie skończyłem", "resume"), check("Pasek na dole ekranu", "low"), check("Pokazuj pasek przy głosówkach", "bar"),
       ui.speech = make("div", {}, check("Od razu pokazuj tekst głosówki", "auto"), check("Rozpoznawaj też inne języki", "other"), check("Zapisuj przekleństwa", "swear"), ui.model),
@@ -378,6 +383,8 @@
       : item.status === "work" ? "Zamieniam na tekst… " + (item.percent > 0 && item.percent < 100 ? item.percent + "% · " : "") + Math.round((performance.now() - since) / 1000) + " s"
       : item.status === "done" && item.text ? "Może zawierać błędy · trwało " + item.took + " s" : "");
     ui.copy.hidden = !(item?.status === "done" && item.text);
+    ui.force.hidden = !(own && item?.kind === "memory" && engine()?.force);
+    ui.row.hidden = !ui.step.textContent && ui.copy.hidden && ui.force.hidden;
   }
   const PATHS = { play: "M8 5v14l11-7z", pause: "M7 5h4v14H7zM13 5h4v14h-4z" };
   function place() {
@@ -390,9 +397,25 @@
       ui.box.style.bottom = "auto"; ui.box.style.top = (head && head.top < 40 ? Math.min(head.bottom, 120) + 6 : 62) + "px";
     }
   }
+  // Pasek na dole nie zasłania ostatnich wiadomości: lista dostaje pod spodem tyle miejsca, ile on zajmuje.
+  let pad = null;
+  function room(px) {
+    let list = px && cur?.row?.isConnected ? cur.row.parentElement : null;
+    while (list && !/auto|scroll/.test(getComputedStyle(list).overflowY)) list = list.id === "main" ? null : list.parentElement;
+    if (px && !list && pad?.el.isConnected) list = pad.el;
+    if (pad && pad.el !== list) { pad.el.style.setProperty("padding-bottom", pad.was); pad = null; }
+    if (!list || pad?.px === px) return;
+    const end = list.scrollHeight - list.scrollTop - list.clientHeight < 12;
+    pad = { el: list, px, was: pad ? pad.was : list.style.paddingBottom };
+    list.style.setProperty("padding-bottom", px + "px", "important");
+    if (end) list.scrollTop = list.scrollHeight;
+  }
+  const tapStyle = document.createElement("style");
+  tapStyle.textContent = "#main [data-id] :is(button, [role=button]){-webkit-tap-highlight-color:transparent}"; // niebieski kwadrat przy dotknięciu
+  (document.head || document.documentElement).append(tapStyle);
   function draw() {
     const show = !document.documentElement.classList.contains("wak-theme-open") && (panel || (cur && state.bar && !closed));
-    if (!show) { host?.remove(); return; }
+    if (!show) { host?.remove(); room(0); return; }
     if (!host) build();
     if (!host.isConnected) { document.documentElement.append(host); }
     place();
@@ -410,6 +433,7 @@
     }
     const rate = cur ? cur.el.playbackRate : state.speed || 1;
     ui.speed.textContent = label(rate); ui.speed.setAttribute("aria-label", "Prędkość " + label(rate)); ui.speed.setAttribute("aria-expanded", String(panel));
+    room(state.low && cur && !panel ? ui.box.offsetHeight + 12 : 0);
     if (panel) {
       ui.chips.forEach(b => b.setAttribute("aria-pressed", String(Math.abs(Number(b.dataset.speed) - rate) < 0.01)));
       ui.range.value = rate;

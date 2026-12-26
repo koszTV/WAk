@@ -51,7 +51,7 @@ internal class SpeechToText(context: Context, private val model: () -> SpeechMod
             val chosen = model() ?: return@runCatching Event(id, "error", text = "open")
             if (loaded != chosen.file.path) free()
             if (handle == 0L) {
-                if (!roomInMemory(chosen)) return@runCatching Event(id, "error", text = "memory")
+                shortage(chosen)?.let { return@runCatching Event(id, "error", text = it) }
                 tell(Event(id, "progress"))
                 handle = SpeechNative.open(chosen.file.path, app.applicationInfo.nativeLibraryDir)
                 if (handle == 0L) return@runCatching Event(id, "error", text = "open")
@@ -77,7 +77,15 @@ internal class SpeechToText(context: Context, private val model: () -> SpeechMod
 
     private fun free() { if (handle != 0L) SpeechNative.close(handle); handle = 0L; loaded = "" }
 
-    private fun roomInMemory(model: SpeechModel): Boolean = memory(app).let { !it.lowMemory && it.availMem > needed(model.bytes) }
+    /** The user chose to try although little memory was free; until WAk is closed. */
+    @Volatile var force = false
+
+    /** What to tell the page when there is too little memory: free and needed megabytes. */
+    private fun shortage(model: SpeechModel): String? {
+        val now = memory(app)
+        if (force || enough(now.totalMem, now.availMem, now.lowMemory, model.bytes)) return null
+        return "memory:${now.availMem / 1_000_000}:${needed(model.bytes) / 1_000_000}"
+    }
 
     companion object {
         const val RATE = 16_000
@@ -85,8 +93,14 @@ internal class SpeechToText(context: Context, private val model: () -> SpeechMod
         private fun memory(context: Context) = ActivityManager.MemoryInfo().also {
             (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it)
         }
-        /** Free memory before a model is opened. With less, Android starts closing things, the WhatsApp page among them (seen on a 4 GB emulator). */
-        fun needed(bytes: Long) = bytes * 2 + 500_000_000L
+        /** Measured peak: 0.83 GB for the accurate model, 0.49 GB for the fast one. */
+        fun needed(bytes: Long) = bytes + 300_000_000L
+        /**
+         * Phones with 8 GB or more always have apps asleep that Android closes when memory is wanted, and it does not count them
+         * as free. Smaller ones need a reserve: a 4 GB emulator starved the WhatsApp page.
+         */
+        fun enough(total: Long, free: Long, low: Boolean, bytes: Long) =
+            if (total > 7_000_000_000L) free > needed(bytes) / 2 else !low && free > needed(bytes) + 500_000_000L
         /** The big model only for phones sold as 6 GB or more. */
         fun bigEnough(total: Long) = total > 5_200_000_000L
         fun bigEnough(context: Context) = bigEnough(memory(context).totalMem)

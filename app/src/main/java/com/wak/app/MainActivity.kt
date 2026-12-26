@@ -1099,6 +1099,9 @@ class MainActivity : AppCompatActivity() {
         fun speechAudioHint(id: String, base64: String, last: Boolean, language: String, hint: String) = speech.audio(id, base64, last, language, hint)
 
         @JavascriptInterface
+        fun speechForce() = speech.force()
+
+        @JavascriptInterface
         fun speechStop() = speech.stop()
 
         @JavascriptInterface

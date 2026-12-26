@@ -73,7 +73,18 @@ class SpeechTest {
     @Test fun bigModelNeedsABigPhone() {
         assertFalse(SpeechToText.bigEnough(3_900_000_000L))
         assertTrue(SpeechToText.bigEnough(5_600_000_000L)) // what Android reports on a 6 GB phone
-        assertTrue(SpeechToText.needed(574_041_195L) in 1_500_000_000L..1_800_000_000L)
+    }
+
+    @Test fun memoryIsRefusedOnlyWhenItMatters() {
+        val exact = 574_041_195L; val fast = 190_085_487L; val gb = 1_000_000_000L
+        // the owner's phone: enough in reality, refused by 1.1.20 and 1.1.21 below 1.65 GB
+        assertTrue(SpeechToText.enough(11 * gb, 12 * gb / 10, false, exact))
+        assertTrue(SpeechToText.enough(11 * gb, 7 * gb / 10, true, exact))
+        assertFalse(SpeechToText.enough(11 * gb, 3 * gb / 10, true, exact))
+        // small phones keep a reserve
+        assertFalse(SpeechToText.enough(39 * gb / 10, 12 * gb / 10, false, exact))
+        assertTrue(SpeechToText.enough(39 * gb / 10, 12 * gb / 10, false, fast))
+        assertFalse(SpeechToText.enough(39 * gb / 10, 12 * gb / 10, true, fast))
     }
 
     @Test fun asManyThreadsAsGoodCores() {

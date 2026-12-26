@@ -40,7 +40,8 @@ Java_com_wak_app_SpeechNative_open(JNIEnv *env, jobject, jstring model, jstring 
     whisper_context_params params = whisper_context_default_params();
     params.use_gpu = false;
     const char *path = env->GetStringUTFChars(model, nullptr);
-    whisper_context *ctx = whisper_init_from_file_with_params(path, params);
+    whisper_context *ctx = nullptr;
+    try { ctx = whisper_init_from_file_with_params(path, params); } catch (...) {} // no memory: an answer, not a crash
     env->ReleaseStringUTFChars(model, path);
     return (jlong) ctx;
 }
@@ -89,7 +90,8 @@ Java_com_wak_app_SpeechNative_run(JNIEnv *env, jobject, jlong handle, jbyteArray
     std::vector<float> samples(raw.size());
     for (size_t i = 0; i < raw.size(); i++) samples[i] = raw[i] / 32768.0f;
     std::vector<int16_t>().swap(raw);
-    const int result = whisper_full(ctx, params, samples.data(), (int) samples.size());
+    int result = -1;
+    try { result = whisper_full(ctx, params, samples.data(), (int) samples.size()); } catch (...) {}
     if (result != 0 || stop_requested || env->ExceptionCheck()) return nullptr;
     return bytes_of(env, listener.text);
 }
