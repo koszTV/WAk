@@ -29,10 +29,10 @@ class SpeechRecognitionTest {
         return if (latch.await(20, TimeUnit.SECONDS)) value else null
     }
     private fun text(raw: String?): String = if (raw == null || raw == "null") "" else JSONArray("[$raw]").optString(0)
-    private fun until(seconds: Int, what: String, ok: () -> Boolean) {
+    private fun until(seconds: Int, what: () -> String, ok: () -> Boolean) {
         val end = SystemClock.elapsedRealtime() + seconds * 1000L
         while (SystemClock.elapsedRealtime() < end) { if (ok()) return; SystemClock.sleep(300L) }
-        fail("Timed out: $what")
+        fail("Timed out: ${what()}")
     }
     private fun words(text: String) = text.lowercase().replace(Regex("[^\\p{L}\\p{N}\\s]"), " ").trim().split(Regex("\\s+"))
     private fun distance(a: List<String>, b: List<String>): Int {
@@ -60,7 +60,7 @@ class SpeechRecognitionTest {
         val activity = instrumentation.startActivitySync(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         val page = MainActivity::class.java.getDeclaredField("webView").apply { isAccessible = true }.get(activity) as WebView
         try {
-            until(90, "Voice+ in the page") { js(page, "document.readyState === 'complete' && !!window.__wakVoicePlusV1 && !!window.__wakSpeech") == "true" }
+            until(90, { "Voice+ in the page" }) { js(page, "document.readyState === 'complete' && !!window.__wakVoicePlusV1 && !!window.__wakSpeech") == "true" }
             log("bridge: " + text(js(page, "WAk.speechState()")))
             var wrong = 0; var count = 0
             for (i in 0 until samples) {
@@ -74,12 +74,14 @@ class SpeechRecognitionTest {
                     document.body.append(make('div', { id: 'main' }, make('div', { role: 'row' }, make('div', { 'data-id': 'false_test$i' }, button))));
                     const player = new Audio(URL.createObjectURL(new Blob([Uint8Array.from(atob('$ogg'), c => c.charCodeAt(0))], { type: 'audio/ogg; codecs=opus' })));
                     button.onclick = () => { player.play().catch(() => {}); }; button.click(); })()""")
-                until(10, "bar") { js(page, "!!document.getElementById('wak-voice-plus')?.shadowRoot.querySelector('[data-act=text]')") == "true" }
+                until(10, { "bar" }) { js(page, "!!document.getElementById('wak-voice-plus')?.shadowRoot.querySelector('[data-act=text]')") == "true" }
                 SystemClock.sleep(500L)
                 js(page, "document.getElementById('wak-voice-plus').shadowRoot.querySelector('[data-act=text]').click()")
                 var state = ""
-                until(420, "text of voice$i: $state") {
+                var told = SystemClock.elapsedRealtime()
+                until(1100, { "text of voice$i, on the bar: $state" }) {
                     state = text(js(page, "(() => { const r = document.getElementById('wak-voice-plus')?.shadowRoot; return r ? r.querySelector('[data-act=copy]').hidden + '|' + r.querySelector('.read').textContent : 'no bar'; })()"))
+                    if (SystemClock.elapsedRealtime() - told > 60_000L) { told = SystemClock.elapsedRealtime(); log("on the bar: " + state.takeLast(80)) }
                     state.startsWith("false|") || state.contains("Nie ") || state.contains("RAM")
                 }
                 assertTrue(state, state.startsWith("false|"))

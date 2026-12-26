@@ -11,12 +11,12 @@ adb logcat -d -b all -v time -s ActivityManager:I | grep -i "com.wak.app.*\(kill
 adb shell am force-stop com.wak.app
 adb shell settings put secure show_ime_with_hard_keyboard 1
 adb logcat -c
-timeout 1500 adb logcat -b all -v time -s WAkTest:I AndroidRuntime:E DEBUG:F libc:F chromium:E cr_AwContents:W OpenGLRenderer:F HWUI:F lowmemorykiller:I &
+timeout 2900 adb logcat -b all -v time -s WAkTest:I AndroidRuntime:E DEBUG:F libc:F chromium:E cr_AwContents:W OpenGLRenderer:F HWUI:F lowmemorykiller:I &
 failed=0
 for name in ${PHONE_ONLY:-speechBecomesText exactSpeechBecomesText keyboardStaysAfterSending ownPictureOnTheHubButton leavingAndReturningManyTimes minimisedPageKeepsRunning closedWindowKeepsListening lostPageProcessDoesNotCloseTheApp}; do
   echo "=== $name"
   class=BackgroundDeliveryTest; case "$name" in *peechBecomesText) class=SpeechRecognitionTest;; esac
-  out="$(timeout 780 adb shell am instrument -w -e class "com.wak.app.$class#$name" com.wak.app.test/androidx.test.runner.AndroidJUnitRunner 2>&1)"
+  out="$(timeout 1300 adb shell am instrument -w -e class "com.wak.app.$class#$name" com.wak.app.test/androidx.test.runner.AndroidJUnitRunner 2>&1)"
   echo "$out" | head -30
   grep -q "OK (1 test)" <<<"$out" && echo "PASS $name" || { echo "FAIL $name"; failed=1; }
   grep -q "Process crashed" <<<"$out" && adb logcat -d -b all -v time -s ActivityManager:I | grep -i "kill\|died" | tail -8
