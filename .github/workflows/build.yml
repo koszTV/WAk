@@ -214,7 +214,7 @@ jobs:
           test "$(git -C /tmp/whisper rev-parse HEAD)" = 96ec4d9823e9d0211944172da35f9f29134af990
           cmake -S /tmp/whisper -B /tmp/whisper/build -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_TESTS=OFF -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=armv8.6-a+dotprod+i8mm+fp16 > /dev/null
           cmake --build /tmp/whisper/build -j 4 --target whisper whisper-quantize > /dev/null
-          g++ -std=c++17 -O2 -I/tmp/whisper/include -I/tmp/whisper/ggml/include scripts/speech-try.cpp -L/tmp/whisper/build/src -L/tmp/whisper/build/ggml/src -lwhisper -lggml -lggml-base -lggml-cpu -Wl,-rpath,/tmp/whisper/build/src:/tmp/whisper/build/ggml/src -o /tmp/speech-try
+          g++ -std=c++17 -O2 -I/tmp/whisper/include -I/tmp/whisper/ggml/include scripts/speech-try.cpp -L/tmp/whisper/build/bin -L/tmp/whisper/build/src -L/tmp/whisper/build/ggml/src -lwhisper -lggml -lggml-base -lggml-cpu -Wl,-rpath,/tmp/whisper/build/bin:/tmp/whisper/build/src:/tmp/whisper/build/ggml/src -o /tmp/speech-try
           sudo apt-get update -q > /dev/null && sudo apt-get install -y -q ffmpeg > /dev/null
       - name: Compare
         run: python3 -u scripts/speech-speed.py /tmp/speech-try "$(find /tmp/whisper/build -type f -name whisper-quantize | head -1)" ${{ matrix.model }}
