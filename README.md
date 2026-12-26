@@ -242,3 +242,7 @@ From a phone recording of 1.1.18:
 - **Penguin over the send button.** With the keyboard open it stays above the message bar; its saved place does not change (needs this APK).
 - Theme Studio: an own icon for the clock next to the message box, and a penguin drawing for the penguin.
 - `scripts/test-typing.mjs` covers the page part; `phone-test` types on Android's own keyboard in a mock chat.
+
+### New chat screen in Theme Studio (scripts only)
+
+The back arrow, the number pad and the circles **Nowa grupa / Nowy kontakt / Nowa społeczność** were missing from the editor. They now have own icons; the arrow follows "Wyjście z czatu" until it gets its own picture. Colours: **Ikony** for the arrow and number pad, **Kółka w nowym czacie** for the circles (contacts keep theirs). The clock next to the message box is also found when WhatsApp draws it without a button role. The technical report lists these screens (names of drawings only, no texts).

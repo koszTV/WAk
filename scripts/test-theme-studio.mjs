@@ -208,6 +208,16 @@ localStorage.setItem(KEY, '{"theme":{"out":"red;}body{display:none","app":"#ffff
     tap('[data-act=save]'); await wait(200); check(hub.length === sent, 'the same picture sent again');
     open(); tap('[data-tab=themes]'); text('Jak w WhatsAppie'); tap('[data-act=save]'); await until(() => hub.at(-1) === '', 'penguin not restored');
     check(pic('#tm') === 'none' && pic('#wak-ghost-btn') === 'none' && css('#tni', 'fill') === 'rgb(255, 255, 255)', 'top or floating buttons not restored');
+    // "Nowy czat" screen (phone recording of 1.1.19): arrow, number pad and the green circles.
+    const pane = document.createElement('div'); pane.className = 'wak-pane-full'; pane.style.cssText = 'position:fixed;inset:0;color:#fff;background:#000';
+    const act2 = (id, label, icon) => '<div role="button" tabindex="0" id="' + id + '" aria-label="' + label + '" style="width:40px;height:40px"><span data-icon="' + icon + '"><svg width="24" height="24"><path fill="currentColor" d="M1 1h20v20z"/></svg></span></div>';
+    const line2 = (id, text) => '<div role="listitem"><div role="button" tabindex="0" style="display:flex;height:60px"><div id="' + id + '" style="width:48px;height:48px;border-radius:50%;background:rgb(33, 192, 99);color:#000"><span><svg width="24" height="24"><title>person</title><path fill="currentColor" d="M1 1h20v20z"/></svg></span></div><span>' + text + '</span></div></div>';
+    pane.innerHTML = '<header style="display:flex;height:56px">' + act2('dk', 'Wstecz', 'back') + '<h1 style="flex:1">Nowy czat</h1>' + act2('dn', '', 'x') + '</header>' + line2('dg', 'Nowa grupa') + line2('dc', 'Nowy kontakt') + line2('da', 'Adam');
+    document.getElementById('app').append(pane);
+    open(); tap('[data-tab=icons]'); emo('back', '🚪'); await until(() => pic('#dk').startsWith('url('), 'the arrow should follow the exit icon');
+    emo('dial', '🔢'); emo('ngroup', '👥'); check(pic('#dn').startsWith('url(') && pic('#dg').startsWith('url(') && pic('#dc') === 'none' && pic('#da') === 'none', 'own icons on the new chat screen');
+    tap('[data-tab=colors]'); paintIt('circle', '#f97316'); check(css('#dg', 'backgroundColor') === 'rgb(249, 115, 22)' && css('#dc', 'backgroundColor') === 'rgb(249, 115, 22)' && css('#da', 'backgroundColor') === 'rgb(33, 192, 99)', 'only the action circles change colour');
+    tap('[data-act=cancel]'); await wait(300); check(pic('#dk') === 'none' && css('#dg', 'backgroundColor') === 'rgb(33, 192, 99)', 'new chat screen not restored'); pane.remove();
     // The same buttons without any name: the place decides.
     tops.querySelectorAll('button').forEach(b => { b.removeAttribute('aria-label'); b.removeAttribute('data-wak-th-i'); b.removeAttribute('data-wak-th-plain'); }); await wait(600);
     open(); tap('[data-tab=icons]'); emo('listmore', '⚙️'); await until(() => pic('#tm').startsWith('url('), 'unnamed menu button'); check(document.querySelector('#tn').dataset.wakThI === 'listnew', 'unnamed new chat button'); tap('[data-act=cancel]');
