@@ -11,6 +11,10 @@ on:
         description: Sprawdź pracę w tle na emulatorze Androida (ok. 20 min)
         type: boolean
         default: false
+      phone_only:
+        description: Tylko te próby (nazwy po spacji, puste = wszystkie)
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -111,6 +115,8 @@ jobs:
       - name: Build test APKs
         run: gradle assembleDebug assembleDebugAndroidTest && gradle --stop
       - name: Background delivery on an emulator
+        env:
+          PHONE_ONLY: ${{ inputs.phone_only }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
