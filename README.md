@@ -214,3 +214,14 @@ A recording of 1.1.16 showed a running call with no way to end it: the mobile la
 - The part of the page holding the call window is no longer hidden during a call, and the window is moved above the message bar or the bottom tabs when it would be covered or off screen.
 - If the window still cannot be shown or touched, WAk shows its own bar with **Rozłącz**. It presses WhatsApp's own end button; when there is none, or the call is still running after 4 seconds, it reloads the page, which ends the call. This happens only after the user taps the bar.
 - `scripts/test-call-window.mjs` covers six places where the window may be mounted. It is a mock page; the real place in WhatsApp is not confirmed.
+
+## WAk 1.1.17 — notifications that do not depend on an open window
+
+Reported by the owner: notifications arrive only while WAk is open. Cause: WebView treats a page as hidden once its window leaves the screen and freezes it after a few minutes. The foreground service kept the process alive, not the page.
+
+- **Minimised:** `WakWebView` keeps the page running off screen. `wak-page-visibility.js` tells the page at the same time that it is hidden and unfocused, so WhatsApp should not show the user as active or mark an open chat as read. Without that script the page is not kept awake.
+- **Niezawodne powiadomienia** (one question after the update, later in Hub → Powiadomienia): listening after the window is closed, a partial wake lock while no window is visible, restart after a phone restart, an app update or a stopped service (checked about every 15 minutes), and Android's own question about battery optimisation. Off by default; it uses more battery and says so. If Android refuses a restart, WAk shows a notification instead of staying silent.
+- A background page that dies or does not answer for 4 minutes is replaced after 15 s, 1, 5 and then every 15 minutes. A lost page process no longer closes the whole app.
+- **Texts:** media labels instead of thumbnail data, the sender in groups, no service entries, no empty text for a message that is still being decrypted, no duplicates from the browser and list fallbacks, and muted chats stay quiet there too.
+- **Dziennik nasłuchu** in the same panel lists pauses and restarts (times only, no names or texts).
+- `phone-test` (manual run of the workflow with the option enabled) checks this on Android emulators with the WhatsApp Web login page. An ordinary WebView stopped after 5 minutes, the WAk page kept running for the whole 7 minutes. No account is used, so delivery of real messages is not covered. Force stop in Android settings still turns everything off until WAk is opened.
