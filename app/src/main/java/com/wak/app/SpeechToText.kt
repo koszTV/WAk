@@ -105,13 +105,17 @@ internal class SpeechToText(context: Context, private val model: () -> SpeechMod
         fun tidy(bytes: ByteArray): String = String(bytes, Charsets.UTF_8).trimEnd('\uFFFD')
             .replace(INVENTED, "").replace(Regex("\\s+"), " ").trim()
 
-        /** The fast cores only: the slow ones hold back the others. */
-        fun threads(root: File = File("/sys/devices/system/cpu")): Int {
-            val speeds = (0 until Runtime.getRuntime().availableProcessors()).mapNotNull {
+        /**
+         * Threads wait for each other after every small step, so one too many costs far more than one too few
+         * (measured: 4 threads on 2 cores took three times as long as 2). Slow cores hold back the others.
+         */
+        fun threads(root: File = File("/sys/devices/system/cpu"), cores: Int = Runtime.getRuntime().availableProcessors()): Int {
+            val speeds = (0 until cores).mapNotNull {
                 runCatching { File(root, "cpu$it/cpufreq/cpuinfo_max_freq").readText().trim().toLong() }.getOrNull()
             }
-            val slowest = speeds.minOrNull() ?: return 4
-            return speeds.count { it > slowest }.let { if (it == 0) 4 else it }.coerceIn(2, 4)
+            val best = speeds.maxOrNull() ?: 0L
+            val good = if (speeds.size == cores) speeds.count { it * 10 >= best * 7 } else cores
+            return good.coerceIn(minOf(2, cores), 4)
         }
     }
 }

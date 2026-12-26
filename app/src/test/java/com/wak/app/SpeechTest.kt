@@ -70,10 +70,15 @@ class SpeechTest {
         assertEquals("Zażół", SpeechToText.tidy(cut))
     }
 
-    @Test fun fastCoresOnly() {
-        val cpu = temp.newFolder("cpu")
-        for (i in 0 until Runtime.getRuntime().availableProcessors()) File(cpu, "cpu$i/cpufreq").apply { mkdirs() }.let { File(it, "cpuinfo_max_freq").writeText(if (i == 0) "1000\n" else "3000\n") }
-        assertTrue(SpeechToText.threads(cpu) in 2..4)
-        assertEquals(4, SpeechToText.threads(File(temp.root, "none")))
+    @Test fun asManyThreadsAsGoodCores() {
+        fun phone(vararg speeds: Int) = temp.newFolder().also { root ->
+            speeds.forEachIndexed { i, v -> File(root, "cpu$i/cpufreq").apply { mkdirs() }.let { File(it, "cpuinfo_max_freq").writeText("$v\n") } }
+        }
+        assertEquals(4, SpeechToText.threads(phone(2000, 2000, 2000, 2800, 2800, 2800, 2800, 3360), 8))
+        assertEquals(4, SpeechToText.threads(phone(3530, 3530, 3530, 3530, 3530, 3530, 4470, 4470), 8))
+        assertEquals(2, SpeechToText.threads(phone(1700, 1700, 1700, 1700, 1700, 1700, 2700, 2700), 8))
+        assertEquals(2, SpeechToText.threads(File(temp.root, "none"), 2))
+        assertEquals(1, SpeechToText.threads(File(temp.root, "none"), 1))
+        assertEquals(4, SpeechToText.threads(File(temp.root, "none"), 8))
     }
 }
