@@ -15,6 +15,10 @@ on:
         description: Tylko te próby (nazwy po spacji, puste = wszystkie)
         type: string
         default: ''
+      speech_bench:
+        description: Porównaj modele rozpoznawania mowy na polskich nagraniach
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -127,3 +131,23 @@ jobs:
           emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: bash scripts/phone-test.sh
+
+  # Optional: which speech model understands Polish well enough. Public samples only.
+  speech-bench:
+    if: github.event_name == 'workflow_dispatch' && inputs.speech_bench
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build whisper.cpp
+        run: |
+          git clone -q --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp /tmp/whisper
+          test "$(git -C /tmp/whisper rev-parse HEAD)" = 96ec4d9823e9d0211944172da35f9f29134af990
+          cmake -S /tmp/whisper -B /tmp/whisper/build -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_TESTS=OFF > /dev/null
+          cmake --build /tmp/whisper/build -j 4 --target whisper-cli > /dev/null
+          sudo apt-get install -y -q ffmpeg > /dev/null
+      - name: Compare models
+        run: python3 scripts/speech-bench.py /tmp/whisper/build/bin/whisper-cli
