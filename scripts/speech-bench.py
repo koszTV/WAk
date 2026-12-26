@@ -63,7 +63,7 @@ def main(cli):
                 args = [cli, "-m", path, "-f", wav, "-l", "pl", "-nt", "-t", "4", "-sns"]
                 if short:  # less padding after a short message
                     args += ["-ac", str(min(1500, math.ceil(seconds * 50) + 128))]
-                run = subprocess.run(args, capture_output=True, text=True)
+                run = subprocess.run(args, capture_output=True, text=True, errors="replace")
                 heard = run.stdout.strip().replace("\n", " ")
                 spent = {k: float(v) for k, v in re.findall(r"(\w+) time =\s+([\d.]+) ms", run.stderr)}
                 ms += spent.get("total", 0) - spent.get("load", 0)
