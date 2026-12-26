@@ -97,7 +97,8 @@ internal class SpeechFeature(private val activity: MainActivity, private val web
         if (!model.roomFor()) { toast("Za mało miejsca w telefonie: potrzeba około ${model.megabytes + 100} MB"); return }
         send("model", percent = 0)
         Thread({
-            val problem = runCatching { model.download { send("model", percent = it.coerceAtMost(99)) } }.exceptionOrNull()
+            val problem = runCatching { model.download { send("model", percent = it.coerceAtMost(99)) }
+                model.prepare { from, to -> SpeechToText.rewrite(from, to) {} } }.exceptionOrNull()
             if (problem == null) {
                 (if (model === exact) fast else exact).remove()
                 send("model", percent = 100)

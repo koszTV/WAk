@@ -57,6 +57,11 @@ class SpeechRecognitionTest {
         assertTrue(model.ready)
         log("model ${model.megabytes} MB in ${(SystemClock.elapsedRealtime() - began) / 1000}s, checksum right; libraries: " + java.io.File(app.applicationInfo.nativeLibraryDir).list()?.joinToString())
 
+        val rewriting = SystemClock.elapsedRealtime()
+        val quick = model.prepare { from, to -> SpeechToText.rewrite(from, to) {} }
+        assertTrue("rewritten on the phone: ${quick.name} ${quick.length()}", quick.name.endsWith("-quick.bin") && !model.file.exists() && model.ready)
+        log("rewritten in ${(SystemClock.elapsedRealtime() - rewriting) / 1000}s: ${quick.length()} bytes")
+
         val activity = instrumentation.startActivitySync(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         val page = MainActivity::class.java.getDeclaredField("webView").apply { isAccessible = true }.get(activity) as WebView
         try {

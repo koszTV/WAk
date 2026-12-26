@@ -39,6 +39,7 @@ internal class SpeechToText(context: Context, private val model: () -> SpeechMod
 
     fun shutdown() {
         stop()
+        if (SpeechNative.available) SpeechNative.stopConvert()
         runCatching { worker.execute { free() } }
         worker.shutdown()
     }
@@ -49,13 +50,14 @@ internal class SpeechToText(context: Context, private val model: () -> SpeechMod
         val result = runCatching {
             if (!hasSound(pcm)) return@runCatching Event(id, "done", 100, "")
             val chosen = model() ?: return@runCatching Event(id, "error", text = "open")
-            if (loaded != chosen.file.path) free()
+            val file = chosen.prepare { from, to -> rewrite(from, to) { tell(Event(id, "prepare", it)) } }
+            if (loaded != file.path) free()
             if (handle == 0L) {
-                shortage(chosen)?.let { return@runCatching Event(id, "error", text = it) }
+                shortage(file)?.let { return@runCatching Event(id, "error", text = it) }
                 tell(Event(id, "progress"))
-                handle = SpeechNative.open(chosen.file.path, app.applicationInfo.nativeLibraryDir)
+                handle = SpeechNative.open(file.path, app.applicationInfo.nativeLibraryDir)
                 if (handle == 0L) return@runCatching Event(id, "error", text = "open")
-                loaded = chosen.file.path
+                loaded = file.path
             }
             if (!start(id)) return@runCatching null
             val heard = SpeechNative.run(handle, pcm, language, hint, threads(), object : SpeechNative.Listener {
@@ -81,14 +83,17 @@ internal class SpeechToText(context: Context, private val model: () -> SpeechMod
     @Volatile var force = false
 
     /** What to tell the page when there is too little memory: free and needed megabytes. */
-    private fun shortage(model: SpeechModel): String? {
+    private fun shortage(model: File): String? {
         val now = memory(app)
-        if (force || enough(now.totalMem, now.availMem, now.lowMemory, model.bytes)) return null
-        return "memory:${now.availMem / 1_000_000}:${needed(model.bytes) / 1_000_000}"
+        if (force || enough(now.totalMem, now.availMem, now.lowMemory, model.length())) return null
+        return "memory:${now.availMem / 1_000_000}:${needed(model.length()) / 1_000_000}"
     }
 
     companion object {
         const val RATE = 16_000
+
+        fun rewrite(from: File, to: File, progress: (Int) -> Unit) = SpeechNative.available &&
+            SpeechNative.convert(from.path, to.path, object : SpeechNative.Listener { override fun onSpeech(percent: Int, text: ByteArray) = progress(percent) })
 
         private fun memory(context: Context) = ActivityManager.MemoryInfo().also {
             (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it)

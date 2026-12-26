@@ -114,6 +114,10 @@
       btn.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); openNote(); });
       header.insertBefore(btn, place || null);
     }
+    // Kolor jak sąsiednie ikonki, także po zmianie motywu.
+    const near = Array.from(header.querySelectorAll('button, [role="button"]')).filter(b => b !== btn && b.id !== "wak-back-btn" && b.querySelector("svg, [data-icon]") && !b.querySelector("span[title]") && b.offsetWidth).pop();
+    const color = near && getComputedStyle(near).color;
+    if (color && btn.dataset.color !== color) { btn.dataset.color = color; btn.style.color = color; }
     const has = find(chatNow()) ? "1" : "0";
     if (btn.dataset.has !== has) { btn.dataset.has = has; btn.setAttribute("aria-label", has === "1" ? "Otwórz notatkę o tej rozmowie" : "Dodaj notatkę do tej rozmowy"); }
   }

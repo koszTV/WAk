@@ -96,6 +96,9 @@ const press = id => document.querySelector('[data-id="' + id + '"] .pp').click()
   voice('false_1@c.us_G', 4); const G = audio['false_1@c.us_G']; press('false_1@c.us_G'); await until(() => ui() && !G.paused, 'G'); sent = []; press2(); await until(() => sent.some(p => p.last), 'G not sent'); const seventh = sent[0].id;
   const slow = window.setTimeout; window.setTimeout = (f, ms, ...rest) => slow(f, ms >= 100000 ? ms / 100 : ms, ...rest); G.pause(); await new Promise(ok => slow(ok, 4500)); check(ui() && text() === '', 'the bar left while the phone was still counting');
   say({ type: 'done', id: seventh, percent: 100, text: 'długa głosówka' }); check(text() === 'długa głosówka', 'no text after a long wait'); await new Promise(ok => slow(ok, 1000)); check(text() === 'długa głosówka', 'no time to read'); await new Promise(ok => slow(ok, 1800)); check(!ui(), 'the bar stays for ever'); window.setTimeout = slow;
+  // the one-time rewriting of the model says what it is
+  press('false_1@c.us_G'); await until(() => ui() && !G.paused, 'G again'); info.ready = true; say({ type: 'model', percent: 100 }); sent = []; press2(); await until(() => sent.some(p => p.last), 'G not sent again'); say({ type: 'prepare', id: sent[0].id, percent: 40 }); check(q('.read').textContent.includes('jeden raz') && q('.read').textContent.includes('40%'), 'rewriting not explained');
+  say({ type: 'done', id: sent[0].id, percent: 100, text: 'gotowe' }); check(text() === 'gotowe', 'after rewriting'); G.pause(); await wait(100);
   // view once is never read
   sent = []; press('false_1@c.us_C'); await wait(500); check(!sent.length && !ui(), 'view-once message read'); C.pause();
   document.body.setAttribute('data-result', 'pass');

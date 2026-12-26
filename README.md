@@ -119,7 +119,7 @@ Experimental call compatibility defaults to a system microphone variant: remove 
 
 ## WAk 1.1.9 — script update branch and outbound call diagnostics
 
-**Script updates** now come from `feature/wak-hub-v1.1`, the branch this APK is built from, instead of `main`, which still holds the 1.0.0 scripts. When the branch is merged, change `UPDATE_BRANCH` in `PluginPack.kt` to `main` in the same release. A downloaded pack is used only by the APK version that saved it: after an APK update WAk starts from the scripts bundled in the new APK, and you can check for a newer pack again. Plugin switches, custom scripts, pairing and WebView data are not touched.
+**Script updates** up to 1.1.22 came straight from this branch. Since 1.2.0 see "Store of add-ons" below.
 
 **Sprawdź sygnał w trakcie rozmowy** (experimental call mode only) additionally reports where captured audio goes: whether the page reads the microphone through a running audio context, whether an audio sender carries sound, and the RTP/data-channel byte rates over the measurement. It observes objects created by the page and returns fixed codes and numbers only; no addresses, SDP, recordings or extra connections. This is a diagnostic, not a microphone fix, and sent bytes do not prove that the other person hears you. No change to capture, routing, package ID or signing key.
 
@@ -246,6 +246,19 @@ From a phone recording of 1.1.18:
 ### New chat screen in Theme Studio (scripts only)
 
 The back arrow, the number pad and the circles **Nowa grupa / Nowy kontakt / Nowa społeczność** were missing from the editor. They now have own icons; the arrow follows "Wyjście z czatu" until it gets its own picture. Colours: **Ikony** for the arrow and number pad, **Kółka w nowym czacie** for the circles (contacts keep theirs). The clock next to the message box is also found when WhatsApp draws it without a button role. The technical report lists these screens (names of drawings only, no texts).
+
+## WAk 1.2.0 — store of add-ons, notes, quicker text
+
+**Store of add-ons.** The Hub is one screen with "Dodatki" (Wszystkie, Zainstalowane, Nowe) and "Ustawienia WAka". Each add-on shows its version, what is new and what it touches, and can be installed, opened, updated and removed on its own; the basic scripts are updated together. "Usuń" stops an add-on and keeps its data. Changes wait for one reload. New versions are looked up when the Hub is opened, never installed by themselves.
+
+- `scripts/sign-pack.sh` lists the scripts of one commit with SHA-256 sums and signs the list with the key of the APK. The delivery job writes it to the branch `wak-packs` only after all tests, when started with `publish_pack`. The app checks the signature against its own certificate, refuses older packs and packs that need a newer APK, then fetches the files from that commit and compares the sums.
+- The signature stops changed files and anyone who can only write to the repository. It does not stop someone who takes over the whole GitHub account, because the key is kept there as a secret. Use two-step login.
+- "Z czego korzysta" is information, not a lock: every add-on runs in the page and could read it. The store carries only add-ons of this repository.
+- `List.json` has new optional fields: `icon`, `version`, `changes`, `uses`. Raise `version` and write `changes` whenever an add-on changes.
+
+**Notes** (`chat-notes.js`). A private note for each chat, opened with the sheet of paper in the header, and a list with search, copy out and copy in. Notes are tied to the identifier of the chat (number and @lid), never to the name. They are kept by the app (`PluginStorage`, `WAk.storeGet/storeSet`), so logging out of WhatsApp does not remove them; they are left out of system backups.
+
+**Quicker text.** The published speech files have no quick instructions on ARM. After the download the phone rewrites them once (`convert.h`, q5_0 to q4_0, q5_1 to q8_0) and deletes the original; files already on the phone are rewritten at the next use, without a new download. If that fails, the original is used. `scripts/speech-speed.py` measures it on an ARM server.
 
 ## Voice+ (scripts only)
 

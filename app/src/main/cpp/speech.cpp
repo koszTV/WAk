@@ -6,9 +6,11 @@
 #include <string>
 #include <vector>
 #include "ggml-backend.h"
+#include "convert.h"
 #include "listen.h"
 
 static std::atomic<bool> stop_requested{false};
+static std::atomic<bool> stop_convert{false};
 
 struct Listener { JNIEnv *env; jobject target; jmethodID progress; std::string text; int last = -1; };
 
@@ -94,4 +96,25 @@ Java_com_wak_app_SpeechNative_run(JNIEnv *env, jobject, jlong handle, jbyteArray
     try { result = whisper_full(ctx, params, samples.data(), (int) samples.size()); } catch (...) {}
     if (result != 0 || stop_requested || env->ExceptionCheck()) return nullptr;
     return bytes_of(env, listener.text);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_wak_app_SpeechNative_stopConvert(JNIEnv *, jobject) { stop_convert = true; }
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_wak_app_SpeechNative_convert(JNIEnv *env, jobject, jstring from, jstring to, jobject target) {
+    Listener listener{env, target, env->GetMethodID(env->GetObjectClass(target), "onSpeech", "(I[B)V"), {}};
+    if (!listener.progress) return JNI_FALSE;
+    const char *a = env->GetStringUTFChars(from, nullptr), *b = env->GetStringUTFChars(to, nullptr);
+    stop_convert = false;
+    bool done = false;
+    try {
+        done = convert_model(a, b, [&](int percent) {
+            if (percent != listener.last) { listener.last = percent; report(&listener, percent); }
+            return !stop_convert && !env->ExceptionCheck();
+        });
+    } catch (...) {}
+    env->ReleaseStringUTFChars(from, a);
+    env->ReleaseStringUTFChars(to, b);
+    return done ? JNI_TRUE : JNI_FALSE;
 }

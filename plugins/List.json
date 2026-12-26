@@ -139,9 +139,9 @@
     "optional": true,
     "enabled": true,
     "icon": "🎤",
-    "version": "1.4",
+    "version": "1.5",
     "uses": "Czyta głosówkę dopiero, gdy chcesz tekst. Nagranie i tekst nie opuszczają telefonu.",
-    "changes": "Pasek czeka, aż telefon skończy liczyć. Lista podnosi się nad paskiem."
+    "changes": "„Tekst” liczy kilka razy szybciej. Pasek czeka, aż telefon skończy, i nie zasłania ostatniej wiadomości."
   },
   {
     "name": "Notatki",

@@ -44,6 +44,24 @@ class SpeechTest {
         assertFalse(m.ready); assertEquals(0, m.file.parentFile!!.listFiles()!!.size)
     }
 
+    @Test fun quickFileReplacesTheDownloadedOneOnlyWhenComplete() {
+        val folder = File(temp.root, "speech")
+        fun fresh() = SpeechModel(folder, "Test", "https://example.test/m", sum, content.size.toLong(), 5)
+        val m = fresh()
+        m.download({ _, _ -> ByteArrayInputStream(content) to false }) {}
+        assertTrue(m.needsWork)
+        assertEquals("failed: the downloaded file does the job", m.file, m.prepare { _, to -> to.writeText("abc"); false })
+        assertTrue(m.ready && m.file.exists()); assertFalse("not tried again and again", m.needsWork)
+        val again = fresh()
+        assertEquals("wrong size", again.file, again.prepare { _, to -> to.writeText("abc"); true })
+        val third = fresh()
+        val quick = third.prepare { from, to -> assertTrue(from.exists()); to.writeText("12345"); true }
+        assertEquals("12345", quick.readText()); assertFalse(third.file.exists()); assertTrue(third.ready)
+        assertEquals(quick, third.prepare { _, _ -> fail("already done"); false })
+        assertEquals(1, folder.listFiles()!!.size)
+        third.remove(); assertFalse(third.ready); assertEquals(0, folder.listFiles()!!.size)
+    }
+
     @Test fun oneModelDoesNotTouchTheOther() {
         val folder = File(temp.root, "speech")
         val a = model(); val b = SpeechModel(folder, "B", "https://example.test/b", "1" + sum.drop(1), content.size.toLong())

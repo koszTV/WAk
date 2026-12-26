@@ -74,7 +74,8 @@ internal class WakHubDialog(
             setOnClickListener { if (!busy) { dialog?.dismiss(); onApply() } }
         }
         tabs = listOf("Dodatki", "Ustawienia WAka").mapIndexed { i, title ->
-            pill(title) { if (settings != (i == 1)) { settings = i == 1; scroll.scrollTo(0, 0); draw() } }
+            pill(title, 15f) { if (settings != (i == 1)) { settings = i == 1; scroll.scrollTo(0, 0); draw() } }
+                .apply { layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = if (i == 0) 0 else dp(8) } }
         }
         val root = column().apply {
             setBackgroundColor(Color.parseColor("#090D1A"))
@@ -136,11 +137,11 @@ internal class WakHubDialog(
         val news = news()
         val waiting = news?.addons.orEmpty().associateBy { it.file }
         val mine = pack.entries.filter { it.optional }
-        val offers = mine.map { Offer(it, waiting[it.file]) } + waiting.values.filter { n -> mine.none { it.file == n.file } }.map { Offer(null, it) }
+        val offers = mine.sortedByDescending { isOn(it) }.map { Offer(it, waiting[it.file]) } + waiting.values.filter { n -> mine.none { it.file == n.file } }.map { Offer(null, it) }
 
         page.addView(row().apply {
             setPadding(0, 0, 0, dp(4))
-            for (s in Shelf.values()) addView(pill(if (s == Shelf.NEWS && (news?.count ?: 0) > 0) "${s.title} (${news!!.count})" else s.title, 13f) {
+            for (s in Shelf.values()) addView(pill(if (s == Shelf.NEWS && (news?.count ?: 0) > 0) "${s.title}\u00a0(${news!!.count})" else s.title, 13f) {
                 shelf = s; expanded = null; scroll.scrollTo(0, 0); draw()
             }.apply { mark(s == shelf) })
         })
@@ -184,7 +185,7 @@ internal class WakHubDialog(
         }
         block.addView(row().apply {
             addView(badge(entry.icon.ifBlank { "🧩" }))
-            addView(texts(entry.name + (if (o.mine != null && o.next != null) "  ●" else ""), entry.description))
+            addView(texts(entry.name + (if (o.mine != null && o.next != null) "  ●" else ""), entry.description, if (open) 20 else 2))
             addView(when {
                 o.mine == null -> small("Zainstaluj") { install(setOf(entry.file), false, entry.file) }
                 !on -> small("Zainstaluj") { store.setRemotePluginEnabled(entry.file, true); draw() }
@@ -351,8 +352,9 @@ internal class WakHubDialog(
         gravity = Gravity.CENTER
         isClickable = true; isFocusable = true
         minHeight = dp(44)
-        setPadding(dp(14), 0, dp(14), 0)
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)).apply { rightMargin = dp(8) }
+        maxLines = 1
+        setPadding(dp(12), 0, dp(12), 0)
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)).apply { rightMargin = dp(6) }
         setOnClickListener { if (!busy) click() }
     }
 
@@ -372,10 +374,10 @@ internal class WakHubDialog(
         layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply { rightMargin = dp(12) }
     }
 
-    private fun texts(title: String, subtitle: String) = column().apply {
+    private fun texts(title: String, subtitle: String, lines: Int = 20) = column().apply {
         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         addView(label(title, 15f, true))
-        if (subtitle.isNotBlank()) addView(label(subtitle, 12.5f))
+        if (subtitle.isNotBlank()) addView(label(subtitle, 12.5f).apply { maxLines = lines; ellipsize = android.text.TextUtils.TruncateAt.END })
     }
 
     private fun card() = row().apply {

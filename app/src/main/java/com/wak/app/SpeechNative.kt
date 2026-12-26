@@ -14,5 +14,8 @@ internal object SpeechNative {
     /** [arm] allows the next run; [stop] ends the current one. */
     external fun arm()
     external fun stop()
+    /** See convert.h; the listener only gets percents. Returning after [stopConvert] leaves an unfinished file. */
+    external fun convert(from: String, to: String, listener: Listener): Boolean
+    external fun stopConvert()
     external fun run(handle: Long, pcm: ByteArray, language: String, hint: String, threads: Int, listener: Listener): ByteArray?
 }

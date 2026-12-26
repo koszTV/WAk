@@ -278,6 +278,7 @@
       return;
     }
     if (!e.id || e.id !== job) return;
+    if (e.type === "prepare") { texts.set(e.id, { status: "work", prepare: true, percent: e.percent, text: "" }); since = performance.now(); draw(); return; }
     if (e.type === "error") { fail(e.id, e.text); return; }
     if (inCall()) { window.WAk.speechStop(); fail(e.id, "call"); return; }
     const done = e.type === "done";
@@ -380,7 +381,7 @@
     // Bez zbędnej podmiany, bo znikałoby zaznaczenie.
     if (ui.words.textContent !== text) { ui.words.textContent = text; if (item?.status === "work") ui.words.scrollTop = ui.words.scrollHeight; }
     ui.step.textContent = (own ? "" : "Poprzednia głosówka · ") + (fetching ? "Pobieram plik rozpoznawania: " + loading + "%"
-      : item.status === "work" ? "Zamieniam na tekst… " + (item.percent > 0 && item.percent < 100 ? item.percent + "% · " : "") + Math.round((performance.now() - since) / 1000) + " s"
+      : item.prepare ? "Przyspieszam rozpoznawanie, tylko ten jeden raz… " + item.percent + "%" : item.status === "work" ? "Zamieniam na tekst… " + (item.percent > 0 && item.percent < 100 ? item.percent + "% · " : "") + Math.round((performance.now() - since) / 1000) + " s"
       : item.status === "done" && item.text ? "Może zawierać błędy · trwało " + item.took + " s" : "");
     ui.copy.hidden = !(item?.status === "done" && item.text);
     ui.force.hidden = !(own && item?.kind === "memory" && engine()?.force);

@@ -249,7 +249,7 @@ internal class PluginPackRepository(private val context: Context) {
             setRequestProperty("Cache-Control", "no-cache")
         }
         return try {
-            require(conn.responseCode == 200) { "GitHub HTTP ${conn.responseCode}" }
+            require(conn.responseCode == 200) { "serwer odpowiedział błędem ${conn.responseCode}" }
             conn.inputStream.use { readBounded(it, limit) }
         } finally {
             conn.disconnect()

@@ -101,14 +101,14 @@ class StoreTest {
             hub.javaClass.getDeclaredField("candidate").apply { isAccessible = true }.set(hub, PluginPack("d".repeat(40), pack.catalog, fresh))
             hub.javaClass.getDeclaredField("status").apply { isAccessible = true }.set(hub, "")
         }
-        tap("Nowe"); assertTrue(texts().toString(), texts().any { it == "Nowe (2)" } && "Przykład" in texts() && "Theme Studio" !in texts())
+        tap("Nowe"); assertTrue(texts().toString(), texts().any { it == "Nowe\u00a0(2)" } && "Przykład" in texts() && "Theme Studio" !in texts())
         views().first { it.contentDescription?.startsWith("Voice+.") == true }.let { card -> main { card.performClick() } }
         SystemClock.sleep(400L)
         assertTrue(texts().toString(), texts().any { it.endsWith("→ 9.9") } && "Szybszy tekst." in texts())
         picture("nowe")
         tapOn("Przykład", "Zainstaluj")
         until(10, "installed") { field<PluginPack>(hub, "pack").entries.any { it.file == "demo.js" } }
-        assertEquals("only the chosen one", "1.4", field<PluginPack>(hub, "pack").entries.first { it.file == "voice-plus.js" }.version)
+        assertEquals("only the chosen one", "1.5", field<PluginPack>(hub, "pack").entries.first { it.file == "voice-plus.js" }.version)
         assertTrue("reload offered", texts().any { it.startsWith("Zastosuj zmiany") })
 
         // remove and put back; the switch is remembered, data stay
