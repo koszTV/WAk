@@ -158,11 +158,14 @@ class BackgroundDeliveryTest {
     @Test fun keyboardStaysAfterSending() {
         val mock = """<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>body{margin:0}#app>div,.ws{display:flex;height:100vh;flex:1}.rail{width:64px}.col{height:100%;flex:0 0 40%}.r{flex:1}footer button{width:52px;height:52px}</style></head><body><div id="app"><div>
             <header class="rail"><button aria-label="Czaty" aria-selected="true"><span data-icon="chats"></span></button><button aria-label="Połączenia"><span data-icon="calls"></span></button><button aria-label="Ustawienia"><span data-icon="settings"></span></button></header><div class="ws"><div class="col"><div id="side"><header>WhatsApp</header><div id="pane-side"><div role="listitem">Ola</div></div></div></div>
-            <div class="col r"><div id="main" style="display:flex;flex-direction:column;height:100%"><header style="height:60px"><div role="button"><span title="Ola">Ola</span></div></header><div role="application" style="flex:1"><div role="row"><div data-id="false_1@c.us_A">Hej</div></div></div>
-            <footer style="display:flex;height:62px"><button id="other" aria-label="Inny">i</button><div contenteditable="true" role="textbox" style="flex:1;min-height:44px"></div><button id="send" aria-label="Wyślij"><span data-icon="send">s</span></button></footer></div></div></div></div></div>
-            <script>window.sent=[];const box=document.querySelector('footer [contenteditable]');document.getElementById('send').onclick=()=>{sent.push(box.textContent);box.textContent='';box.focus()}</script></body></html>"""
+            <template><div class="col r"><div id="main" style="display:flex;flex-direction:column;height:100%"><header style="height:60px"><div role="button"><span title="Ola">Ola</span></div></header><div role="application" style="flex:1"><div role="row"><div data-id="false_1@c.us_A">Hej</div></div></div>
+            <footer style="display:flex;height:62px"><button id="other" aria-label="Inny">i</button><div contenteditable="true" role="textbox" style="flex:1;min-height:44px"></div><button id="send" aria-label="Wyślij"><span data-icon="send">s</span></button></footer></div></div></template></div></div></div>
+            <script>window.sent=[];document.querySelector('[role=listitem]').onclick=()=>{if(document.getElementById('main'))return;document.querySelector('.ws').append(document.querySelector('template').content.cloneNode(true));const box=document.querySelector('footer [contenteditable]');document.getElementById('send').onclick=()=>{sent.push(box.textContent);box.textContent='';box.focus()}}</script></body></html>"""
         main { page(activity).loadDataWithBaseURL("https://web.whatsapp.com/", mock, "text/html", "utf-8", "https://web.whatsapp.com/") }
-        until(60, "mock chat with add-ons") { js(page(activity), "document.documentElement.classList.contains('wak-mode-chat')&&!!document.querySelector('#send')") == "true" }
+        until(60, "mock list with add-ons") { js(page(activity), "document.documentElement.classList.contains('wak-mode-list')") == "true" }
+        SystemClock.sleep(2000L)
+        tapElement("#pane-side [role=listitem]")
+        until(30, "mock chat") { js(page(activity), "document.documentElement.classList.contains('wak-mode-chat')&&!!document.querySelector('#send')") == "true" }
         SystemClock.sleep(4000L)
         tapElement("footer [contenteditable]")
         until(20, "keyboard opened") { keyboard() > 200 }
