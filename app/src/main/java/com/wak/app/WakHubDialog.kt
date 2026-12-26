@@ -165,7 +165,7 @@ internal class WakHubDialog(
             }
         }
         visible.forEach { page.addView(offer(it)) }
-        if (visible.isEmpty() && !(shelf == Shelf.NEWS && news?.count ?: 0 > 0)) page.addView(note(when (shelf) {
+        if (visible.isEmpty() && !(shelf == Shelf.NEWS && (news?.count ?: 0) > 0)) page.addView(note(when (shelf) {
             Shelf.NEWS -> if (candidate == null && status.isNotEmpty()) "Nie wiem jeszcze, czy jest coś nowego." else "Masz najnowsze wersje."
             else -> "Nie masz żadnych dodatków. Znajdziesz je w „Wszystkie”."
         }))
