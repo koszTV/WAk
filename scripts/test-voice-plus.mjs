@@ -1,0 +1,90 @@
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { spawn, spawnSync } from 'node:child_process';
+import assert from 'node:assert/strict';
+
+// Real audio playback in a mock chat. The page's players are not attached to the document,
+// as a web app may do. No WhatsApp session, no real recordings.
+const source = readFileSync(new URL('../plugins/voice-plus.js', import.meta.url), 'utf8');
+const entry = JSON.parse(readFileSync(new URL('../plugins/List.json', import.meta.url), 'utf8')).find(p => p.file === 'voice-plus.js');
+assert.ok(entry.optional && entry.tool);
+assert.ok(!/fetch\(|XMLHttpRequest|sendBeacon|WebSocket|saveBase64File|MediaRecorder|captureStream|createMediaElementSource/.test(source), 'Voice+ must not read, save or send recordings');
+const code = source.replaceAll('</script', '<\\/script');
+const html = `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><div id="app"><div id="main"><header style="height:60px">Ola</header><div id="list"></div><footer style="position:fixed;bottom:0;height:60px;width:100%"><div contenteditable="true" id="box">x</div></footer></div></div>
+<script>
+const wait = ms => new Promise(r => setTimeout(r, ms)), check = (ok, why) => { if (!ok) throw Error(why); };
+const until = async (fn, why, ms = 6000) => { const end = performance.now() + ms; while (performance.now() < end) { if (fn()) return; await wait(30); } throw Error(why); };
+function wav(seconds) { const n = 8000 * seconds, b = new DataView(new ArrayBuffer(44 + n)), s = (o, t) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+  s(0, 'RIFF'); b.setUint32(4, 36 + n, true); s(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, 8000, true); b.setUint32(28, 8000, true); b.setUint16(32, 1, true); b.setUint16(34, 8, true); s(36, 'data'); b.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) b.setUint8(44 + i, 128); return URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' })); }
+const audio = {}, delay = {};
+function voice(id, seconds, once) { const d = document.createElement('div'); d.setAttribute('role', 'row'); d.innerHTML = '<div data-id="' + id + '"><button class="pp"><span data-icon="audio-play">p</span></button><button class="sp">1x</button>' + (once ? '<span data-icon="view-once-1"></span>' : '') + '</div>'; list.append(d);
+  const a = audio[id] = new Audio(wav(seconds)), i = d.querySelector('[data-icon]');
+  a.addEventListener('play', () => i.setAttribute('data-icon', 'audio-pause')); a.addEventListener('pause', () => i.setAttribute('data-icon', 'audio-play'));
+  d.querySelector('.pp').onclick = () => { if (a.paused) setTimeout(() => { a.playbackRate = 1; a.play(); }, delay[id] || 0); else a.pause(); };
+  d.querySelector('.sp').onclick = () => { a.playbackRate = 1.5; }; return d; }
+const KEY = 'wak_voice_plus_v1', stored = () => JSON.parse(localStorage.getItem(KEY) || '{}');
+localStorage.setItem(KEY, '{"speed":99,"resume":"x","at":{"bad id":[5,1],"abcdef1":["x",2]}}');
+window.toasts = []; window.WAk = { toast: t => toasts.push(t) };
+</script><script>try{${code}}catch(e){window.failed=e.message}</script><script>
+const ui = () => document.getElementById('wak-voice-plus')?.shadowRoot, q = s => ui()?.querySelector(s), near = (a, b, d = 0.7) => Math.abs(a - b) < d;
+const press = id => document.querySelector('[data-id="' + id + '"] .pp').click();
+(async () => { try {
+  check(!window.failed, window.failed); check(!ui(), 'bar without a voice message');
+  const ding = new Audio(wav(1)); await ding.play(); await wait(200); check(!ui(), 'notification sound recognised as a voice message');
+  voice('false_1@c.us_A', 40); voice('false_1@c.us_B', 30); voice('false_1@c.us_C', 30, true); voice('false_1@c.us_D', 1); voice('false_1@c.us_E', 30);
+  const A = audio['false_1@c.us_A'], B = audio['false_1@c.us_B'];
+  press('false_1@c.us_A'); await until(() => ui() && !A.paused, 'bar not shown'); check(A.playbackRate === 1, 'speed changed without being asked');
+  await until(() => A.currentTime > 0.1, 'not playing');
+  let t = A.currentTime; q('[data-jump="10"]').click(); check(near(A.currentTime, t + 10), '+10'); q('[data-jump="5"]').click(); check(near(A.currentTime, t + 15), '+5');
+  q('[data-jump="-5"]').click(); check(near(A.currentTime, t + 10), '-5'); q('[data-jump="-10"]').click(); q('[data-jump="-10"]').click(); check(A.currentTime < 0.5, 'below zero');
+  box.focus(); const md = new MouseEvent('mousedown', { bubbles: true, cancelable: true, composed: true }); q('[data-jump="5"]').dispatchEvent(md); check(md.defaultPrevented, 'bar takes the cursor from the message box');
+  q('[data-act=speed]').click(); q('[data-speed="3"]').click(); check(A.playbackRate === 3 && A.preservesPitch && stored().speed === 3, 'speed 3');
+  A.playbackRate = 1; await until(() => A.playbackRate === 3, 'page reset the speed'); q('[data-speed="0.5"]').click(); check(A.playbackRate === 0.5, 'speed 0.5');
+  await wait(100); document.querySelector('[data-id="false_1@c.us_A"] .sp').click(); await wait(200); check(A.playbackRate === 1.5 && stored().speed === 1.5, "WhatsApp's own speed button ignored");
+  q('[data-act=done]').click();
+  q('[data-jump="10"]').click(); q('[data-jump="10"]').click(); q('.main').click(); await until(() => A.paused, 'pause'); await wait(150); const left = A.currentTime;
+  const keys = Object.keys(stored().at); check(keys.length === 1 && /^[a-z0-9]+$/.test(keys[0]) && !localStorage.getItem(KEY).includes('c.us') && !localStorage.getItem(KEY).includes('bad'), 'place not stored under a digest');
+  // another message, then back: new player, same message
+  press('false_1@c.us_B'); await until(() => !B.paused && B.playbackRate === 1.5, 'speed not kept for the next message'); B.pause();
+  const old = A.src; A.currentTime = 0; await wait(200); press('false_1@c.us_A'); await until(() => near(A.currentTime, left - 1, 1.2), 'not resumed: ' + A.currentTime + ' / ' + left);
+  check(!q('.note').hidden && q('.note').textContent.includes('Wznowiono'), 'no note about resuming'); q('[data-act=begin]').click(); check(A.currentTime < 0.6, 'from the beginning');
+  A.pause(); await wait(100);
+  // slow download
+  delay['false_1@c.us_E'] = 3200; press('false_1@c.us_E'); await until(() => !audio['false_1@c.us_E'].paused && audio['false_1@c.us_E'].playbackRate === 1.5, 'slow download', 6000); audio['false_1@c.us_E'].pause(); await wait(50);
+  // view once: no bar, no speed, nothing stored
+  const before = localStorage.getItem(KEY); press('false_1@c.us_C'); await wait(500); const C = audio['false_1@c.us_C']; check(!C.paused && !ui() && C.playbackRate === 1 && localStorage.getItem(KEY) === before, 'view-once message touched'); C.pause();
+  // short one plays to the end and the bar goes away; next starts by itself
+  press('false_1@c.us_D'); await until(() => audio['false_1@c.us_D'].ended, 'short'); await wait(200); B.currentTime = 0; B.play(); await until(() => B.playbackRate === 1.5 && ui(), 'automatic next message'); B.pause();
+  window.__wakCallAudioTraceV1 = () => ({ inCall: true }); await wait(2600); press('false_1@c.us_A'); await wait(400); check(!A.paused && A.playbackRate === 1, 'audio touched during a call'); A.pause(); await wait(50);
+  delete window.__wakCallAudioTraceV1;
+  check(window.__wakHubTools['voice-plus.js']() === true && !q('.panel').hidden, 'settings from the Hub'); q('[data-act=native]').click(); check(stored().speed === null, 'back to WhatsApp speed');
+  const low = q('[data-set=low]'); low.click(); check(stored().low === true && q('.box').getBoundingClientRect().bottom <= innerHeight - 60, 'bar at the bottom covers the message box');
+  q('[data-act=forget]').click(); check(!Object.keys(stored().at).length && toasts.length === 1, 'forget'); q('[data-act=done]').click();
+  document.body.setAttribute('data-result', 'pass');
+} catch (e) { document.body.setAttribute('data-result', 'fail'); document.body.setAttribute('data-reason', e.message); } fetch('/done'); })();
+</script><img src="/hold"></body></html>`;
+
+const dir = mkdtempSync(join(tmpdir(), 'wak-voice-'));
+try {
+  let hold = null, done = false;
+  const server = createServer((req, res) => {
+    if (req.url === '/hold') { if (done) res.end(); else hold = res; return; }
+    if (req.url === '/done') { done = true; res.end(); hold?.end(); return; }
+    res.setHeader('content-type', 'text/html; charset=utf-8'); res.end(req.url === '/' ? html : '');
+  });
+  await new Promise(ok => server.listen(0, '127.0.0.1', ok));
+  const browser = [process.env.CHROMIUM_BIN, 'chromium', 'google-chrome', 'google-chrome-stable', 'chromium-browser'].filter(Boolean).find(c => spawnSync(c, ['--version'], { stdio: 'ignore' }).status === 0);
+  assert.ok(browser, 'Install Chromium or set CHROMIUM_BIN');
+  const child = spawn(browser, ['--headless', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--disable-background-networking', '--no-first-run', '--autoplay-policy=no-user-gesture-required', '--mute-audio',
+    '--window-size=500,860', '--user-data-dir=' + join(dir, 'profile'), '--dump-dom', `http://127.0.0.1:${server.address().port}/`], { stdio: ['ignore', 'pipe', 'ignore'] });
+  let out = '';
+  child.stdout.setEncoding('utf8').on('data', part => { out += part; });
+  const limit = setTimeout(() => child.kill('SIGKILL'), 60000);
+  await new Promise(ok => child.on('close', ok));
+  clearTimeout(limit); server.close(); server.closeAllConnections();
+  assert.match(out, /<body[^>]*data-result="pass"/, (/<body[^>]*>/.exec(out) || ['no page'])[0]);
+  console.log('Voice+: real playback at 0.5-3x, jumps, resuming, slow downloads and automatic next message; view-once and call audio untouched, only digests stored.');
+} finally { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }

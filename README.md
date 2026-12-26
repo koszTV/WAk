@@ -246,3 +246,12 @@ From a phone recording of 1.1.18:
 ### New chat screen in Theme Studio (scripts only)
 
 The back arrow, the number pad and the circles **Nowa grupa / Nowy kontakt / Nowa społeczność** were missing from the editor. They now have own icons; the arrow follows "Wyjście z czatu" until it gets its own picture. Colours: **Ikony** for the arrow and number pad, **Kółka w nowym czacie** for the circles (contacts keep theirs). The clock next to the message box is also found when WhatsApp draws it without a button role. The technical report lists these screens (names of drawings only, no texts).
+
+## Voice+ (scripts only)
+
+New optional add-on `voice-plus.js`, on by default; settings in WAk Hub under "Ustawienia głosówek".
+
+- A bar appears while a voice message plays: ±5 and ±10 seconds, pause, position, speed 0.5–3× with the pitch kept. The chosen speed stays for the next messages; WhatsApp's own speed button still works.
+- Resuming: a message of at least 10 seconds continues one second before the place where it was left, with "Od początku" next to it. Up to 300 places are kept on the phone as digests of message ids with a second and a date.
+- It controls the player the page already uses. Recordings are not read, copied, changed or sent. View-once voice messages, notification sounds and call audio are left alone.
+- `scripts/test-voice-plus.mjs` plays real audio in a mock chat. Whether WhatsApp Web plays voice messages through an ordinary audio element is not confirmed on the phone; if it does not, the bar simply never appears.

@@ -55,5 +55,13 @@
     "tool": "Otwórz edytor wyglądu",
     "optional": true,
     "enabled": true
+  },
+  {
+    "name": "Voice+ 🎤",
+    "file": "voice-plus.js",
+    "description": "Głosówki: prędkość 0,5–3×, przewijanie o 5 i 10 sekund i wznawianie od miejsca, w którym skończyłeś",
+    "tool": "Ustawienia głosówek",
+    "optional": true,
+    "enabled": true
   }
 ]
