@@ -262,6 +262,8 @@ New optional add-on `voice-plus.js`, on by default; settings in WAk Hub under "U
 - The model is fetched once, only after a native question that names the size and warns about mobile data. Fixed revision, SHA-256 checked, broken downloads continue, kept out of backups, removable.
 - Two models, measured on 40 public Polish recordings (FLEURS) squeezed to 16 kbit/s Opus: "Szybki" (190 MB) 20 % wrong words, "Dokładny" (574 MB) 8 % and about four times slower.
 - The accurate model is offered only on phones with 6 GB of memory or more, and is not opened when little memory is free: on a 4 GB emulator it starved the WhatsApp page.
-- Options: text straight away for every voice message; other languages. Limit 15 minutes. View-once messages are never read; nothing runs during a call.
+- Swear words (1.1.21): on its own Whisper writes a similar polite word ("górna" for "gówno"), most often when it is said without a sentence around it. Voice+ gives the engine a short introduction with such words and corrects a few non-words ("główno", "kuj z tym"). Measured in `scripts/speech-swear.py`: nothing invented in ordinary sentences, but a single "górna" may become "gówno". Extra weight for a list of words was tried and dropped: it turned "krowa" and "kurtka" into swear words.
+- WhatsApp plays a short sound after a voice message. It is no longer taken for the next message, and the text stays on the bar when the next message starts by itself.
+- Options: text straight away for every voice message; other languages; swear words (on by default). Limit 15 minutes. View-once messages are never read; nothing runs during a call.
 - Release APKs contain arm64 only. x86_64 is built for the emulator tests, `SpeechRecognitionTest` goes the whole way from an Ogg/Opus recording in the page to the text.
 - Speed on the owner's phone is not measured yet; the bar shows how long each message took.

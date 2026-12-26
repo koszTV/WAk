@@ -36,7 +36,7 @@ internal class SpeechFeature(private val activity: MainActivity, private val web
         if (!ID.matches(id) || base64.length > 2_000_000 || !SpeechNative.available) return
         if (ready == null) { send("model", percent = -1); return }
         val part = runCatching { Base64.decode(base64, Base64.DEFAULT) }.getOrNull() ?: return
-        engine.add(id, part, last, if (language == "auto") "auto" else "pl", hint.take(4000))
+        engine.add(id, part, last, if (language == "auto") "auto" else "pl", hint.take(400))
     }
 
     fun stop() = engine.stop()

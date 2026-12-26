@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <vector>
 #include "../app/src/main/cpp/listen.h"
 
 static std::string read(const char *path) { std::ifstream f(path, std::ios::binary); return {std::istreambuf_iterator<char>(f), {}}; }
@@ -19,7 +20,7 @@ int main(int argc, char **argv) {
         const size_t at = wav.find("data") + 8;
         std::vector<float> samples;
         for (size_t p = at; p + 1 < wav.size(); p += 2) samples.push_back((int16_t) ((uint8_t) wav[p] | (uint8_t) wav[p + 1] << 8) / 32768.0f);
-        Listen listen(ctx, "pl", hint, atoi(argv[3]));
+        Listen listen("pl", hint, atoi(argv[3]));
         std::string text;
         if (whisper_full(ctx, listen.params, samples.data(), (int) samples.size()) == 0)
             for (int s = 0; s < whisper_full_n_segments(ctx); s++) text += whisper_full_get_segment_text(ctx, s);

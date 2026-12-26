@@ -64,7 +64,7 @@ Java_com_wak_app_SpeechNative_run(JNIEnv *env, jobject, jlong handle, jbyteArray
     if (!listener.progress) return nullptr;
 
     const char *lang = env->GetStringUTFChars(language, nullptr), *words = env->GetStringUTFChars(hint, nullptr);
-    Listen listen(ctx, lang, words, threads);
+    Listen listen(lang, words, threads);
     env->ReleaseStringUTFChars(language, lang);
     env->ReleaseStringUTFChars(hint, words);
     whisper_full_params &params = listen.params;

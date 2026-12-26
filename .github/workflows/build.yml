@@ -172,7 +172,7 @@ jobs:
       fail-fast: false
       matrix:
         model: [large-v3-turbo-q5_0, small-q5_1]
-        weights: ['0 0', '0 2', '0 4', '1 2', '2 2', '2 4', '3 3', '4 5']
+        mode: [none, hint]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -188,4 +188,4 @@ jobs:
           sudo apt-get update -q > /dev/null && sudo apt-get install -y -q ffmpeg > /dev/null
           pip install -q piper-tts==1.3.0
       - name: Compare
-        run: python3 -u scripts/speech-swear.py /tmp/speech-try ${{ matrix.model }} ${{ matrix.weights }}
+        run: python3 -u scripts/speech-swear.py /tmp/speech-try ${{ matrix.model }} ${{ matrix.mode }}

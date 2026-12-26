@@ -15,11 +15,11 @@
 
   // ------------------------------------------------------------- ustawienia
   const round = v => Math.round(v * 20) / 20;
-  const state = { speed: null, resume: true, low: false, bar: true, auto: false, other: false, at: {} };
+  const state = { speed: null, resume: true, low: false, bar: true, auto: false, other: false, swear: true, at: {} };
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || "{}");
     if (Number.isFinite(raw.speed) && raw.speed >= MIN && raw.speed <= MAX) state.speed = round(raw.speed);
-    for (const k of ["resume", "low", "bar", "auto", "other"]) if (typeof raw[k] === "boolean") state[k] = raw[k];
+    for (const k of ["resume", "low", "bar", "auto", "other", "swear"]) if (typeof raw[k] === "boolean") state[k] = raw[k];
     for (const [id, v] of Object.entries(raw.at && typeof raw.at === "object" ? raw.at : {}).slice(-KEEP))
       if (/^[a-z0-9]{6,14}$/.test(id) && Array.isArray(v) && v.every(Number.isFinite)) state.at[id] = v.slice(0, 2);
   } catch (_) {}
@@ -196,13 +196,11 @@
   const ERRORS = { long: "Ta głosówka jest za długa. Limit to 15 minut.", memory: "Za mało wolnej pamięci. Zamknij inne aplikacje albo wybierz szybki plik w ustawieniach głosówek.",
     open: "Plik rozpoznawania nie działa. Usuń go w ustawieniach głosówek i pobierz ponownie.", source: "Nie udało się odczytać tej głosówki.", call: "Podczas rozmowy nie zamieniam na tekst." };
 
-  // Bez tego silnik pisze podobne, grzeczne słowo („górna” zamiast „gówno”). Wagi zmierzone w scripts/speech-swear.py.
-  const EXPECT = {
-    talk: "Prywatna rozmowa, także z przekleństwami: kurwa, gówno, dupa, chuj, pierdolić, jebać, zajebiście, spierdalaj, skurwysyn.",
-    words: "gówno,gówna,gównem,gówniany,gówniarz,kurwa,kurwy,kurwę,kurwo,dupa,dupy,dupie,dupę,chuj,chuja,chuju,chujowo,chujowy,pierdolę,pierdoli,pierdolić,pierdolony,spierdalaj,spierdolił,wypierdalaj,jebać,jebie,jebany,jebane,zajebiście,zajebisty,wkurwia,wkurwiaj,wkurwiony,wyjebali,wyjebane,pojebane,pojebany,przejebane,skurwysyn",
-    start: "0", inside: "0"
-  };
-  const HINT = [EXPECT.talk, EXPECT.words, EXPECT.start, EXPECT.inside].join("\n");
+  // Bez tej podpowiedzi silnik pisze podobne, grzeczne słowo („górna” zamiast „gówno”). Zmierzone w scripts/speech-swear.py.
+  const HINT = "Prywatna rozmowa, także z przekleństwami: kurwa, gówno, dupa, chuj, pierdolić, jebać, zajebiście, spierdalaj, skurwysyn.";
+  /** Tylko to, co po polsku nic innego nie znaczy: „główno”, „kuj z tym”, „kój mnie to”. „Kuj żelazo” zostaje. */
+  const swears = text => text.replace(/(?<!\p{L})(g)ł(ówno)(?!\p{L})/giu, "$1$2")
+    .replace(/(?<!\p{L})k(?:u|ó|uu)j(?= (?:z (?:tym|nim|nią|nimi)|mnie to|mu w|ci w|jej w|wam w|im w|w dup|wie)(?!\p{L}))/giu, m => m[0] === "K" ? "Chuj" : "chuj");
 
   // Strona może zwolnić adres nagrania zaraz po wczytaniu, więc kilka ostatnich zostaje pod ręką.
   const blobs = new Map(), create = URL.createObjectURL;
@@ -259,7 +257,7 @@
         let text = "";
         for (let i = 0; i < raw.length; i += 8192) text += String.fromCharCode.apply(null, raw.subarray(i, i + 8192));
         const last = from + STEP >= sound.length;
-        if (info.hints && !state.other) window.WAk.speechAudioHint(key, btoa(text), last, "pl", HINT);
+        if (info.hints && !state.other && state.swear) window.WAk.speechAudioHint(key, btoa(text), last, "pl", HINT);
         else window.WAk.speechAudio(key, btoa(text), last, state.other ? "auto" : "pl");
         await new Promise(ok => setTimeout(ok, 0));
       }
@@ -279,6 +277,7 @@
     if (e.type === "error") { fail(e.id, e.text); return; }
     if (inCall()) { window.WAk.speechStop(); fail(e.id, "call"); return; }
     const done = e.type === "done";
+    if (state.swear) e.text = swears(e.text || "");
     if (done) job = "";
     texts.set(e.id, { status: done ? "done" : "work", percent: e.percent, text: e.text, took: Math.round((performance.now() - since) / 1000) });
     if (texts.size > 60) texts.delete(texts.keys().next().value);
@@ -337,7 +336,7 @@
     for (const n of ["pointerup", "pointercancel"]) track.addEventListener(n, () => { dragging = false; });
     track.addEventListener("keydown", e => { const s = { ArrowLeft: -5, ArrowRight: 5 }[e.key]; if (s && cur) { e.preventDefault(); seek(cur.el.currentTime + s); } });
     const range = make("input", { type: "range", min: MIN, max: MAX, step: 0.05, "aria-label": "Prędkość", oninput: e => choose(Number(e.target.value)) });
-    const check = (text, key, invert) => { const i = make("input", { type: "checkbox", "data-set": key, onchange: () => { state[key] = i.checked; save(); if (key === "auto" && i.checked) { if (!engine()?.ready) window.WAk.speechSetup(); else if (cur) toText(cur, false); } if (key === "other") { if (job) window.WAk.speechStop(); job = ""; texts.clear(); } draw(); } }); return make("label", {}, make("span", {}, text), i); };
+    const check = (text, key, invert) => { const i = make("input", { type: "checkbox", "data-set": key, onchange: () => { state[key] = i.checked; save(); if (key === "auto" && i.checked) { if (!engine()?.ready) window.WAk.speechSetup(); else if (cur) toText(cur, false); } if (key === "other" || key === "swear") { if (job) window.WAk.speechStop(); job = ""; texts.clear(); } draw(); } }); return make("label", {}, make("span", {}, text), i); };
     ui = {
       track, range,
       now: make("time"), all: make("time"),
@@ -356,7 +355,7 @@
       make("div", { class: "line" }, ui.now, track, ui.all, ui.say), ui.note, ui.read = make("div", { class: "read" }, ui.words, make("div", {}, ui.step, ui.copy)));
     ui.panel = make("div", { class: "panel" }, make("b", {}, "Prędkość głosówek"), make("div", { class: "chips" }, ...ui.chips), range,
       check("Wznawiaj tam, gdzie skończyłem", "resume"), check("Pasek na dole ekranu", "low"), check("Pokazuj pasek przy głosówkach", "bar"),
-      ui.speech = make("div", {}, check("Od razu pokazuj tekst głosówki", "auto"), check("Rozpoznawaj też inne języki", "other"), ui.model),
+      ui.speech = make("div", {}, check("Od razu pokazuj tekst głosówki", "auto"), check("Rozpoznawaj też inne języki", "other"), check("Zapisuj przekleństwa", "swear"), ui.model),
       make("div", { class: "foot" }, make("button", { type: "button", "data-act": "forget", onclick: () => { state.at = {}; save(); toast("Zapomniano miejsca w głosówkach"); } }, "Zapomnij miejsca"),
         make("button", { type: "button", "data-act": "native", onclick: () => { state.speed = null; save(); if (cur) setRate(cur.el, 1); draw(); } }, "Jak w WhatsAppie"),
         make("button", { type: "button", "data-act": "done", onclick: () => { panel = false; draw(); } }, "Gotowe")));
