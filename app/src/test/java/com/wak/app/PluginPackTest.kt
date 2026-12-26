@@ -5,13 +5,6 @@ import org.junit.Test
 import java.io.ByteArrayInputStream
 
 class PluginPackTest {
-    @Test fun gitBlobHashMatchesGitKnownVector() {
-        assertEquals("ce013625030ba8dba906f756967f9e9ca394464a",
-            PluginPackRepository.gitBlobSha("hello\n".toByteArray()))
-        assertNotEquals(PluginPackRepository.gitBlobSha("hello\n".toByteArray()),
-            PluginPackRepository.gitBlobSha("hello!".toByteArray()))
-    }
-
     @Test fun boundedReadRejectsOversize() {
         assertArrayEquals(byteArrayOf(1, 2), PluginPackRepository.readBounded(ByteArrayInputStream(byteArrayOf(1,2)), 2))
         assertThrows(IllegalArgumentException::class.java) {
@@ -33,5 +26,89 @@ class PluginPackTest {
         assertEquals(base, pack("a".repeat(40),"abc","catalog").fingerprint)
         assertNotEquals(base, pack(null,"abcd","catalog").fingerprint)
         assertNotEquals(base, pack(null,"abc","another catalog").fingerprint)
+    }
+
+    // ------------------------------------------------------------ signed list of scripts
+
+    private fun keys() = java.security.KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+    private val sha = "b".repeat(64)
+    private fun list(serial: Long = 100, apk: Long = 25, minApk: Long = 25, file: String = "a.js") =
+        """{"format":1,"revision":"${"a".repeat(40)}","serial":$serial,"apk":$apk,"minApk":$minApk,"files":{"List.json":"$sha","$file":"$sha"}}"""
+    private fun envelope(data: String, key: java.security.PrivateKey, purpose: String = PackIndex.PURPOSE): ByteArray {
+        val sig = java.security.Signature.getInstance("SHA256withRSA").run { initSign(key); update((purpose + data).toByteArray()); sign() }
+        val b64 = java.util.Base64.getEncoder()
+        return """{"data":"${b64.encodeToString(data.toByteArray())}","sig":"${b64.encodeToString(sig)}"}""".toByteArray()
+    }
+
+    @Test fun onlyTheOwnersSignatureOpensAPack() {
+        val mine = keys(); val stranger = keys()
+        assertEquals(sha, PackIndex.open(envelope(list(), mine.private), listOf(mine.public)).files["a.js"])
+        assertThrows(IllegalArgumentException::class.java) { PackIndex.open(envelope(list(), stranger.private), listOf(mine.public)) }
+        assertThrows(IllegalArgumentException::class.java) { PackIndex.open(envelope(list(), mine.private), emptyList()) }
+        // the same key signs APKs; such a signature must not pass for a pack
+        assertThrows(IllegalArgumentException::class.java) { PackIndex.open(envelope(list(), mine.private, ""), listOf(mine.public)) }
+        // a changed list with the old signature
+        val good = org.json.JSONObject(String(envelope(list(), mine.private)))
+        val forged = good.put("data", java.util.Base64.getEncoder().encodeToString(list(serial = 101).toByteArray())).toString().toByteArray()
+        assertThrows(IllegalArgumentException::class.java) { PackIndex.open(forged, listOf(mine.public)) }
+        assertThrows(IllegalArgumentException::class.java) { PackIndex.open(envelope(list(file = "../a.js"), mine.private), listOf(mine.public)) }
+    }
+
+    @Test fun oldPacksAndPacksForNewerAppsAreRefused() {
+        fun index(serial: Long, apk: Long, minApk: Long) = PackIndex("a".repeat(40), serial, apk, minApk, emptyMap())
+        index(100, 25, 25).requireFor(25, 100)
+        index(100, 27, 25).requireFor(25, 90)
+        assertThrows(IllegalArgumentException::class.java) { index(99, 25, 25).requireFor(25, 100) }
+        assertThrows(IllegalArgumentException::class.java) { index(100, 24, 24).requireFor(25, 0) }
+        assertThrows(IllegalArgumentException::class.java) { index(100, 27, 26).requireFor(25, 0) }
+    }
+
+    /** The real delivery script with a disposable key, opened by the code of the app. */
+    @Test fun packSignedByTheDeliveryScriptIsAccepted() {
+        val root = java.io.File("..").canonicalFile
+        val dir = java.nio.file.Files.createTempDirectory("wak-pack").toFile()
+        try {
+            val run = ProcessBuilder("bash", "$root/scripts/pack-fixture.sh", dir.path).redirectErrorStream(true).start()
+            val said = run.inputStream.bufferedReader().readText()
+            assertEquals(said, 0, run.waitFor())
+            val key = java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(java.io.File(dir, "cert.der").inputStream()).publicKey
+            val index = PackIndex.open(java.io.File(dir, "pack.json").readBytes(), listOf(key))
+            assertTrue(index.files.size > 20 && index.apk >= 25 && index.serial > 1_700_000_000L)
+            for ((name, sum) in index.files) assertEquals(name, PluginPackRepository.sha256(java.io.File(root, "plugins/$name").readBytes()), sum)
+        } finally { dir.deleteRecursively() }
+    }
+
+    // ------------------------------------------------------------ one add-on at a time
+
+    private fun entry(file: String, code: String, optional: Boolean = true, version: String = "1") = PackPlugin(file, file, "", true, optional, code.toByteArray(),
+        version = version, item = """{"file":"$file","name":"$file","version":"$version","optional":$optional}""")
+    private fun packOf(vararg e: PackPlugin, revision: String? = null) = PluginPack(revision, "[]".toByteArray(), e.toList())
+    private fun PluginPack.codes() = entries.map { it.file + "=" + it.code }
+
+    @Test fun addonsAreUpdatedOneByOneAndTheBaseTogether() {
+        val now = packOf(entry("base1.js", "1", false), entry("base2.js", "1", false), entry("voice.js", "1"), entry("theme.js", "1"), entry("gone.js", "1"))
+        val next = packOf(entry("base1.js", "2", false), entry("base2.js", "1", false), entry("base3.js", "1", false), entry("voice.js", "2", version = "2"), entry("theme.js", "1"), entry("notes.js", "1"), revision = "c".repeat(40))
+        val news = now.news(next)
+        assertTrue(news.base); assertEquals(listOf("voice.js", "notes.js"), news.addons.map { it.file }); assertEquals(setOf("gone.js"), news.gone); assertEquals(4, news.count)
+
+        val voice = now.with(next, setOf("voice.js"), false)
+        assertEquals(listOf("base1.js=1", "base2.js=1", "voice.js=2", "theme.js=1", "gone.js=1"), voice.codes())
+        assertEquals(3, voice.news(next).count)
+        assertEquals("the list that is stored matches the scripts", voice.entries.map { it.file }, org.json.JSONArray(String(voice.catalog)).let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("file") } })
+
+        val base = now.with(next, emptySet(), true)
+        assertEquals(listOf("base1.js=2", "base2.js=1", "base3.js=1", "voice.js=1", "theme.js=1", "gone.js=1"), base.codes())
+
+        val all = now.with(next, news.addons.map { it.file }.toSet() + news.gone, true)
+        assertEquals(next.codes(), all.codes()); assertEquals(0, all.news(next).count)
+    }
+
+    @Test fun storageOfAddons() {
+        val dir = java.nio.file.Files.createTempDirectory("wak-store").toFile()
+        try {
+            val store = PluginStorage(dir)
+            for (bad in listOf("", "../x", "A", "x/y", "a".repeat(41))) { assertFalse(bad, store.set(bad, "x")); assertEquals("", store.get(bad)) }
+            assertEquals("", store.get("chat-notes"))
+        } finally { dir.deleteRecursively() }
     }
 }

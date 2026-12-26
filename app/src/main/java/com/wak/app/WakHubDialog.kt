@@ -1,5 +1,6 @@
 package com.wak.app
 
+import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
@@ -14,16 +15,18 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.switchmaterial.SwitchMaterial
 
-/** The penguin stays draggable; the optional floating shortcuts are a preference. */
+/**
+ * WAk Hub: a store of add-ons and the settings of WAk. Every change waits for one reload.
+ * The penguin stays draggable; the optional floating shortcuts are a preference.
+ */
 internal class WakHubDialog(
     private val activity: MainActivity,
     private val store: ScriptStore,
     private val repository: PluginPackRepository,
-    private val pack: PluginPack,
+    private var pack: PluginPack,
     private val onPackChanged: (PluginPack) -> Unit,
     private val onApply: () -> Unit,
     private val onOpenScripts: () -> Unit,
@@ -31,22 +34,238 @@ internal class WakHubDialog(
     private val callStatus: CallIsolationStatus,
     private val onCalls: (Boolean) -> Unit
 ) {
-    private var dialog: AlertDialog? = null
+    internal enum class Shelf(val title: String) { ALL("Wszystkie"), MINE("Zainstalowane"), NEWS("Nowe") }
+
+    private var dialog: Dialog? = null
     val isShowing: Boolean get() = dialog?.isShowing == true
     private var busy = false
     val isBusy: Boolean get() = busy
-    private val buttons = mutableListOf<Button>()
-    private lateinit var status: TextView
-    private lateinit var optionalList: LinearLayout
+
+    private lateinit var page: LinearLayout
+    private lateinit var scroll: ScrollView
+    private lateinit var applyBar: View
+    private lateinit var tabs: List<TextView>
+    private var settings = false
+    private var shelf = Shelf.ALL
+    private var expanded: String? = null
+    private var candidate: PluginPack? = null
+    private var status = ""
+
+    // What the open page really runs; anything different needs a reload.
+    private val runningPack = pack.fingerprint
+    private val runningAddons = running()
+    private val runningSafe = store.isSafeMode()
+    private var otherChange = false
+
+    private fun running() = pack.entries.filter { it.optional && isOn(it) }.map { it.file }.toSet()
+    private fun isOn(entry: PackPlugin) = store.isRemotePluginEnabled(entry.asRemotePlugin())
+    private val pending get() = otherChange || pack.fingerprint != runningPack || running() != runningAddons || store.isSafeMode() != runningSafe
 
     fun show() {
-        val content = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(12), dp(18), dp(8))
+        page = column().apply { setPadding(dp(16), dp(4), dp(16), dp(20)) }
+        scroll = ScrollView(activity).apply { isFillViewport = true; addView(page) }
+        applyBar = Button(activity).apply {
+            text = "Zastosuj zmiany (przeładuje WAka)"
+            styleAsWakButton()
+            background = rounded("#38BDF8", 14)
+            setTextColor(Color.parseColor("#082030"))
+            setTypeface(null, Typeface.BOLD)
+            (layoutParams as LinearLayout.LayoutParams).setMargins(dp(16), dp(8), dp(16), dp(12))
+            setOnClickListener { if (!busy) { dialog?.dismiss(); onApply() } }
         }
+        tabs = listOf("Dodatki", "Ustawienia WAka").mapIndexed { i, title ->
+            pill(title) { if (settings != (i == 1)) { settings = i == 1; scroll.scrollTo(0, 0); draw() } }
+        }
+        val root = column().apply {
+            setBackgroundColor(Color.parseColor("#090D1A"))
+            addView(row().apply {
+                setPadding(dp(16), dp(6), dp(6), dp(2))
+                addView(label("🐧  WAk Hub", 20f, true).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
+                addView(TextView(activity).apply {
+                    text = "✕"; textSize = 20f; gravity = Gravity.CENTER
+                    setTextColor(Color.parseColor("#F8FAFC"))
+                    contentDescription = "Zamknij WAk Hub"
+                    isClickable = true; isFocusable = true
+                    layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
+                    setOnClickListener { leave() }
+                })
+            })
+            addView(row().apply { setPadding(dp(16), dp(2), dp(16), dp(8)); tabs.forEach { addView(it) } })
+            addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(applyBar)
+        }
+        dialog = object : Dialog(activity, R.style.Theme_WAk) {
+            @Deprecated("Android calls it for the back gesture")
+            override fun onBackPressed() = leave()
+        }.apply {
+            setContentView(root)
+            window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            show()
+        }
+        draw()
+        lookForNews(false)
+    }
 
-        if (callStatus != CallIsolationStatus.UNAVAILABLE) content.addView(card().apply {
-            addView(textColumn("Połączenia", "Słuchawka i kamera w zwykłym WAku. Zmiana przeładuje stronę."))
+    private fun leave() {
+        if (busy) return
+        if (!pending) { dialog?.dismiss(); return }
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("Zastosować zmiany?")
+            .setMessage("Zaczną działać po przeładowaniu WAka. Rozmowy i parowanie zostają.")
+            .setNegativeButton("Później") { _, _ -> dialog?.dismiss() }
+            .setPositiveButton("Przeładuj teraz") { _, _ -> dialog?.dismiss(); onApply() }
+            .show()
+    }
+
+    private fun draw() {
+        if (!isShowing) return
+        page.removeAllViews()
+        tabs.forEachIndexed { i, tab -> tab.mark((i == 1) == settings) }
+        applyBar.visibility = if (pending) View.VISIBLE else View.GONE
+        if (settings) drawSettings() else drawAddons()
+    }
+
+    // ------------------------------------------------------------------ add-ons
+
+    /** One line of the store: what is on the phone, what waits on the server. */
+    private class Offer(val mine: PackPlugin?, val next: PackPlugin?) { val shown = next ?: mine!! }
+
+    private fun news() = candidate?.let { pack.news(it) }
+
+    private fun drawAddons() {
+        val news = news()
+        val waiting = news?.addons.orEmpty().associateBy { it.file }
+        val mine = pack.entries.filter { it.optional }
+        val offers = mine.map { Offer(it, waiting[it.file]) } + waiting.values.filter { n -> mine.none { it.file == n.file } }.map { Offer(null, it) }
+
+        page.addView(row().apply {
+            setPadding(0, 0, 0, dp(4))
+            for (s in Shelf.values()) addView(pill(if (s == Shelf.NEWS && (news?.count ?: 0) > 0) "${s.title} (${news!!.count})" else s.title, 13f) {
+                shelf = s; expanded = null; scroll.scrollTo(0, 0); draw()
+            }.apply { mark(s == shelf) })
+        })
+        if (store.isSafeMode()) page.addView(note("Tryb awaryjny jest włączony, więc dodatki teraz nie działają. Wyłączysz go w „Ustawienia WAka”."))
+        if (status.isNotEmpty()) page.addView(label(status, 12.5f).apply { setPadding(dp(2), dp(6), dp(2), dp(4)) })
+
+        if (shelf == Shelf.NEWS && news != null && news.count > 0) {
+            page.addView(action("Zaktualizuj wszystko, co mam") {
+                install(news.addons.filter { n -> mine.any { it.file == n.file } }.map { it.file }.toSet() + news.gone, news.base, null)
+            })
+            if (news.base) page.addView(card().apply {
+                addView(badge("🐧"))
+                addView(texts("Podstawa WAka", "Poprawki wyglądu i działania na telefonie. Aktualizują się razem."))
+                addView(small("Aktualizuj") { install(emptySet(), true, null) })
+            })
+        }
+        val visible = offers.filter {
+            when (shelf) {
+                Shelf.ALL -> true
+                Shelf.MINE -> it.mine != null && isOn(it.mine)
+                Shelf.NEWS -> it.next != null
+            }
+        }
+        visible.forEach { page.addView(offer(it)) }
+        if (visible.isEmpty() && !(shelf == Shelf.NEWS && news?.count ?: 0 > 0)) page.addView(note(when (shelf) {
+            Shelf.NEWS -> if (candidate == null && status.isNotEmpty()) "Nie wiem jeszcze, czy jest coś nowego." else "Masz najnowsze wersje."
+            else -> "Nie masz żadnych dodatków. Znajdziesz je w „Wszystkie”."
+        }))
+    }
+
+    private fun offer(o: Offer): View {
+        val entry = o.shown
+        val on = o.mine != null && isOn(o.mine)
+        val runs = on && !runningSafe && entry.file in runningAddons
+        val open = expanded == entry.file
+        val tool = o.mine?.let { toolOf(it) }
+        val block = column().apply {
+            background = rounded("#1A2235", 16, "#2A3650")
+            setPadding(dp(12), dp(10), dp(10), dp(if (open) 12 else 10))
+            layoutParams = wide(8)
+        }
+        block.addView(row().apply {
+            addView(badge(entry.icon.ifBlank { "🧩" }))
+            addView(texts(entry.name + (if (o.mine != null && o.next != null) "  ●" else ""), entry.description))
+            addView(when {
+                o.mine == null -> small("Zainstaluj") { install(setOf(entry.file), false, entry.file) }
+                !on -> small("Zainstaluj") { store.setRemotePluginEnabled(entry.file, true); draw() }
+                o.next != null -> small("Aktualizuj") { install(setOf(entry.file), false, null) }
+                tool != null -> small("Otwórz", runs) { dialog?.dismiss(); onOpenTool(tool.second) }
+                else -> small("Działa", false) {}
+            })
+            isClickable = true; isFocusable = true
+            contentDescription = entry.name + ". " + (if (open) "Zwiń szczegóły" else "Pokaż szczegóły")
+            setOnClickListener { expanded = if (open) null else entry.file; draw() }
+        })
+        if (open) {
+            fun line(title: String, text: String) {
+                if (text.isBlank()) return
+                block.addView(label(title, 12f, true).apply { setPadding(dp(2), dp(10), dp(2), 0) })
+                block.addView(label(text, 13f).apply { setPadding(dp(2), dp(2), dp(2), 0) })
+            }
+            val before = o.mine?.version.orEmpty()
+            line("Wersja", if (o.mine != null && o.next != null && before != entry.version) "${before.ifBlank { "starsza" }} → ${entry.version}" else entry.version)
+            line("Co nowego", entry.changes)
+            line("Z czego korzysta", entry.uses)
+            if (tool != null && on) block.addView(action(tool.first, runs) { dialog?.dismiss(); onOpenTool(tool.second) })
+            if (on && !runs && !store.isSafeMode()) block.addView(label("Zacznie działać po przeładowaniu.", 12.5f).apply { setPadding(dp(2), dp(8), dp(2), 0) })
+            if (o.mine != null && on) block.addView(action("Usuń dodatek") { askRemove(o.mine) })
+        }
+        return block
+    }
+
+    private fun toolOf(entry: PackPlugin): Pair<String, String>? = when (entry.file) {
+        "ghost-mode.js" -> "Ustawienia trybu ducha" to "ghost"
+        "anti-delete.js" -> "Otwórz archiwum" to "archive"
+        "mini-console.js" -> "Otwórz konsolę" to "console"
+        else -> entry.tool.takeIf { it.isNotBlank() }?.let { it to "plugin:${entry.file}" }
+    }
+
+    private fun askRemove(entry: PackPlugin) {
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("Usunąć „${entry.name}”?")
+            .setMessage("Dodatek przestanie działać. Jego ustawienia i zapisane rzeczy zostaną w telefonie, więc po ponownej instalacji wrócą.")
+            .setNegativeButton("Anuluj", null)
+            .setPositiveButton("Usuń") { _, _ -> store.setRemotePluginEnabled(entry.file, false); expanded = null; draw() }
+            .show()
+    }
+
+    private fun install(files: Set<String>, withBase: Boolean, turnOn: String?) {
+        val next = candidate ?: return
+        val result = pack.with(next, files, withBase)
+        runTask("Zapisuję…", { repository.approve(result) }) {
+            turnOn?.let { store.setRemotePluginEnabled(it, true) }
+            pack = result
+            onPackChanged(result)
+            status = "Gotowe. Zmiany zaczną działać po przeładowaniu."
+            if (news()?.count == 0) shelf = Shelf.ALL
+        }
+    }
+
+    /** Only asks what is new. Nothing is saved or run without a tap. */
+    private fun lookForNews(asked: Boolean) {
+        if (busy) return
+        val known = repository.recent()
+        if (!asked && known != null) { candidate = known; draw(); return }
+        status = "Sprawdzam, czy jest coś nowego…"
+        draw()
+        Thread {
+            val result = runCatching { repository.fetchCandidate() }
+            activity.runOnUiThread {
+                if (activity.isFinishing || activity.isDestroyed || !isShowing) return@runOnUiThread
+                candidate = result.getOrNull() ?: candidate
+                status = result.fold({ if (asked && (news()?.count ?: 0) == 0) "Masz najnowsze wersje." else "" },
+                    { "Nie udało się sprawdzić nowości: ${it.message?.take(120) ?: "brak internetu"}. To, co masz, działa dalej." })
+                if (asked && (news()?.count ?: 0) > 0) { settings = false; shelf = Shelf.NEWS }
+                if (!busy) draw()
+            }
+        }.start()
+    }
+
+    // ------------------------------------------------------------------ settings
+
+    private fun drawSettings() {
+        if (callStatus != CallIsolationStatus.UNAVAILABLE) page.addView(card().apply {
+            addView(texts("Połączenia", "Słuchawka i kamera w zwykłym WAku. Zmiana przeładuje stronę."))
             addView(SwitchMaterial(activity).apply {
                 contentDescription = "Połączenia w WAku"
                 isChecked = store.callsEnabled()
@@ -57,218 +276,129 @@ internal class WakHubDialog(
                 }
             })
         })
-        content.addView(action("WAk Call Diagnostics") {
-            dialog?.dismiss()
-            onOpenTool("call-diagnostics")
+        page.addView(action("Powiadomienia") { dialog?.dismiss(); onOpenTool("notification-settings") })
+        page.addView(toggle("Ukryj pływające skróty", "Dostęp do paneli zostaje w WAk Hub. Pingwin nadal będzie przesuwalny.", store.hideShortcutIcons()) {
+            store.setHideShortcutIcons(it); otherChange = true
         })
-        content.addView(action("Powiadomienia") {
-            dialog?.dismiss()
-            onOpenTool("notification-settings")
-        })
-        content.addView(label("Dodatki", 16f, true))
-        content.addView(label("Włącz lub wyłącz funkcje. Zmiany zastosujesz jednym przeładowaniem.", 12f))
-        optionalList = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        content.addView(optionalList)
-        refreshOptionalList()
+        page.addView(toggle("Tryb awaryjny", "Na czas szukania usterki pomija dodatki i własne skrypty.", store.isSafeMode()) { store.setSafeMode(it) })
+        page.addView(action("Własne skrypty (${store.loadAll().size})") { dialog?.dismiss(); onOpenScripts() })
+        page.addView(action("WAk Call Diagnostics") { dialog?.dismiss(); onOpenTool("call-diagnostics") })
 
-        content.addView(card().apply {
-            addView(textColumn("Ukryj pływające skróty", "Dostęp do paneli pozostanie w WAk Hub. Pingwin nadal będzie przesuwalny."))
-            addView(SwitchMaterial(activity).apply {
-                contentDescription = "Ukryj pływające skróty"
-                isChecked = store.hideShortcutIcons()
-                setOnCheckedChangeListener { _, checked -> store.setHideShortcutIcons(checked) }
-            })
-        })
-        content.addView(card().apply {
-            addView(textColumn("Tryb awaryjny", "Na czas diagnostyki pomija dodatki opcjonalne i własne skrypty."))
-            addView(SwitchMaterial(activity).apply {
-                contentDescription = "Tryb awaryjny"
-                isChecked = store.isSafeMode()
-                setOnCheckedChangeListener { _, checked ->
-                    store.setSafeMode(checked)
-                    refreshOptionalList()
-                }
-            })
-        })
-        content.addView(action("Własne skrypty (${store.loadAll().size})") {
-            dialog?.dismiss()
-            onOpenScripts()
-        })
-
-        content.addView(label("Aktualizacje", 16f, true).apply {
-            setPadding(0, dp(12), 0, dp(2))
-        })
-        status = label("Aktywna paczka: ${pack.label} · ${pack.entries.size} dodatków\nDziała także offline.", 12f)
-        content.addView(status)
-        content.addView(action("Sprawdź aktualizację skryptów") { checkUpdate() })
-        if (pack.revision != null) {
-            content.addView(action("Przywróć wersję z APK") {
-                if (busy) return@action
-                MaterialAlertDialogBuilder(activity)
-                    .setTitle("Przywrócić dodatki z APK?")
-                    .setMessage("Pobrana paczka zostanie usunięta. Twoje rozmowy, ustawienia i własne skrypty pozostaną.")
-                    .setNegativeButton("Anuluj", null)
-                    .setPositiveButton("Przywróć") { _, _ ->
-                        runTask("Przywracanie…", { repository.restoreBundled() }) { restored ->
-                            finishWithPack(restored)
-                        }
-                    }.show()
-            })
-        }
-
-        val scroll = DialogContentScroll(activity).apply { addView(content) }
-        dialog = MaterialAlertDialogBuilder(activity)
-            .setTitle("WAk Hub")
-            .setView(scroll)
-            .setPositiveButton("Zastosuj") { _, _ -> onApply() }
-            .setNegativeButton("Zamknij", null)
-            .create()
-        dialog?.show()
-    }
-
-    private fun refreshOptionalList() {
-        optionalList.removeAllViews()
-        val safe = store.isSafeMode()
-        val optional = pack.entries.filter { it.optional }
-        if (optional.isEmpty()) optionalList.addView(label("Brak opcjonalnych dodatków.", 12f))
-        for (entry in optional) {
-            val plugin = entry.asRemotePlugin()
-            val block = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-            val row = card()
-            row.addView(textColumn(plugin.name, plugin.description))
-            val sw = SwitchMaterial(activity).apply {
-                contentDescription = plugin.name
-                isChecked = store.isRemotePluginEnabled(plugin)
-                isEnabled = !safe
-            }
-            row.addView(sw)
-            block.addView(row)
-
-            val tool = when (plugin.file) {
-                "ghost-mode.js" -> "Ustawienia trybu ducha" to "ghost"
-                "anti-delete.js" -> "Otwórz archiwum" to "archive"
-                "mini-console.js" -> "Otwórz konsolę" to "console"
-                else -> entry.tool.takeIf { it.isNotBlank() }?.let { it to "plugin:${plugin.file}" }
-            }
-            val open = tool?.let { (title, key) ->
-                Button(activity).apply {
-                    text = title
-                    styleAsWakButton()
-                    textSize = 13f
-                    isEnabled = !safe && sw.isChecked
-                    setOnClickListener {
-                        if (busy) return@setOnClickListener
-                        dialog?.dismiss()
-                        onOpenTool(key)
-                    }
-                }
-            }
-            if (open != null) block.addView(open)
-            sw.setOnCheckedChangeListener { _, checked ->
-                store.setRemotePluginEnabled(plugin.file, checked)
-                open?.isEnabled = checked && !safe
-            }
-            optionalList.addView(block)
-        }
-    }
-
-    private fun checkUpdate() {
-        if (busy) return
-        runTask("Sprawdzanie paczki z GitHuba…", { repository.fetchCandidate() }) { candidate ->
-            if (!isShowing) return@runTask
-            if (candidate.fingerprint == pack.fingerprint) {
-                status.text = "Masz aktualną paczkę. • ${pack.label}"
-                return@runTask
-            }
-            val old = pack.entries.associateBy { it.file }
-            val changed = candidate.entries.filter { next ->
-                val before = old[next.file]
-                before == null || !before.bytes.contentEquals(next.bytes) ||
-                    before.enabled != next.enabled || before.optional != next.optional ||
-                    before.name != next.name || before.description != next.description
-            }
-            val removed = old.keys - candidate.entries.map { it.file }.toSet()
-            val details = buildString {
-                append("Rewizja: ${candidate.revision?.take(12)}\n")
-                append("Zmienione lub nowe: ${changed.size} · usunięte: ${removed.size}\n")
-                if (changed.isNotEmpty()) append(changed.joinToString("\n") { "• ${it.name}" }).append("\n")
-                if (removed.isNotEmpty()) append("Usunięte: ${removed.joinToString()}\n")
-                append("\nPliki pochodzą z jednej rewizji i są zgodne z sumami Git. Aktualizację zatwierdzaj tylko z zaufanego repozytorium.")
-            }
-            status.text = "Dostępna paczka ${candidate.revision?.take(8)}."
+        page.addView(label("Wersja", 16f, true).apply { setPadding(dp(2), dp(18), 0, dp(2)) })
+        page.addView(label("WAk ${repository.apkName}\nDodatki: ${pack.label}, ${pack.entries.size} plików. Działają też bez internetu.", 12.5f).apply { setPadding(dp(2), 0, dp(2), 0) })
+        page.addView(action("Sprawdź nowości") { lookForNews(true) })
+        if (status.isNotEmpty()) page.addView(label(status, 12.5f).apply { setPadding(dp(2), dp(8), dp(2), 0) })
+        if (pack.revision != null) page.addView(action("Przywróć dodatki z APK") {
             MaterialAlertDialogBuilder(activity)
-                .setTitle("Zainstalować aktualizację?")
-                .setMessage(details)
-                .setNegativeButton("Później", null)
-                .setPositiveButton("Zainstaluj") { _, _ ->
-                    runTask("Zapisywanie…", {
-                        repository.approve(candidate)
-                        candidate
-                    }) { installed -> finishWithPack(installed) }
+                .setTitle("Przywrócić dodatki z APK?")
+                .setMessage("Pobrane aktualizacje zostaną usunięte. Rozmowy, ustawienia, notatki i własne skrypty zostają.")
+                .setNegativeButton("Anuluj", null)
+                .setPositiveButton("Przywróć") { _, _ ->
+                    runTask("Przywracam…", { repository.restoreBundled() }) { pack = it; onPackChanged(it); status = "Przywrócono dodatki z APK." }
                 }.show()
-        }
-    }
-
-    private fun finishWithPack(next: PluginPack) {
-        dialog?.dismiss()
-        onPackChanged(next)
-        Toast.makeText(activity, "Paczka gotowa. Przeładowuję WAk.", Toast.LENGTH_SHORT).show()
-        onApply()
+        })
     }
 
     private fun <T> runTask(message: String, work: () -> T, success: (T) -> Unit) {
         if (busy) return
         busy = true
-        status.text = message
-        buttons.forEach { it.isEnabled = false }
-        dialog?.getButton(android.content.DialogInterface.BUTTON_POSITIVE)?.isEnabled = false
+        status = message
+        draw()
         Thread {
             val result = runCatching { work() }
             activity.runOnUiThread {
-                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 busy = false
-                buttons.forEach { it.isEnabled = true }
-                dialog?.getButton(android.content.DialogInterface.BUTTON_POSITIVE)?.isEnabled = true
-                result.fold(success, {
-                    status.text = "Nie udało się sprawdzić lub zapisać paczki. Aktywna wersja nie została zmieniona."
-                    Toast.makeText(activity, "Aktualizacja nieudana: ${it.message ?: "błąd"}", Toast.LENGTH_LONG).show()
-                })
+                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                result.fold(success) {
+                    status = "Nie udało się zapisać. Nic się nie zmieniło."
+                    Toast.makeText(activity, "Nie udało się: ${it.message ?: "błąd"}", Toast.LENGTH_LONG).show()
+                }
+                draw()
             }
         }.start()
     }
 
-    private fun action(title: String, click: () -> Unit): Button = Button(activity).apply {
+    // ------------------------------------------------------------------ building blocks
+
+    private fun column() = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    private fun row() = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+    private fun wide(top: Int) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(top) }
+
+    private fun rounded(color: String, radius: Int, line: String? = null) = GradientDrawable().apply {
+        setColor(Color.parseColor(color))
+        cornerRadius = dp(radius).toFloat()
+        line?.let { setStroke(dp(1), Color.parseColor(it)) }
+    }
+
+    private fun action(title: String, enabled: Boolean = true, click: () -> Unit) = Button(activity).apply {
         text = title
         styleAsWakButton()
+        isEnabled = enabled && !busy
         setOnClickListener { if (!busy) click() }
-        buttons.add(this)
     }
 
-    private fun textColumn(title: String, subtitle: String): LinearLayout = LinearLayout(activity).apply {
-        orientation = LinearLayout.VERTICAL
+    /** The button at the right edge of a card. */
+    private fun small(title: String, enabled: Boolean = true, click: () -> Unit) = action(title, enabled, click).apply {
+        textSize = 13f
+        setPadding(dp(12), 0, dp(12), 0)
+        minWidth = 0; minimumWidth = 0
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)).apply { leftMargin = dp(8) }
+    }
+
+    private fun pill(title: String, size: Float = 14f, click: () -> Unit) = TextView(activity).apply {
+        text = title
+        textSize = size
+        gravity = Gravity.CENTER
+        isClickable = true; isFocusable = true
+        minHeight = dp(44)
+        setPadding(dp(14), 0, dp(14), 0)
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)).apply { rightMargin = dp(8) }
+        setOnClickListener { if (!busy) click() }
+    }
+
+    private fun TextView.mark(chosen: Boolean) {
+        background = if (chosen) rounded("#38BDF8", 22) else rounded("#141B2C", 22, "#2A3650")
+        setTextColor(Color.parseColor(if (chosen) "#082030" else "#E0F2FE"))
+        setTypeface(null, if (chosen) Typeface.BOLD else Typeface.NORMAL)
+        isSelected = chosen
+    }
+
+    private fun badge(sign: String) = TextView(activity).apply {
+        text = sign
+        textSize = 22f
+        gravity = Gravity.CENTER
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        background = rounded("#22304A", 12)
+        layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply { rightMargin = dp(12) }
+    }
+
+    private fun texts(title: String, subtitle: String) = column().apply {
         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        addView(label(title, 14f, true))
-        if (subtitle.isNotBlank()) addView(label(subtitle, 12f))
+        addView(label(title, 15f, true))
+        if (subtitle.isNotBlank()) addView(label(subtitle, 12.5f))
     }
 
-    private fun card(): LinearLayout = LinearLayout(activity).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        background = GradientDrawable().apply {
-            setColor(Color.parseColor("#1A2235"))
-            cornerRadius = dp(12).toFloat()
-            setStroke(dp(1), Color.parseColor("#2A3650"))
-        }
+    private fun card() = row().apply {
+        background = rounded("#1A2235", 16, "#2A3650")
         setPadding(dp(12), dp(10), dp(10), dp(10))
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(8)
-        }
+        layoutParams = wide(8)
     }
+
+    private fun toggle(title: String, subtitle: String, on: Boolean, change: (Boolean) -> Unit) = card().apply {
+        addView(texts(title, subtitle))
+        addView(SwitchMaterial(activity).apply {
+            contentDescription = title
+            isChecked = on
+            setOnCheckedChangeListener { _, checked -> change(checked); applyBar.visibility = if (pending) View.VISIBLE else View.GONE }
+        })
+    }
+
+    private fun note(text: String) = label(text, 13.5f).apply { setPadding(dp(4), dp(14), dp(4), dp(10)) }
 
     private fun label(value: String, size: Float, bold: Boolean = false) = TextView(activity).apply {
         text = value
         textSize = size
-        setTextColor(Color.parseColor(if (bold) "#F8FAFC" else "#94A3B8"))
+        setTextColor(Color.parseColor(if (bold) "#F8FAFC" else "#A9B6C9"))
         if (bold) setTypeface(null, Typeface.BOLD)
     }
 

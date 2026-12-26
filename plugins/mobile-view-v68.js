@@ -3688,7 +3688,7 @@
  Array.from(header.querySelectorAll('span[dir="auto"]')).find(s => !s.closest("#wak-back-btn"));
  if (!title) return;
  const icons = Array.from(header.querySelectorAll('button, [role="button"]')).filter(b =>
- b.id !== "wak-back-btn" && !b.contains(title) && !b.querySelector("img, button, [role=button]") &&
+ !b.id.startsWith("wak-") && !b.contains(title) && !b.querySelector("img, button, [role=button]") &&
  !!b.querySelector("svg, [data-icon]") && b.getBoundingClientRect().width <= 76
  );
  const shown = icons.filter(b => !b.classList.contains("wak-hide-chat-search"));

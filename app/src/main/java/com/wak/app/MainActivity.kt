@@ -79,6 +79,7 @@ class MainActivity : AppCompatActivity() {
     private var documentPackFingerprint = ""
     private lateinit var wakFeatures: WakFeatures
     private lateinit var speech: SpeechFeature
+    private val pluginStorage by lazy { PluginStorage(java.io.File(noBackupFilesDir, "plugin-data")) }
     private var desktopChromeMajor: Int = DEFAULT_CHROME_MAJOR
     private var desktopUa: String = WakBrowserIdentity.buildDesktopUa(DEFAULT_CHROME_MAJOR)
 
@@ -1086,6 +1087,13 @@ class MainActivity : AppCompatActivity() {
         fun saveBase64File(dataUrl: String, fileName: String, mimeType: String) {
             wakFeatures.saveBase64File(dataUrl, fileName, mimeType)
         }
+
+        /** Private files of add-ons, see [PluginStorage]. */
+        @JavascriptInterface
+        fun storeGet(name: String): String = pluginStorage.get(name)
+
+        @JavascriptInterface
+        fun storeSet(name: String, value: String): Boolean = pluginStorage.set(name, value)
 
         @JavascriptInterface
         fun speechState(): String = speech.state()

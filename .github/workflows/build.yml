@@ -15,6 +15,10 @@ on:
         description: Tylko te próby (nazwy po spacji, puste = wszystkie)
         type: string
         default: ''
+      publish_pack:
+        description: Po testach wydaj podpisane dodatki dla telefonów
+        type: boolean
+        default: false
       speed_bench:
         description: Zmierz szybkość rozpoznawania mowy na procesorze ARM
         type: boolean
@@ -64,6 +68,7 @@ jobs:
           node scripts/test-call-window.mjs
           node scripts/test-typing.mjs
           node scripts/test-voice-plus.mjs
+          node scripts/test-chat-notes.mjs
           node scripts/test-notifications.mjs
           bash scripts/test-signing.sh
 
@@ -96,6 +101,36 @@ jobs:
           name: WAk-apk
           path: dist/WAk-v*.apk
           if-no-files-found: error
+
+  # Signed list of the scripts that phones may fetch. It lives on its own branch, which nobody edits by hand.
+  publish-pack:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_pack && github.ref == 'refs/heads/feature/wak-hub-v1.1'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Sign the list of scripts
+        env:
+          WAK_SIGNING_BUNDLE: ${{ secrets.WAK_SIGNING_BUNDLE }}
+          WAK_SIGNING_CERT_SHA256: ${{ vars.WAK_SIGNING_CERT_SHA256 }}
+        run: bash scripts/sign-pack.sh /tmp/pack/pack.json
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git init -q /tmp/branch && cd /tmp/branch
+          git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch -q "$remote" wak-packs 2>/dev/null; then git checkout -q -b wak-packs FETCH_HEAD; else git checkout -q --orphan wak-packs; fi
+          cp /tmp/pack/pack.json pack.json
+          printf '%s\n' "Podpisany spis dodatków WAka. Zapisuje go tylko automat po testach; telefon sprawdza podpis i sumy plików." > README.md
+          git add -A && git commit -q -m "Dodatki z rewizji ${GITHUB_SHA::12}" && git push -q "$remote" HEAD:wak-packs
+          echo "Published for ${GITHUB_SHA}"
 
   # Optional: a real Android device image. No secrets and no signing here.
   phone-test:

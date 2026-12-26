@@ -27,8 +27,17 @@ internal data class PackPlugin(
     val optional: Boolean,
     val bytes: ByteArray,
     /** Label of the panel button in WAk Hub; blank when the add-on has no panel. */
-    val tool: String = ""
+    val tool: String = "",
+    val icon: String = "",
+    val version: String = "",
+    /** What is new in this version and what the add-on touches; shown in the store. */
+    val changes: String = "",
+    val uses: String = "",
+    /** The entry exactly as it stands in List.json. */
+    val item: String = ""
 ) {
+    fun sameAs(other: PackPlugin) = bytes.contentEquals(other.bytes) && item == other.item
+
     val code: String get() = bytes.decodeUtf8()
     fun asRemotePlugin() = RemotePlugin(file, name, description, enabled)
 }
@@ -47,6 +56,35 @@ internal class PluginPack(
         entries.forEach { add(it.bytes) }
         digest.digest().hex()
     }
+
+    /** Basic scripts depend on each other, so they are always updated together. */
+    val base: List<PackPlugin> get() = entries.filter { !it.optional }
+
+    /** Files that differ in [next]: optional add-ons one by one, the basic ones as one group. */
+    fun news(next: PluginPack): News {
+        val mine = entries.associateBy { it.file }
+        fun changed(e: PackPlugin) = mine[e.file]?.sameAs(e) != true
+        val gone = mine.keys - next.entries.map { it.file }.toSet()
+        return News(
+            next.base.any(::changed) || base.any { it.file in gone } || base.map { it.file }.filter { it !in gone } != next.base.map { it.file }.filter { it in mine },
+            next.entries.filter { it.optional && changed(it) }, gone.filter { mine[it]?.optional == true }.toSet())
+    }
+
+    /** This pack with only [files] (and the basic scripts, when [withBase]) taken from [next]. */
+    fun with(next: PluginPack, files: Set<String>, withBase: Boolean): PluginPack {
+        val mine = entries.associateBy { it.file }
+        fun fresh(e: PackPlugin) = if (e.optional) e.file in files else withBase
+        val picked = next.entries.mapNotNull { if (fresh(it)) it else mine[it.file] } +
+            entries.filter { e -> next.entries.none { it.file == e.file } && !(withBase && !e.optional) && e.file !in files }
+        val list = JSONArray()
+        picked.forEach { list.put(JSONObject(it.item)) }
+        // Keep the order in which scripts are loaded: the new list decides where it can.
+        return PluginPack(next.revision, list.toString().toByteArray(), picked)
+    }
+
+    class News(val base: Boolean, val addons: List<PackPlugin>, val gone: Set<String>) {
+        val count get() = addons.size + (if (base) 1 else 0) + gone.size
+    }
     val label: String get() = revision?.let { "GitHub · ${it.take(8)}" } ?: "Wersja z APK"
 }
 
@@ -59,14 +97,16 @@ private fun ByteArray.hex() = joinToString("") { "%02x".format(it.toInt() and 0x
 
 /**
  * Never fetch executable code while opening a conversation. An APK-bundled pack
- * works offline; an explicitly accepted update is downloaded from ONE pinned
- * Git commit, verified against its tree and stored atomically in private storage.
+ * works offline; an explicitly accepted update is downloaded from the ONE Git commit
+ * named by a signed index, checked file by file and stored atomically in private storage.
  */
 internal class PluginPackRepository(private val context: Context) {
     private val cache = AtomicFile(File(context.filesDir, "wak-approved-pack-v1.json"))
-    private val apkVersion by lazy {
+    private val prefs = context.getSharedPreferences("wak_pack_index", Context.MODE_PRIVATE)
+    val apkVersion by lazy {
         PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(context.packageName, 0))
     }
+    val apkName: String by lazy { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
     private val bundled by lazy {
         val catalog = context.assets.open("List.json").use { readBounded(it, MAX_CATALOG) }
         parsePack(null, catalog) { file ->
@@ -99,43 +139,33 @@ internal class PluginPackRepository(private val context: Context) {
     }
 
     /** Fetching is not approval. No files are saved or executed here. */
-    fun fetchCandidate(): PluginPack {
-        val commit = JSONObject(fetch("$API/commits/heads/$UPDATE_BRANCH", MAX_METADATA))
-        val revision = commit.getString("sha")
-        val treeSha = commit.getJSONObject("commit").getJSONObject("tree").getString("sha")
-        require(REVISION.matches(revision) && REVISION.matches(treeSha)) { "Nieprawidłowa rewizja GitHub" }
+    fun fetchCandidate(): PluginPack? = fetchNew().also { found = android.os.SystemClock.elapsedRealtime() to it }
 
-        val tree = JSONObject(fetch("$API/git/trees/$treeSha?recursive=1", MAX_METADATA))
-        require(tree.getString("sha") == treeSha) { "Niezgodne drzewo GitHub" }
-        require(!tree.optBoolean("truncated")) { "Niepełne drzewo GitHub" }
-        val objects = tree.getJSONArray("tree")
-        val blobs = HashMap<String, String>()
-        for (i in 0 until objects.length()) {
-            val obj = objects.getJSONObject(i)
-            val path = obj.getString("path")
-            if (!path.startsWith("plugins/") || obj.optString("type") != "blob") continue
-            if (obj.optString("mode") !in setOf("100644", "100755")) continue
-            val sha = obj.getString("sha")
-            require(REVISION.matches(sha))
-            blobs[path] = sha
-        }
+    /** The last answer, so that opening the Hub again does not ask the server each time. */
+    @Volatile private var found: Pair<Long, PluginPack?>? = null
+    fun recent(): PluginPack? = found?.takeIf { android.os.SystemClock.elapsedRealtime() - it.first < 30 * 60_000L }?.second
+
+    private fun fetchNew(): PluginPack? {
+        val index = PackIndex.open(fetchBytes(INDEX, MAX_METADATA), PackIndex.ownCertificates(context))
+        if (index.apk < apkVersion) return null // this APK already carries newer scripts
+        index.requireFor(apkVersion, prefs.getLong("serial", 0L))
+        val revision = index.revision
 
         fun verified(file: String, limit: Int): ByteArray {
-            val path = "plugins/$file"
-            val expected = blobs[path] ?: error("Brak pliku w rewizji: $file")
-            val bytes = fetchBytes("$RAW/$revision/$path", limit)
-            require(gitBlobSha(bytes) == expected) { "Niezgodna suma Git: $file" }
+            val expected = index.files[file] ?: error("Brak pliku w paczce: $file")
+            val bytes = fetchBytes("$RAW/$revision/plugins/$file", limit)
+            require(sha256(bytes) == expected) { "Niezgodna suma: $file" }
             return bytes
         }
         val catalog = verified("List.json", MAX_CATALOG)
-        // Files already on the phone with the same Git blob hash need no download.
+        // Files already on the phone with the same content need no download.
         val known = HashMap<String, ByteArray>()
-        (bundled.entries + loadActive().entries).forEach { known[gitBlobSha(it.bytes)] = it.bytes }
+        (bundled.entries + loadActive().entries).forEach { known[sha256(it.bytes)] = it.bytes }
         val list = JSONArray(catalog.decodeUtf8())
         require(list.length() in 1..64) { "Nieprawidłowa lista dodatków" }
         val wanted = (0 until list.length()).map { list.getJSONObject(it).getString("file") }.distinct()
         require(wanted.all { FILE.matches(it) }) { "Nieprawidłowa nazwa dodatku" }
-        val missing = wanted.filter { blobs["plugins/$it"] !in known }
+        val missing = wanted.filter { index.files[it] !in known }
         val pool = Executors.newFixedThreadPool(4)
         val fetched = try {
             missing.map { file -> file to pool.submit(Callable { verified(file, MAX_SCRIPT) }) }
@@ -146,8 +176,8 @@ internal class PluginPackRepository(private val context: Context) {
             pool.shutdownNow()
         }
         return parsePack(revision, catalog) { file ->
-            fetched[file] ?: known[blobs["plugins/$file"]] ?: error("Brak pliku w rewizji: $file")
-        }
+            fetched[file] ?: known[index.files[file]] ?: error("Brak pliku w paczce: $file")
+        }.also { prefs.edit().putLong("serial", index.serial).apply() }
     }
 
     @Synchronized
@@ -175,6 +205,7 @@ internal class PluginPackRepository(private val context: Context) {
     @Synchronized
     fun restoreBundled(): PluginPack {
         val pack = bundled
+        found = null
         cache.delete()
         return pack
     }
@@ -193,13 +224,15 @@ internal class PluginPackRepository(private val context: Context) {
             val name = item.optString("name", file).trim().ifBlank { file }
             val description = item.optString("description", "").trim()
             val tool = item.optString("tool", "").trim()
+            fun words(key: String, limit: Int) = item.optString(key, "").trim().also { require(it.length <= limit) { "Za długi opis: $file" } }
             require(name.length <= 120 && description.length <= 800 && tool.length <= 60)
             val bytes = read(file)
             require(bytes.size in 1..MAX_SCRIPT) { "Nieprawidłowy rozmiar: $file" }
             bytes.decodeUtf8() // Reject malformed source rather than executing replacement characters.
             total += bytes.size
             require(total <= MAX_PACK) { "Paczka jest za duża" }
-            entries.add(PackPlugin(file, name, description, item.optBoolean("enabled"), item.optBoolean("optional"), bytes, tool))
+            entries.add(PackPlugin(file, name, description, item.optBoolean("enabled"), item.optBoolean("optional"), bytes, tool,
+                words("icon", 16), words("version", 16), words("changes", 600), words("uses", 400), item.toString()))
         }
         return PluginPack(revision, catalog, entries)
     }
@@ -224,12 +257,11 @@ internal class PluginPackRepository(private val context: Context) {
     }
 
     companion object {
-        // Must be the branch this APK is built from. main still holds 1.0.0 scripts;
-        // change this to main in the release that merges the feature branch.
-        internal const val UPDATE_BRANCH = "feature/wak-hub-v1.1"
+        // Written only by the delivery job after all tests, signed with the key of the APK. It names the
+        // revision of the scripts, so it does not matter on which branch they are developed.
+        private const val INDEX = "https://raw.githubusercontent.com/koszTV/WAk/wak-packs/pack.json"
         internal fun savedForApk(saved: Long, current: Long) = saved == current
 
-        private const val API = "https://api.github.com/repos/koszTV/WAk"
         private const val RAW = "https://raw.githubusercontent.com/koszTV/WAk"
         private const val MAX_CATALOG = 64 * 1024
         private const val MAX_SCRIPT = 512 * 1024
@@ -239,10 +271,7 @@ internal class PluginPackRepository(private val context: Context) {
         private val REVISION = Regex("[0-9a-f]{40}")
         private val FILE = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,80}\\.js")
 
-        internal fun gitBlobSha(bytes: ByteArray): String = MessageDigest.getInstance("SHA-1").let {
-            it.update("blob ${bytes.size}\u0000".toByteArray(Charsets.UTF_8))
-            it.digest(bytes).hex()
-        }
+        internal fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).hex()
 
         internal fun readBounded(input: InputStream, limit: Int): ByteArray {
             val out = ByteArrayOutputStream()
