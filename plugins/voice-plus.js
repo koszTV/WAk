@@ -62,7 +62,7 @@
 
   // ------------------------------------------------------------- odtwarzacz
   let cur = null; // { el, key, row, saved, resumedAt }
-  let fights = [], hideTimer = 0;
+  let fights = [], hideTimer = 0, lastEnd = -99999;
   const length = el => Number.isFinite(el.duration) && el.duration > 0 ? el.duration : el.seekable.length ? el.seekable.end(el.seekable.length - 1) : 0;
   const clock = s => { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
   const label = v => String(round(v)).replace(".", ",") + "×";
@@ -87,16 +87,29 @@
     try { cur.el.currentTime = Math.max(0, d ? Math.min(d - 0.05, t) : t); } catch (_) {}
     draw();
   }
-  function attach(el) {
+  /** Coś rusza bez dotknięcia: następna głosówka albo tylko krótki sygnał WhatsAppa między nimi. Pewna jest dopiero ikona pauzy przy wiadomości. */
+  function follow(el, tries) {
+    const src = el.currentSrc || el.src;
+    setTimeout(() => {
+      if (el.paused || (el.currentSrc || el.src) !== src || (cur?.el === el && cur.src === src && !cur.endedAt)) return;
+      const d = length(el), row = playingRow();
+      if (d && d < 2) return;
+      if (row && (d || tries < 6)) attach(el, row); else if (tries) follow(el, tries - 1);
+    }, 250);
+  }
+  function attach(el, found) {
     if (!(el instanceof HTMLAudioElement) || el.srcObject || el.loop || el.muted || inCall()) return;
     if (el.isConnected && el.closest('[id^="wak-"], [role="dialog"]')) return;
     // Głosówka pobierana przy słabym internecie rusza dopiero po kilku sekundach.
     const recent = performance.now() - tap.at < (tap.voice ? 20000 : 2500);
-    let row = recent ? tap.row : null;
-    // Następna głosówka rusza sama po poprzedniej; dźwięki powiadomień nie mają ani dotknięcia, ani poprzedniczki.
-    if (!row && !(cur && (cur.el === el || performance.now() - (cur.endedAt || -9999) < 2500))) return;
+    let row = found || (recent ? tap.row : null);
+    if (!row) {
+      if (cur?.el === el && cur.src === (el.currentSrc || el.src)) row = cur.row; // ta sama, jeszcze raz
+      else { if (performance.now() - lastEnd < 10000) follow(el, 12); return; }
+    }
     if (row && viewOnce(row)) { drop(); return; }
     clearTimeout(hideTimer);
+    if (!found && opened && texts.get(opened)?.status !== "work" && cur?.row !== row) opened = "";
     const same = cur?.el === el && cur.src === (el.currentSrc || el.src) && !cur.endedAt;
     if (!same) {
       remember(true);
@@ -106,7 +119,7 @@
       listen(el);
       // Ikona pauzy pojawia się chwilę po starcie i jest pewniejsza niż miejsce dotknięcia.
       const started = cur;
-      setTimeout(() => { if (cur === started) identify(started, true); }, row ? 0 : 350);
+      setTimeout(() => { if (cur === started) identify(started); }, row ? 0 : 350);
     }
     if (state.speed) setRate(el, state.speed);
     draw();
@@ -141,17 +154,17 @@
     if (fights.length <= 5) setRate(cur.el, state.speed);
     draw();
   }
-  function onEnded() { if (!cur) return; cur.endedAt = performance.now(); if (cur.key) { delete state.at[cur.key]; save(); } later(2500); draw(); }
+  function onEnded() { if (!cur) return; cur.endedAt = lastEnd = performance.now(); if (cur.key) { delete state.at[cur.key]; save(); } later(2500); draw(); }
   function onPause() { remember(true); later(60000); draw(); }
   function onTime() { remember(false); draw(); }
   const EVENTS = { ratechange: onRate, ended: onEnded, pause: onPause, timeupdate: onTime, seeked: onTime, emptied: () => later(1500) };
   const listen = el => { for (const [n, fn] of Object.entries(EVENTS)) el.addEventListener(n, fn); };
   const unlisten = el => { for (const [n, fn] of Object.entries(EVENTS)) el.removeEventListener(n, fn); };
   function later(ms) {
-    if (cur && opened === cur.key && texts.has(cur.key)) ms = Math.max(ms, 180000); // ktoś jeszcze czyta
+    if (cur && texts.has(opened)) ms = Math.max(ms, 180000); // ktoś jeszcze czyta
     clearTimeout(hideTimer); hideTimer = setTimeout(() => { if (cur && !cur.el.paused && !cur.el.ended) return; drop(); }, ms);
   }
-  function drop() { clearTimeout(hideTimer); if (cur) unlisten(cur.el); cur = null; draw(); }
+  function drop() { clearTimeout(hideTimer); if (cur) unlisten(cur.el); cur = null; if (!job) opened = ""; draw(); }
 
   // Odtwarzacz strony często nie jest wpięty w stronę, więc jego zdarzenia tu nie docierają.
   const play = HTMLMediaElement.prototype.play;
@@ -183,6 +196,14 @@
   const ERRORS = { long: "Ta głosówka jest za długa. Limit to 15 minut.", memory: "Za mało wolnej pamięci. Zamknij inne aplikacje albo wybierz szybki plik w ustawieniach głosówek.",
     open: "Plik rozpoznawania nie działa. Usuń go w ustawieniach głosówek i pobierz ponownie.", source: "Nie udało się odczytać tej głosówki.", call: "Podczas rozmowy nie zamieniam na tekst." };
 
+  // Bez tego silnik pisze podobne, grzeczne słowo („górna” zamiast „gówno”). Wagi zmierzone w scripts/speech-swear.py.
+  const EXPECT = {
+    talk: "Prywatna rozmowa, także z przekleństwami: kurwa, gówno, dupa, chuj, pierdolić, jebać, zajebiście, spierdalaj, skurwysyn.",
+    words: "gówno,gówna,gównem,gówniany,gówniarz,kurwa,kurwy,kurwę,kurwo,dupa,dupy,dupie,dupę,chuj,chuja,chuju,chujowo,chujowy,pierdolę,pierdoli,pierdolić,pierdolony,spierdalaj,spierdolił,wypierdalaj,jebać,jebie,jebany,jebane,zajebiście,zajebisty,wkurwia,wkurwiaj,wkurwiony,wyjebali,wyjebane,pojebane,pojebany,przejebane,skurwysyn",
+    start: "0", inside: "0"
+  };
+  const HINT = [EXPECT.talk, EXPECT.words, EXPECT.start, EXPECT.inside].join("\n");
+
   // Strona może zwolnić adres nagrania zaraz po wczytaniu, więc kilka ostatnich zostaje pod ręką.
   const blobs = new Map(), create = URL.createObjectURL;
   URL.createObjectURL = function (object) {
@@ -202,6 +223,7 @@
     } catch (_) {}
     throw Error("source");
   }
+  setInterval(() => { if (job && host?.isConnected) draw(); }, 1000); // licznik sekund
   const engine = () => { try { return JSON.parse(window.WAk.speechState()); } catch (_) { return null; } };
   function fail(key, code) { if (job === key) job = ""; texts.set(key, { status: "error", text: ERRORS[code] || "Nie udało się zamienić na tekst (" + code + ")." }); draw(); }
 
@@ -236,7 +258,9 @@
         const raw = new Uint8Array(part.buffer);
         let text = "";
         for (let i = 0; i < raw.length; i += 8192) text += String.fromCharCode.apply(null, raw.subarray(i, i + 8192));
-        window.WAk.speechAudio(key, btoa(text), from + STEP >= sound.length, state.other ? "auto" : "pl");
+        const last = from + STEP >= sound.length;
+        if (info.hints && !state.other) window.WAk.speechAudioHint(key, btoa(text), last, "pl", HINT);
+        else window.WAk.speechAudio(key, btoa(text), last, state.other ? "auto" : "pl");
         await new Promise(ok => setTimeout(ok, 0));
       }
     } catch (e) { if (job === key) fail(key, ERRORS[e?.message] ? e.message : e?.name || "?"); }
@@ -323,7 +347,7 @@
       noteText: make("span"),
       say: make("button", { type: "button", class: "say", "data-act": "text", onclick: () => { if (!cur) return; if (opened && opened === cur.key) { opened = waiting = ""; draw(); } else toText(cur, true); } }, "Tekst"),
       words: make("p", { "aria-live": "polite" }), step: make("span"),
-      copy: make("button", { type: "button", "data-act": "copy", onclick: () => { const t = texts.get(cur?.key)?.text; if (t) copy(t); } }, "Kopiuj"),
+      copy: make("button", { type: "button", "data-act": "copy", onclick: () => { const t = texts.get(opened)?.text; if (t) copy(t); } }, "Kopiuj"),
       model: make("button", { type: "button", class: "wide", "data-act": "model", onclick: () => window.WAk.speechManage() }),
       chips: SPEEDS.map(v => make("button", { type: "button", "data-speed": v, onclick: () => choose(v) }, label(v)))
     };
@@ -343,15 +367,17 @@
     shadow.append(style, ui.box);
   }
   function drawText() {
-    const open = !!cur.key && opened === cur.key, item = texts.get(cur.key), fetching = !item && loading >= 0;
-    ui.say.setAttribute("aria-expanded", String(open && (!!item || fetching)));
-    ui.read.hidden = panel || !open || (!item && !fetching);
+    // Tekst zostaje na pasku także wtedy, gdy WhatsApp sam puści następną głosówkę.
+    const own = !!cur.key && opened === cur.key, item = texts.get(opened), fetching = !item && own && loading >= 0;
+    ui.say.setAttribute("aria-expanded", String(own && (!!item || fetching)));
+    ui.read.hidden = panel || (!item && !fetching);
     if (ui.read.hidden) return;
     const text = fetching ? "" : item.text || (item.status === "done" ? "Nie słychać tu mowy." : "");
     // Bez zbędnej podmiany, bo znikałoby zaznaczenie.
     if (ui.words.textContent !== text) { ui.words.textContent = text; if (item?.status === "work") ui.words.scrollTop = ui.words.scrollHeight; }
-    ui.step.textContent = fetching ? "Pobieram plik rozpoznawania: " + loading + "%" : item.status === "work" ? "Zamieniam na tekst… " + (item.percent ? item.percent + "%" : "")
-      : item.status === "done" && item.text ? "Może zawierać błędy · trwało " + item.took + " s" : "";
+    ui.step.textContent = (own ? "" : "Poprzednia głosówka · ") + (fetching ? "Pobieram plik rozpoznawania: " + loading + "%"
+      : item.status === "work" ? "Zamieniam na tekst… " + (item.percent > 0 && item.percent < 100 ? item.percent + "% · " : "") + Math.round((performance.now() - since) / 1000) + " s"
+      : item.status === "done" && item.text ? "Może zawierać błędy · trwało " + item.took + " s" : "");
     ui.copy.hidden = !(item?.status === "done" && item.text);
   }
   const PATHS = { play: "M8 5v14l11-7z", pause: "M7 5h4v14H7zM13 5h4v14h-4z" };

@@ -69,10 +69,10 @@ const press = id => document.querySelector('[data-id="' + id + '"] .pp').click()
   const quiet = async id => { press(id); await until(() => cur0(id), 'bar for ' + id); audio[id].pause(); await wait(200); }, cur0 = id => !audio[id].paused && ui();
   await quiet('false_1@c.us_A'); toasts.length = 0; press2(); await wait(100); check(toasts[0]?.includes('1.1.20') && text() === null, 'older app not explained');
   let info = { supported: true, ready: false, downloading: false, percent: 0, model: 'szybki, 190 MB', maxSeconds: 900 }, sent = [], setups = 0, stops = 0;
-  Object.assign(window.WAk, { speechState: () => JSON.stringify(info), speechAudio: (id, b, last, lang) => sent.push({ id, b, last, lang }), speechSetup: () => setups++, speechStop: () => stops++, speechManage: () => {} });
+  Object.assign(window.WAk, { speechState: () => JSON.stringify(info), speechAudio: (id, b, last, lang) => sent.push({ id, b, last, lang }), speechSetup: () => setups++, speechAudioHint: (id, b, last, lang, hint) => sent.push({ id, b, last, lang, hint }), speechStop: () => stops++, speechManage: () => {} });
   press2(); await wait(100); check(setups === 1 && !sent.length, 'must ask before the download'); say({ type: 'model', percent: 40 }); check(q('.read').textContent.includes('40%'), 'download progress');
   info.ready = true; say({ type: 'model', percent: 100 }); await until(() => sent.some(p => p.last), 'samples not sent after the download');
-  check(sent.length === 2 && sent.every(p => p.id === sent[0].id && /^[a-z0-9]{4,20}$/.test(p.id) && p.lang === 'pl'), 'parts'); check(sent.reduce((n, p) => n + atob(p.b).length, 0) === 40 * 16000 * 2, 'not 16 kHz mono 16-bit: ' + sent.reduce((n, p) => n + atob(p.b).length, 0));
+  check(sent.length === 2 && sent.every(p => p.id === sent[0].id && /^[a-z0-9]{4,20}$/.test(p.id) && p.lang === 'pl' && p.hint === undefined), 'parts'); check(sent.reduce((n, p) => n + atob(p.b).length, 0) === 40 * 16000 * 2, 'not 16 kHz mono 16-bit: ' + sent.reduce((n, p) => n + atob(p.b).length, 0));
   const first = sent[0].id; say({ type: 'progress', id: first, percent: 30, text: 'Cześć <b>Ola</b>' }); check(text() === 'Cześć <b>Ola</b>' && q('.read').textContent.includes('30%') && q('[data-act=copy]').hidden, 'progress');
   say({ type: 'done', id: 'other1', text: 'x' }); say({ type: 'done', id: first, percent: 100, text: 'Cześć Ola, będę o piątej.' }); check(text() === 'Cześć Ola, będę o piątej.' && !q('[data-act=copy]').hidden, 'done');
   press2(); check(text() === null, 'text not hidden'); press2(); check(text().includes('piątej') && sent.length === 2, 'counted twice'); check(!localStorage.getItem(KEY).includes('piąt'), 'text stored');
@@ -80,6 +80,13 @@ const press = id => document.querySelector('[data-id="' + id + '"] .pp').click()
   URL.revokeObjectURL(B.src); sent = []; q('[data-act=speed]').click(); q('[data-set=auto]').click(); q('[data-act=done]').click(); check(stored().auto === true, 'automatic text');
   await quiet('false_1@c.us_B').catch(() => {}); await until(() => sent.some(p => p.last), 'automatic text did not start'); const second = sent[0].id; check(second !== first && text() === '', 'second'); say({ type: 'done', id: first, text: 'old' }); check(text() === '', 'answer to an older question');
   say({ type: 'error', id: second, text: 'memory' }); check(text().includes('pamięci'), 'error'); press2(); press2(); await until(() => sent.filter(p => p.last).length === 2, 'no second attempt'); say({ type: 'done', id: second, percent: 100 }); check(text() === 'Nie słychać tu mowy.', 'silence');
+  // WhatsApp's own short sound between messages is not a message; the text stays when the next one starts by itself
+  q('[data-act=speed]').click(); q('[data-set=auto]').click(); q('[data-act=done]').click(); toasts.length = 0;
+  voice('false_1@c.us_F', 3); const F = audio['false_1@c.us_F']; press('false_1@c.us_F'); await until(() => ui() && !F.paused, 'F'); sent = []; info.hints = true; press2(); await until(() => sent.some(p => p.last), 'F not sent'); check(sent.every(p => p.hint.includes('gówno')), 'hint for the newer app'); const sixth = sent[0].id;
+  await until(() => F.ended, 'F end'); const chime = new Audio(wav(1)); await chime.play(); await wait(1300); check(text() === '' && q('.read').textContent.includes('Zamieniam') && !q('.read').textContent.includes('Poprzednia'), 'the sound between messages replaced the message');
+  await wait(1700); audio['false_1@c.us_E'].currentTime = 0; audio['false_1@c.us_E'].play(); await until(() => q('.read')?.textContent.includes('Poprzednia'), 'next message after the sound has no bar'); check(q('time:last-of-type').textContent === '0:30', 'wrong player');
+  say({ type: 'done', id: sixth, percent: 100, text: 'co za gówno' }); check(text() === 'co za gówno', 'text lost when the next message started'); audio['false_1@c.us_E'].pause();
+  press('false_1@c.us_A'); await until(() => !A.paused, 'A'); await wait(100); check(text() === null, 'old text kept after another message was chosen'); A.pause(); await wait(100);
   // view once is never read
   sent = []; press('false_1@c.us_C'); await wait(500); check(!sent.length && !ui(), 'view-once message read'); C.pause();
   document.body.setAttribute('data-result', 'pass');

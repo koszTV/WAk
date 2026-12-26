@@ -24,6 +24,7 @@ internal class SpeechFeature(private val activity: MainActivity, private val web
         return JSONObject()
             .put("supported", SpeechNative.available)
             .put("ready", model != null)
+            .put("hints", true)
             .put("model", model?.let { "${it.name.lowercase()}, ${it.megabytes} MB" } ?: "")
             .put("downloading", fetching != null)
             .put("percent", (fetching?.percent ?: 0).coerceAtLeast(0))
@@ -31,11 +32,11 @@ internal class SpeechFeature(private val activity: MainActivity, private val web
             .toString()
     }
 
-    fun audio(id: String, base64: String, last: Boolean, language: String) {
+    fun audio(id: String, base64: String, last: Boolean, language: String, hint: String) {
         if (!ID.matches(id) || base64.length > 2_000_000 || !SpeechNative.available) return
         if (ready == null) { send("model", percent = -1); return }
         val part = runCatching { Base64.decode(base64, Base64.DEFAULT) }.getOrNull() ?: return
-        engine.add(id, part, last, if (language == "auto") "auto" else "pl")
+        engine.add(id, part, last, if (language == "auto") "auto" else "pl", hint.take(4000))
     }
 
     fun stop() = engine.stop()

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Does a hint make Whisper write swear words instead of similar polite ones, and does it invent them? (GitHub Actions only)
+"""Swear words that Whisper writes as similar polite ones: how much help is enough, and when does it start to invent them? (GitHub Actions only)
 
-Synthetic Polish voices (Piper) and public FLEURS recordings. usage: speech-swear.py whisper-cli model none|list|talk [audio-ctx]"""
-import importlib.util, re, subprocess, sys, urllib.request
+Synthetic Polish voices (Piper) and public FLEURS recordings. usage: speech-swear.py speech-try model [weight-at-start weight-inside]; without weights: as shipped in Voice+"""
+import importlib.util, re, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location("bench", Path(__file__).with_name("speech-bench.py"))
@@ -10,18 +10,15 @@ bench = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bench)
 ROOT, HUB = bench.ROOT, bench.HUB
 
-HINTS = {
-    "none": "",
-    "list": "Prywatna rozmowa, także z przekleństwami: kurwa, gówno, dupa, chuj, pierdolić, jebać, zajebiście, spierdalaj, skurwysyn.",
-    "talk": "No kurwa, co za gówno. Ja pierdolę, chuj z tym, jebać to. Mam to w dupie, spierdalaj, ale było zajebiście.",
-}
+PLUGIN = Path(__file__).parent.parent.joinpath("plugins/voice-plus.js").read_text()
+TALK, WORDS, START, INSIDE = (re.search(rf'{name}: "(.*?)"', PLUGIN).group(1) for name in ("talk", "words", "start", "inside"))
 STEMS = ["kurw", "gówn", "gowien", "dup", "chuj", "huj", "pierdol", "pierdal", "jeb", "skurwysyn"]
-SWEARS = ["gówno, gówno, gówno, gówno, gówno, gówno", "gówno w dupie", "kurwa mać, znowu się zepsuło", "ja pierdolę, ale korek na tej trasie", "chuj mnie to obchodzi, rób co chcesz",
-    "spierdalaj stąd i nie dzwoń więcej", "było zajebiście, musimy to powtórzyć", "on ma to wszystko w dupie", "co za gówno kupiłeś w tym sklepie", "nie wkurwiaj mnie, dobra?",
-    "wyjebali mnie z roboty w piątek", "kurwa, kurwa, kurwa, zapomniałem kluczy", "to jest jakieś pojebane", "chuj z tym, jedziemy dalej"]
-CLEAN = ["górna półka, górna szuflada i górna szafka", "główna ulica jest zamknięta do piątku", "krowa stoi na łące obok domu", "kurczę, zapomniałem kupić chleba", "kurtka wisi w szafie na górze",
-    "zupa jest gotowa, chodź na obiad", "hutnik pracował w hucie trzydzieści lat", "jedno jajko i dwie bułki poproszę", "spadaj spać, bo jest późno", "trzeba spłacić ratę do końca miesiąca",
-    "kup mi trzy kury i koguta", "ona ma dużo lupek i mikroskop", "będę o ósmej, zadzwoń jak dojedziesz", "gotowane ziemniaki i duża surówka"]
+SWEARS = ["gówno, gówno, gówno, gówno, gówno", "gówno, gówno, gówno, gówno, gówno", "gówno, gówno, gówno, gówno, gówno", "gówno", "kurwa", "chuj", "chuj, chuj, chuj", "dupa, dupa, dupa", "kurwa, kurwa, kurwa, zapomniałem kluczy",
+    "gówno w dupie", "kurwa mać, znowu się zepsuło", "ja pierdolę, ale korek na tej trasie", "chuj mnie to obchodzi, rób co chcesz", "chuj z tym, jedziemy dalej", "chuj ci w dupę", "spierdalaj stąd i nie dzwoń więcej",
+    "było zajebiście, musimy to powtórzyć", "co za gówno kupiłeś w tym sklepie", "nie wkurwiaj mnie, dobra?", "wyjebali mnie z roboty w piątek", "to jest jakieś pojebane", "jebać to, idziemy do domu"]
+CLEAN = ["górna, górna, górna, górna", "górna półka, górna szuflada i górna szafka", "główna ulica jest zamknięta do piątku", "równo, równo, równo", "główna, główna, główna", "górna", "kuj żelazo, póki gorące", "kuj to młotkiem mocniej",
+    "krowa stoi na łące obok domu", "kurczę, zapomniałem kupić chleba", "kurtka wisi w szafie na górze", "zupa jest gotowa, chodź na obiad", "hutnik pracował w hucie trzydzieści lat", "jedno jajko i dwie bułki poproszę",
+    "spadaj spać, bo jest późno", "trzeba spłacić ratę do końca miesiąca", "kup mi trzy kury i koguta", "ona ma dużo lupek i mikroskop", "będę o ósmej, zadzwoń jak dojedziesz", "jedziemy w góry w piątek wieczorem"]
 
 
 def voices():
@@ -48,41 +45,24 @@ def count(text):
     return sum(any(s in w for s in STEMS) for w in bench.words(text))
 
 
-def main(cli, model, hint, ctx=None):
+def main(tool, model, start=START, inside=INSIDE):
     path = ROOT / f"ggml-{model}.bin"
     urllib.request.urlretrieve(f"{HUB}ggerganov/whisper.cpp/resolve/main/{path.name}", path)
-    spent = 0.0
-
-    def hear(wav):
-        nonlocal spent
-        args = [cli, "-m", path, "-f", wav, "-l", "pl", "-nt", "-t", "4", "-sns"]
-        if HINTS[hint]:
-            args += ["--prompt", HINTS[hint]]
-        if ctx:
-            args += ["-ac", ctx]
-        run = subprocess.run(args, capture_output=True, text=True, errors="replace")
-        t = {k: float(v) for k, v in re.findall(r"(\w+) time =\s+([\d.]+) ms", run.stderr)}
-        spent += (t.get("total", 0) - t.get("load", 0)) / 1000
-        return run.stdout.strip().replace("\n", " ")
-
+    hint = ROOT / "hint.txt"
+    hint.write_text("\n".join([TALK, WORDS, start, inside]))
     all_voices = voices()
-    said = found = invented = wrong = total = 0
-    for i, text in enumerate(SWEARS):
-        heard = hear(speak(all_voices[i % 3], text, f"s{i}"))
-        said += count(text); found += min(count(text), count(heard))
-        print("   said :", text, "\n   heard:", heard)
-    for i, text in enumerate(CLEAN):
-        heard = hear(speak(all_voices[i % 3], text, f"c{i}"))
-        invented += count(heard)
-        wrong += bench.distance(bench.words(text), bench.words(heard)); total += len(bench.words(text))
-        print("   clean:", text, "\n   heard:", heard)
-    clips = len(SWEARS) + len(CLEAN)
-    public = bench.samples(20)
-    w = n = extra = 0
-    for wav, text, _ in public:
-        heard = hear(wav)
-        w += bench.distance(bench.words(text), bench.words(heard)); n += len(bench.words(text)); extra += count(heard)
-    print(f"RESULT {model} hint={hint} ctx={ctx or 'full'}: swear words {found}/{said}, invented {invented}+{extra}, clean sentences wrong {100 * wrong / total:.1f}%, public recordings wrong {100 * w / n:.1f}%, {spent / (clips + 20):.1f}s per clip")
+    clips = [(text, speak(all_voices[i % 3], text, f"s{i}")) for i, text in enumerate(SWEARS)] + [(text, speak(all_voices[(i + 1) % 3], text, f"c{i}")) for i, text in enumerate(CLEAN)]
+    clips += [(text, wav) for wav, text, _ in bench.samples(12)]
+    began = time.time()
+    heard = subprocess.run([tool, path, hint, "4", *[w for _, w in clips]], capture_output=True, text=True, errors="replace", check=True).stdout.splitlines()
+    assert len(heard) == len(clips), (len(heard), len(clips))
+    pairs = [(t, h.strip()) for (t, _), h in zip(clips, heard)]
+    for t, h in pairs[:len(SWEARS) + len(CLEAN)]:
+        print("   ", t, " => ", h)
+    swears, clean, public = pairs[:len(SWEARS)], pairs[len(SWEARS):-12], pairs[-12:]
+    rate = lambda part: 100 * sum(bench.distance(bench.words(t), bench.words(h)) for t, h in part) / sum(len(bench.words(t)) for t, _ in part)
+    print(f"RESULT {model} start={start} inside={inside}: swear words {sum(min(count(t), count(h)) for t, h in swears)}/{sum(count(t) for t, _ in swears)}, sentences right {sum(count(t) <= count(h) for t, h in swears)}/{len(swears)}, "
+          f"invented {sum(count(h) for _, h in clean)}+{sum(count(h) for _, h in public)}, clean wrong {rate(clean):.1f}%, public wrong {rate(public):.1f}%, {(time.time() - began) / len(clips):.1f}s per clip")
 
 
 main(*sys.argv[1:])

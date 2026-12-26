@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 #include "ggml-backend.h"
-#include "whisper.h"
+#include "listen.h"
 
 static std::atomic<bool> stop_requested{false};
 
@@ -57,20 +57,17 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_wak_app_SpeechNative_arm(JNIEnv *, jobject) { stop_requested = false; }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_com_wak_app_SpeechNative_run(JNIEnv *env, jobject, jlong handle, jbyteArray pcm, jstring language, jint threads, jobject target) {
+Java_com_wak_app_SpeechNative_run(JNIEnv *env, jobject, jlong handle, jbyteArray pcm, jstring language, jstring hint, jint threads, jobject target) {
     auto *ctx = (whisper_context *) handle;
     if (!ctx) return nullptr;
     Listener listener{env, target, env->GetMethodID(env->GetObjectClass(target), "onSpeech", "(I[B)V"), {}};
     if (!listener.progress) return nullptr;
 
-    whisper_full_params params = whisper_full_default_params(WHISPER_SAMPLING_BEAM_SEARCH);
-    params.beam_search.beam_size = 5; // the setting the error rates were measured with
-    const char *lang = env->GetStringUTFChars(language, nullptr);
-    params.language = lang;
-    params.n_threads = threads;
-    params.no_context = true;       // one wrong sentence must not repeat itself in the next ones
-    params.suppress_nst = true;     // no "[music]" descriptions
-    params.print_progress = params.print_realtime = params.print_special = params.print_timestamps = false;
+    const char *lang = env->GetStringUTFChars(language, nullptr), *words = env->GetStringUTFChars(hint, nullptr);
+    Listen listen(ctx, lang, words, threads);
+    env->ReleaseStringUTFChars(language, lang);
+    env->ReleaseStringUTFChars(hint, words);
+    whisper_full_params &params = listen.params;
     params.progress_callback_user_data = params.new_segment_callback_user_data = &listener;
     params.progress_callback = [](whisper_context *, whisper_state *, int percent, void *data) {
         auto *l = (Listener *) data;
@@ -93,7 +90,6 @@ Java_com_wak_app_SpeechNative_run(JNIEnv *env, jobject, jlong handle, jbyteArray
     for (size_t i = 0; i < raw.size(); i++) samples[i] = raw[i] / 32768.0f;
     std::vector<int16_t>().swap(raw);
     const int result = whisper_full(ctx, params, samples.data(), (int) samples.size());
-    env->ReleaseStringUTFChars(language, lang);
     if (result != 0 || stop_requested || env->ExceptionCheck()) return nullptr;
     return bytes_of(env, listener.text);
 }

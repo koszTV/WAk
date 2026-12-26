@@ -1092,7 +1092,11 @@ class MainActivity : AppCompatActivity() {
 
         /** Samples of the message that is being played, as the page decoded them. They stay in memory. */
         @JavascriptInterface
-        fun speechAudio(id: String, base64: String, last: Boolean, language: String) = speech.audio(id, base64, last, language)
+        fun speechAudio(id: String, base64: String, last: Boolean, language: String) = speech.audio(id, base64, last, language, "")
+
+        /** [hint]: a few words that may be said. It comes with the add-on, so it can be improved without a new APK. */
+        @JavascriptInterface
+        fun speechAudioHint(id: String, base64: String, last: Boolean, language: String, hint: String) = speech.audio(id, base64, last, language, hint)
 
         @JavascriptInterface
         fun speechStop() = speech.stop()

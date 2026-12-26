@@ -24,7 +24,7 @@ internal class SpeechToText(context: Context, private val model: () -> SpeechMod
     @Volatile private var wanted = ""
 
     /** 16 kHz mono 16-bit samples in parts; recognition starts after the last one. */
-    @Synchronized fun add(id: String, part: ByteArray, last: Boolean, language: String) {
+    @Synchronized fun add(id: String, part: ByteArray, last: Boolean, language: String, hint: String = "") {
         if (incoming?.first != id) { incoming = id to ByteArrayOutputStream(); wanted = id; if (SpeechNative.available) SpeechNative.stop() }
         val buffer = incoming!!.second
         if (buffer.size() + part.size > MAX_BYTES) { incoming = null; tell(Event(id, "error", text = "long")); return }
@@ -32,7 +32,7 @@ internal class SpeechToText(context: Context, private val model: () -> SpeechMod
         if (!last) return
         incoming = null
         val pcm = buffer.toByteArray()
-        runCatching { worker.execute { recognise(id, pcm, language) } } // refused only after closing
+        runCatching { worker.execute { recognise(id, pcm, language, hint) } } // refused only after closing
     }
 
     @Synchronized fun stop() { wanted = ""; incoming = null; if (SpeechNative.available) SpeechNative.stop() }
@@ -43,7 +43,7 @@ internal class SpeechToText(context: Context, private val model: () -> SpeechMod
         worker.shutdown()
     }
 
-    private fun recognise(id: String, pcm: ByteArray, language: String) {
+    private fun recognise(id: String, pcm: ByteArray, language: String, hint: String) {
         if (wanted != id) return
         release?.cancel(false)
         val result = runCatching {
@@ -58,7 +58,7 @@ internal class SpeechToText(context: Context, private val model: () -> SpeechMod
                 loaded = chosen.file.path
             }
             if (!start(id)) return@runCatching null
-            val heard = SpeechNative.run(handle, pcm, language, threads(), object : SpeechNative.Listener {
+            val heard = SpeechNative.run(handle, pcm, language, hint, threads(), object : SpeechNative.Listener {
                 override fun onSpeech(percent: Int, text: ByteArray) { if (wanted == id) tell(Event(id, "progress", percent, tidy(text))) }
             })
             when {
