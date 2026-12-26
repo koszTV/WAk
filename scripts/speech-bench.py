@@ -85,7 +85,5 @@ def assets(folder):
         (folder / f"voice{i}.txt").write_text(text)
 
 
-if sys.argv[1] == "--assets":
-    assets(sys.argv[2])
-else:
-    main(sys.argv[1])
+if __name__ == "__main__":
+    assets(sys.argv[2]) if sys.argv[1] == "--assets" else main(sys.argv[1])
