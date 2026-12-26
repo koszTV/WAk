@@ -162,7 +162,7 @@
   const unlisten = el => { for (const [n, fn] of Object.entries(EVENTS)) el.removeEventListener(n, fn); };
   function later(ms) {
     if (cur && texts.has(opened)) ms = Math.max(ms, 180000); // ktoś jeszcze czyta
-    clearTimeout(hideTimer); hideTimer = setTimeout(() => { if (cur && !cur.el.paused && !cur.el.ended) return; drop(); }, ms);
+    clearTimeout(hideTimer); hideTimer = setTimeout(() => { if (cur && !cur.el.paused && !cur.el.ended) return; if (job && opened === job) { later(ms); return; } drop(); }, ms); // telefon jeszcze liczy
   }
   function drop() { clearTimeout(hideTimer); if (cur) unlisten(cur.el); cur = null; if (!job) opened = ""; draw(); }
 
@@ -282,7 +282,7 @@
     if (inCall()) { window.WAk.speechStop(); fail(e.id, "call"); return; }
     const done = e.type === "done";
     if (state.swear) e.text = swears(e.text || "");
-    if (done) job = "";
+    if (done) { job = ""; if (cur && (cur.el.paused || cur.el.ended)) later(0); } // od teraz czas na czytanie
     texts.set(e.id, { status: done ? "done" : "work", percent: e.percent, text: e.text, took: Math.round((performance.now() - since) / 1000) });
     if (texts.size > 60) texts.delete(texts.keys().next().value);
     draw();

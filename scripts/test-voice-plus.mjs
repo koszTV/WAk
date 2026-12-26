@@ -92,6 +92,10 @@ const press = id => document.querySelector('[data-id="' + id + '"] .pp').click()
   // the bar at the bottom does not cover the last message
   check(stored().low === true && parseInt(scroll.style.paddingBottom) >= q('.box').offsetHeight, 'no space under the list: ' + scroll.style.paddingBottom);
   scroll.scrollTop = scroll.scrollHeight; q('[data-act=speed]').click(); check(!scroll.style.paddingBottom, 'space left while settings are open'); q('[data-act=done]').click(); check(scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 2 && parseInt(scroll.style.paddingBottom) > 50, 'list not kept at the end');
+  // counting may take longer than the bar normally stays (three minutes, shortened here a hundred times)
+  voice('false_1@c.us_G', 4); const G = audio['false_1@c.us_G']; press('false_1@c.us_G'); await until(() => ui() && !G.paused, 'G'); sent = []; press2(); await until(() => sent.some(p => p.last), 'G not sent'); const seventh = sent[0].id;
+  const slow = window.setTimeout; window.setTimeout = (f, ms, ...rest) => slow(f, ms >= 100000 ? ms / 100 : ms, ...rest); G.pause(); await new Promise(ok => slow(ok, 4500)); check(ui() && text() === '', 'the bar left while the phone was still counting');
+  say({ type: 'done', id: seventh, percent: 100, text: 'długa głosówka' }); check(text() === 'długa głosówka', 'no text after a long wait'); await new Promise(ok => slow(ok, 1000)); check(text() === 'długa głosówka', 'no time to read'); await new Promise(ok => slow(ok, 1800)); check(!ui(), 'the bar stays for ever'); window.setTimeout = slow;
   // view once is never read
   sent = []; press('false_1@c.us_C'); await wait(500); check(!sent.length && !ui(), 'view-once message read'); C.pause();
   document.body.setAttribute('data-result', 'pass');
