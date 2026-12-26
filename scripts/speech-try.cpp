@@ -10,7 +10,7 @@
 static std::string read(const char *path) { std::ifstream f(path, std::ios::binary); return {std::istreambuf_iterator<char>(f), {}}; }
 
 int main(int argc, char **argv) {
-    if (argc == 4 && std::string(argv[1]) == "--convert") return convert_model(argv[2], argv[3], [](int) { return true; }) ? 0 : 1;
+    if (argc == 4 && std::string(argv[1]) == "--convert") return convert_model(argv[2], argv[3], [](int) { return true; }, getenv("WAK_SMALL") != nullptr) ? 0 : 1;
     whisper_log_set([](ggml_log_level, const char *, void *) {}, nullptr);
     whisper_context_params cparams = whisper_context_default_params();
     cparams.use_gpu = false;
