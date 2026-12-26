@@ -68,8 +68,8 @@ const press = id => document.querySelector('[data-id="' + id + '"] .pp').click()
   const press2 = () => q('[data-act=text]').click(), text = () => q('.read').hidden ? null : q('.read p').textContent, say = o => window.__wakSpeech(JSON.stringify({ id: '', percent: 0, text: '', ...o }));
   const quiet = async id => { press(id); await until(() => cur0(id), 'bar for ' + id); audio[id].pause(); await wait(200); }, cur0 = id => !audio[id].paused && ui();
   await quiet('false_1@c.us_A'); toasts.length = 0; press2(); await wait(100); check(toasts[0]?.includes('1.1.20') && text() === null, 'older app not explained');
-  let info = { supported: true, ready: false, downloading: false, percent: 0, megabytes: 190, maxSeconds: 900 }, sent = [], setups = 0, stops = 0;
-  Object.assign(window.WAk, { speechState: () => JSON.stringify(info), speechAudio: (id, b, last, lang) => sent.push({ id, b, last, lang }), speechSetup: () => setups++, speechStop: () => stops++, speechRemove: () => {} });
+  let info = { supported: true, ready: false, downloading: false, percent: 0, model: 'szybki, 190 MB', maxSeconds: 900 }, sent = [], setups = 0, stops = 0;
+  Object.assign(window.WAk, { speechState: () => JSON.stringify(info), speechAudio: (id, b, last, lang) => sent.push({ id, b, last, lang }), speechSetup: () => setups++, speechStop: () => stops++, speechManage: () => {} });
   press2(); await wait(100); check(setups === 1 && !sent.length, 'must ask before the download'); say({ type: 'model', percent: 40 }); check(q('.read').textContent.includes('40%'), 'download progress');
   info.ready = true; say({ type: 'model', percent: 100 }); await until(() => sent.some(p => p.last), 'samples not sent after the download');
   check(sent.length === 2 && sent.every(p => p.id === sent[0].id && /^[a-z0-9]{4,20}$/.test(p.id) && p.lang === 'pl'), 'parts'); check(sent.reduce((n, p) => n + atob(p.b).length, 0) === 40 * 16000 * 2, 'not 16 kHz mono 16-bit: ' + sent.reduce((n, p) => n + atob(p.b).length, 0));

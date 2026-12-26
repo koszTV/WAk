@@ -14,7 +14,7 @@ class SpeechTest {
 
     private val content = ByteArray(300_000) { (it * 7).toByte() }
     private val sum = MessageDigest.getInstance("SHA-256").digest(content).joinToString("") { "%02x".format(it) }
-    private fun model(sha: String = sum) = SpeechModel(File(temp.root, "speech"), "https://example.test/m", sha, content.size.toLong())
+    private fun model(sha: String = sum) = SpeechModel(File(temp.root, "speech"), "Test", "https://example.test/m", sha, content.size.toLong())
 
     @Test fun continuesABrokenDownloadAndChecksTheSum() {
         val m = model()
@@ -44,10 +44,13 @@ class SpeechTest {
         assertFalse(m.ready); assertEquals(0, m.file.parentFile!!.listFiles()!!.size)
     }
 
-    @Test fun pinnedModel() {
-        assertTrue(SpeechModel.SHA256.matches(Regex("[0-9a-f]{64}")))
-        assertTrue(SpeechModel.BYTES > 10_000_000)
-        assertTrue(SpeechModel.URL_TEXT.startsWith("https://huggingface.co/ggerganov/whisper.cpp/resolve/"))
+    @Test fun oneModelDoesNotTouchTheOther() {
+        val folder = File(temp.root, "speech")
+        val a = model(); val b = SpeechModel(folder, "B", "https://example.test/b", "1" + sum.drop(1), content.size.toLong())
+        a.download({ _, _ -> ByteArrayInputStream(content) to false }) {}
+        assertThrows(SpeechModel.Broken::class.java) { b.download({ _, _ -> ByteArrayInputStream(content) to false }) {} }
+        b.remove()
+        assertTrue(a.ready)
     }
 
     private fun tone(level: Int, samples: Int = 16_000) = ByteArray(samples * 2).also {

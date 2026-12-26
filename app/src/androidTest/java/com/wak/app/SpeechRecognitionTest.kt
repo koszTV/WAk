@@ -45,10 +45,13 @@ class SpeechRecognitionTest {
         return row[b.size]
     }
 
-    @Test fun speechBecomesText() {
+    @Test fun speechBecomesText() { SpeechModel.exact(app).remove(); wholeWay(SpeechModel.fast(app), 3) }
+
+    @Test fun exactSpeechBecomesText() { wholeWay(SpeechModel.exact(app), 1) }
+
+    private fun wholeWay(model: SpeechModel, samples: Int) {
         instrumentation.uiAutomation.grantRuntimePermission(app.packageName, "android.permission.POST_NOTIFICATIONS")
         app.getSharedPreferences("wak_background_delivery", 0).edit().putBoolean("offered", true).commit()
-        val model = SpeechModel(app)
         val began = SystemClock.elapsedRealtime()
         model.download { if (it % 25 == 0) log("model $it%") }
         assertTrue(model.ready)
@@ -60,7 +63,7 @@ class SpeechRecognitionTest {
             until(90, "Voice+ in the page") { js(page, "document.readyState === 'complete' && !!window.__wakVoicePlusV1 && !!window.__wakSpeech") == "true" }
             log("bridge: " + text(js(page, "WAk.speechState()")))
             var wrong = 0; var count = 0
-            for (i in 0..2) {
+            for (i in 0 until samples) {
                 val assets = instrumentation.context.assets
                 val ogg = Base64.encodeToString(assets.open("voice$i.ogg").readBytes(), Base64.NO_WRAP)
                 val said = assets.open("voice$i.txt").bufferedReader().readText()
@@ -75,7 +78,7 @@ class SpeechRecognitionTest {
                 SystemClock.sleep(500L)
                 js(page, "document.getElementById('wak-voice-plus').shadowRoot.querySelector('[data-act=text]').click()")
                 var state = ""
-                until(240, "text of voice$i: $state") {
+                until(420, "text of voice$i: $state") {
                     state = text(js(page, "(() => { const r = document.getElementById('wak-voice-plus')?.shadowRoot; return r ? r.querySelector('[data-act=copy]').hidden + '|' + r.querySelector('.read').textContent : 'no bar'; })()"))
                     state.startsWith("false|") || state.contains("Nie ")
                 }

@@ -14,5 +14,5 @@ internal object SpeechNative {
     /** [arm] allows the next run; [stop] ends the current one. */
     external fun arm()
     external fun stop()
-    external fun run(handle: Long, pcm: ByteArray, language: String, threads: Int, window: Int, listener: Listener): ByteArray?
+    external fun run(handle: Long, pcm: ByteArray, language: String, threads: Int, listener: Listener): ByteArray?
 }

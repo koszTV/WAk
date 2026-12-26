@@ -12,12 +12,13 @@ import java.util.concurrent.TimeUnit
  * Turns a voice message into text on the phone. The samples and the text stay in memory,
  * nothing is written to storage or sent anywhere.
  */
-internal class SpeechToText(context: Context, private val model: SpeechModel, private val tell: (Event) -> Unit) {
+internal class SpeechToText(context: Context, private val model: () -> SpeechModel?, private val tell: (Event) -> Unit) {
     data class Event(val id: String, val type: String, val percent: Int = 0, val text: String = "")
 
     private val app = context.applicationContext
     private val worker = Executors.newSingleThreadScheduledExecutor { Thread(it, "wak-speech") }
     private var handle = 0L // worker only
+    private var loaded = "" // which file it is
     private var release: ScheduledFuture<*>? = null
     private var incoming: Pair<String, ByteArrayOutputStream>? = null
     @Volatile private var wanted = ""
@@ -31,7 +32,7 @@ internal class SpeechToText(context: Context, private val model: SpeechModel, pr
         if (!last) return
         incoming = null
         val pcm = buffer.toByteArray()
-        worker.execute { recognise(id, pcm, language) }
+        runCatching { worker.execute { recognise(id, pcm, language) } } // refused only after closing
     }
 
     @Synchronized fun stop() { wanted = ""; incoming = null; if (SpeechNative.available) SpeechNative.stop() }
@@ -47,14 +48,17 @@ internal class SpeechToText(context: Context, private val model: SpeechModel, pr
         release?.cancel(false)
         val result = runCatching {
             if (!hasSound(pcm)) return@runCatching Event(id, "done", 100, "")
+            val chosen = model() ?: return@runCatching Event(id, "error", text = "open")
+            if (loaded != chosen.file.path) free()
             if (handle == 0L) {
-                if (!roomInMemory()) return@runCatching Event(id, "error", text = "memory")
+                if (!roomInMemory(chosen)) return@runCatching Event(id, "error", text = "memory")
                 tell(Event(id, "progress"))
-                handle = SpeechNative.open(model.file.path, app.applicationInfo.nativeLibraryDir)
+                handle = SpeechNative.open(chosen.file.path, app.applicationInfo.nativeLibraryDir)
                 if (handle == 0L) return@runCatching Event(id, "error", text = "open")
+                loaded = chosen.file.path
             }
             if (!start(id)) return@runCatching null
-            val heard = SpeechNative.run(handle, pcm, language, threads(), window(pcm.size / 2), object : SpeechNative.Listener {
+            val heard = SpeechNative.run(handle, pcm, language, threads(), object : SpeechNative.Listener {
                 override fun onSpeech(percent: Int, text: ByteArray) { if (wanted == id) tell(Event(id, "progress", percent, tidy(text))) }
             })
             when {
@@ -71,12 +75,12 @@ internal class SpeechToText(context: Context, private val model: SpeechModel, pr
     /** Together with add/stop, so that a stop in this very moment is not lost. */
     @Synchronized private fun start(id: String): Boolean = (wanted == id).also { if (it) SpeechNative.arm() }
 
-    private fun free() { if (handle != 0L) SpeechNative.close(handle); handle = 0L }
+    private fun free() { if (handle != 0L) SpeechNative.close(handle); handle = 0L; loaded = "" }
 
-    private fun roomInMemory(): Boolean {
+    private fun roomInMemory(model: SpeechModel): Boolean {
         val info = ActivityManager.MemoryInfo()
         (app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
-        return !info.lowMemory && info.availMem > model.bytes * 3
+        return !info.lowMemory && info.availMem > model.bytes * 3 / 2 + 300_000_000L
     }
 
     companion object {
@@ -100,9 +104,6 @@ internal class SpeechToText(context: Context, private val model: SpeechModel, pr
 
         fun tidy(bytes: ByteArray): String = String(bytes, Charsets.UTF_8).trimEnd('\uFFFD')
             .replace(INVENTED, "").replace(Regex("\\s+"), " ").trim()
-
-        /** Listening to less than 30 s of padding makes short messages quicker; 0 = the full window. */
-        fun window(samples: Int): Int = 0
 
         /** The fast cores only: the slow ones hold back the others. */
         fun threads(root: File = File("/sys/devices/system/cpu")): Int {

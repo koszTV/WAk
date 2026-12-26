@@ -253,5 +253,14 @@ New optional add-on `voice-plus.js`, on by default; settings in WAk Hub under "U
 
 - A bar appears while a voice message plays: ±5 and ±10 seconds, pause, position, speed 0.5–3× with the pitch kept. The chosen speed stays for the next messages; WhatsApp's own speed button still works.
 - Resuming: a message of at least 10 seconds continues one second before the place where it was left, with "Od początku" next to it. Up to 300 places are kept on the phone as digests of message ids with a second and a date.
-- It controls the player the page already uses. Recordings are not read, copied, changed or sent. View-once voice messages, notification sounds and call audio are left alone.
-- `scripts/test-voice-plus.mjs` plays real audio in a mock chat. Whether WhatsApp Web plays voice messages through an ordinary audio element is not confirmed on the phone; if it does not, the bar simply never appears.
+- It controls the player the page already uses. Recordings are not saved, changed or sent. View-once voice messages, notification sounds and call audio are left alone.
+- `scripts/test-voice-plus.mjs` plays real audio in a mock chat. Confirmed working on the owner's phone.
+
+### Speech to text (needs APK 1.1.20)
+
+- "Tekst" on the Voice+ bar turns the message being played into text. The page decodes the recording to 16 kHz samples and hands them to the app; whisper.cpp (MIT, pinned commit, `app/src/main/cpp`) recognises them on the phone. Nothing is uploaded; samples and texts stay in memory and are gone when WAk closes.
+- The model is fetched once, only after a native question that names the size and warns about mobile data. Fixed revision, SHA-256 checked, broken downloads continue, kept out of backups, removable.
+- Two models, measured on 40 public Polish recordings (FLEURS) squeezed to 16 kbit/s Opus: "Szybki" (190 MB) 20 % wrong words, "Dokładny" (574 MB) 8 % and about four times slower.
+- Options: text straight away for every voice message; other languages. Limit 15 minutes. View-once messages are never read; nothing runs during a call.
+- Release APKs contain arm64 only. x86_64 is built for the emulator tests, `SpeechRecognitionTest` goes the whole way from an Ogg/Opus recording in the page to the text.
+- Speed on the owner's phone is not measured yet; the bar shows how long each message took.

@@ -1101,7 +1101,7 @@ class MainActivity : AppCompatActivity() {
         fun speechSetup() { runOnUiThread { speech.offer() } }
 
         @JavascriptInterface
-        fun speechRemove() { runOnUiThread { speech.askRemove() } }
+        fun speechManage() { runOnUiThread { speech.manage() } }
     }
 
     override fun onNewIntent(intent: Intent) {

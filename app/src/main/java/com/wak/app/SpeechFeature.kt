@@ -10,24 +10,30 @@ import org.json.JSONObject
 /** Speech recognition as the Voice+ add-on sees it: questions to the user are asked here, not by the page. */
 internal class SpeechFeature(private val activity: MainActivity, private val webView: WebView, private val allowed: () -> Boolean) {
     private val app = activity.applicationContext
-    private val model = SpeechModel(app)
-    private val engine = SpeechToText(app, model) { send(it.type, it.id, it.percent, it.text) }
+    private val fast = SpeechModel.fast(app)
+    private val exact = SpeechModel.exact(app)
+    private val ready get() = listOf(exact, fast).firstOrNull { it.ready }
+    private val fetching get() = listOf(exact, fast).firstOrNull { it.downloading }
+    private val engine = SpeechToText(app, { ready }) { send(it.type, it.id, it.percent, it.text) }
     private var asking = false
     @Volatile private var closed = false
 
     /** Called on the page's thread. */
-    fun state(): String = JSONObject()
-        .put("supported", SpeechNative.available)
-        .put("ready", model.ready)
-        .put("downloading", model.downloading)
-        .put("percent", model.percent.coerceAtLeast(0))
-        .put("megabytes", model.megabytes)
-        .put("maxSeconds", SpeechToText.MAX_SECONDS)
-        .toString()
+    fun state(): String {
+        val model = ready
+        return JSONObject()
+            .put("supported", SpeechNative.available)
+            .put("ready", model != null)
+            .put("model", model?.let { "${it.name.lowercase()}, ${it.megabytes} MB" } ?: "")
+            .put("downloading", fetching != null)
+            .put("percent", (fetching?.percent ?: 0).coerceAtLeast(0))
+            .put("maxSeconds", SpeechToText.MAX_SECONDS)
+            .toString()
+    }
 
     fun audio(id: String, base64: String, last: Boolean, language: String) {
         if (!ID.matches(id) || base64.length > 2_000_000 || !SpeechNative.available) return
-        if (!model.ready) { send("model", percent = -1); return }
+        if (ready == null) { send("model", percent = -1); return }
         val part = runCatching { Base64.decode(base64, Base64.DEFAULT) }.getOrNull() ?: return
         engine.add(id, part, last, if (language == "auto") "auto" else "pl")
     }
@@ -36,51 +42,73 @@ internal class SpeechFeature(private val activity: MainActivity, private val web
 
     /** UI thread. One question before anything is fetched. */
     fun offer() {
-        if (asking || !usable()) return
+        if (!usable()) return
         if (!SpeechNative.available) { toast("Ten telefon nie obsługuje rozpoznawania mowy"); return }
-        if (model.ready) { send("model", percent = 100); return }
-        if (model.downloading) { toast("Pobieram: ${model.percent}%"); return }
-        if (!model.roomFor()) { toast("Za mało miejsca: potrzeba około ${model.megabytes + 100} MB"); return }
-        val metered = activity.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered != false
-        asking = true
-        MaterialAlertDialogBuilder(activity)
+        if (ready != null) { send("model", percent = 100); return }
+        if (askAboutDownload()) return
+        val mobile = activity.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered != false
+        ask(MaterialAlertDialogBuilder(activity)
             .setTitle("Tekst z głosówek")
-            .setMessage("WAk zamieni głosówkę na tekst w samym telefonie. Nagranie nigdzie nie jest wysyłane.\n\nTrzeba raz pobrać plik rozpoznawania mowy: ${model.megabytes} MB z serwisu Hugging Face." +
-                (if (metered) "\n\nUwaga: używasz teraz internetu komórkowego. Lepiej włącz Wi-Fi." else "") +
-                "\n\nTekst może zawierać błędy. Plik usuniesz w ustawieniach głosówek.")
-            .setNegativeButton("Nie teraz", null)
-            .setPositiveButton("Pobierz ${model.megabytes} MB") { _, _ -> download() }
-            .setOnDismissListener { asking = false }
-            .show()
+            .setMessage("WAk zamieni głosówkę na tekst w samym telefonie. Nagranie nigdzie nie jest wysyłane.\n\nTrzeba raz pobrać plik rozpoznawania mowy z serwisu Hugging Face:\n\n" +
+                "• Dokładny, ${exact.megabytes} MB: myli około jednego słowa na dwanaście, ale liczy kilka razy dłużej.\n\n" +
+                "• Szybki, ${fast.megabytes} MB: myli około jednego słowa na pięć." +
+                (if (mobile) "\n\nUwaga: używasz teraz internetu komórkowego. Lepiej włącz Wi-Fi." else ""))
+            .setNeutralButton("Nie teraz", null)
+            .setNegativeButton("Szybki") { _, _ -> download(fast) }
+            .setPositiveButton("Dokładny") { _, _ -> download(exact) })
     }
 
-    fun askRemove() {
-        if (asking || !usable()) return
+    /** UI thread. Change or delete the file. */
+    fun manage() {
+        if (!usable() || askAboutDownload()) return
+        val now = ready ?: return offer()
+        val other = if (now === exact) fast else exact
+        ask(MaterialAlertDialogBuilder(activity)
+            .setTitle("Rozpoznawanie mowy")
+            .setMessage("Masz plik: ${now.name}, ${now.megabytes} MB.\n\nMożesz pobrać drugi (${other.name}, ${other.megabytes} MB), wtedy obecny zostanie usunięty. Po usunięciu pliku głosówki działają dalej, tylko bez zamiany na tekst.")
+            .setNeutralButton("Zamknij", null)
+            .setNegativeButton("Usuń plik") { _, _ -> engine.stop(); listOf(fast, exact).forEach { it.remove() }; send("model", percent = -1); toast("Usunięto") }
+            .setPositiveButton("Pobierz: ${other.name}") { _, _ -> download(other) })
+    }
+
+    private fun askAboutDownload(): Boolean {
+        val model = fetching ?: return false
+        ask(MaterialAlertDialogBuilder(activity)
+            .setTitle("Pobieranie: ${model.name}")
+            .setMessage("Pobrano ${model.percent.coerceAtLeast(0)}% z ${model.megabytes} MB. Możesz normalnie korzystać z WAka.")
+            .setNegativeButton("Przerwij") { _, _ -> model.cancel() }
+            .setPositiveButton("Pobieraj dalej", null))
+        return true
+    }
+
+    private fun ask(dialog: MaterialAlertDialogBuilder) {
+        if (asking) return
         asking = true
-        MaterialAlertDialogBuilder(activity)
-            .setTitle("Usunąć plik rozpoznawania mowy?")
-            .setMessage("Zwolni się ${model.megabytes} MB. Głosówki będą działać dalej, tylko bez zamiany na tekst. Plik można pobrać ponownie.")
-            .setNegativeButton("Zostaw", null)
-            .setPositiveButton("Usuń") { _, _ -> engine.stop(); model.remove(); send("model", percent = -1); toast("Usunięto") }
-            .setOnDismissListener { asking = false }
-            .show()
+        dialog.setOnDismissListener { asking = false }.show()
     }
 
-    private fun download() {
-        if (model.downloading) return
+    private fun download(model: SpeechModel) {
+        if (fetching != null) return
+        if (!model.roomFor()) { toast("Za mało miejsca w telefonie: potrzeba około ${model.megabytes + 100} MB"); return }
         send("model", percent = 0)
         Thread({
             val problem = runCatching { model.download { send("model", percent = it.coerceAtMost(99)) } }.exceptionOrNull()
-            if (problem == null) { send("model", percent = 100); toast("Gotowe. Możesz zamieniać głosówki na tekst.") }
-            else {
+            if (problem == null) {
+                (if (model === exact) fast else exact).remove()
+                send("model", percent = 100)
+                toast("Gotowe. Możesz zamieniać głosówki na tekst.")
+            } else {
                 send("model", percent = -1)
-                if (problem !is SpeechModel.Cancelled) toast(if (problem is SpeechModel.Broken) "Pobrany plik był uszkodzony. Spróbuj ponownie."
-                    else "Nie udało się pobrać. Dokończę od tego miejsca, gdy spróbujesz ponownie.")
+                toast(when (problem) {
+                    is SpeechModel.Cancelled -> "Przerwano. Następnym razem dokończę od tego miejsca."
+                    is SpeechModel.Broken -> "Pobrany plik był uszkodzony. Spróbuj ponownie."
+                    else -> "Nie udało się pobrać. Spróbuj ponownie, dokończę od tego miejsca."
+                })
             }
         }, "wak-speech-model").start()
     }
 
-    fun close() { closed = true; model.cancel(); engine.shutdown() }
+    fun close() { closed = true; fast.cancel(); exact.cancel(); engine.shutdown() }
 
     private fun usable() = !closed && !activity.isFinishing && !activity.isDestroyed && allowed()
 

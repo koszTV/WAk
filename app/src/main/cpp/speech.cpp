@@ -57,17 +57,17 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_wak_app_SpeechNative_arm(JNIEnv *, jobject) { stop_requested = false; }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_com_wak_app_SpeechNative_run(JNIEnv *env, jobject, jlong handle, jbyteArray pcm, jstring language, jint threads, jint window, jobject target) {
+Java_com_wak_app_SpeechNative_run(JNIEnv *env, jobject, jlong handle, jbyteArray pcm, jstring language, jint threads, jobject target) {
     auto *ctx = (whisper_context *) handle;
     if (!ctx) return nullptr;
     Listener listener{env, target, env->GetMethodID(env->GetObjectClass(target), "onSpeech", "(I[B)V"), {}};
     if (!listener.progress) return nullptr;
 
-    whisper_full_params params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+    whisper_full_params params = whisper_full_default_params(WHISPER_SAMPLING_BEAM_SEARCH);
+    params.beam_search.beam_size = 5; // the setting the error rates were measured with
     const char *lang = env->GetStringUTFChars(language, nullptr);
     params.language = lang;
     params.n_threads = threads;
-    params.audio_ctx = window;      // 0 = always listen to a full 30 s window
     params.no_context = true;       // one wrong sentence must not repeat itself in the next ones
     params.suppress_nst = true;     // no "[music]" descriptions
     params.print_progress = params.print_realtime = params.print_special = params.print_timestamps = false;

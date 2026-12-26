@@ -8,9 +8,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
-/** The one file speech recognition needs. Fetched once, only after the user agrees, and never backed up. */
-internal class SpeechModel(private val folder: File, private val url: String = URL_TEXT, private val sha256: String = SHA256, val bytes: Long = BYTES) {
-    constructor(context: Context) : this(File(context.noBackupFilesDir, "speech"))
+/** A file for speech recognition. Fetched once, only after the user agrees, and never backed up. */
+internal class SpeechModel(private val folder: File, val name: String, private val url: String, private val sha256: String, val bytes: Long) {
 
     val file get() = File(folder, "model-${sha256.take(12)}.bin")
     private val part get() = File(folder, file.name + ".part")
@@ -24,7 +23,7 @@ internal class SpeechModel(private val folder: File, private val url: String = U
     val downloading get() = percent >= 0
 
     fun cancel() { cancelled = true }
-    fun remove() { cancel(); folder.listFiles()?.forEach { it.delete() } }
+    fun remove() { cancel(); file.delete(); part.delete() }
     fun roomFor(): Boolean { folder.mkdirs(); return folder.usableSpace > bytes - part.length() + 100_000_000L }
 
     /** Blocking. Continues a broken download; a file with a wrong checksum is thrown away. */
@@ -34,7 +33,6 @@ internal class SpeechModel(private val folder: File, private val url: String = U
         percent = 0
         try {
             folder.mkdirs()
-            folder.listFiles()?.filter { it != part }?.forEach { it.delete() } // a model of an older version
             if (part.length() >= bytes) part.delete()
             var have = part.length()
             val (input, continued) = open(url, have)
@@ -71,10 +69,17 @@ internal class SpeechModel(private val folder: File, private val url: String = U
     class Broken : IOException("wrong checksum")
 
     companion object {
-        // whisper small, 5-bit, MIT. The address is fixed to one revision and the content to one checksum.
-        const val URL_TEXT = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin"
-        const val SHA256 = "TODO"
-        const val BYTES = 0L
+        private const val FROM = "https://huggingface.co/ggerganov/whisper.cpp/resolve/"
+
+        /**
+         * Whisper, MIT, compressed to 5 bits. Wrong words in 40 public Polish recordings at voice-message quality:
+         * small 20 %, large-v3-turbo 8 % and about four times slower (scripts/speech-bench.py).
+         */
+        fun fast(context: Context) = SpeechModel(folder(context), "Szybki", FROM + "f281eb45af861ab5e5297d23694b7d46e090c02c/ggml-small-q5_1.bin",
+            "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", 190_085_487L)
+        fun exact(context: Context) = SpeechModel(folder(context), "Dokładny", FROM + "98aa99a0a9db05ae2342309f5096248665f7cba3/ggml-large-v3-turbo-q5_0.bin",
+            "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", 574_041_195L)
+        private fun folder(context: Context) = File(context.noBackupFilesDir, "speech")
 
         fun hash(file: File): String {
             val digest = MessageDigest.getInstance("SHA-256")

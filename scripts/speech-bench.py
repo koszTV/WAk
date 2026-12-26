@@ -7,7 +7,7 @@ from pathlib import Path
 
 COUNT, ROOT = 40, Path("speech-bench")
 HUB = "https://huggingface.co/"
-MODELS = ["base-q5_1", "small-q5_1"]  # larger ones are too slow for a phone
+MODELS = ["base-q5_1", "small-q5_1", "large-v3-turbo-q5_0"]
 ROOT.mkdir(exist_ok=True)
 
 

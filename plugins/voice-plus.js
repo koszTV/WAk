@@ -179,7 +179,7 @@
 
   // ------------------------------------------------------------- tekst z głosówki
   const texts = new Map(); // tylko w pamięci, do zamknięcia WAka
-  let opened = "", job = "", waiting = "", loading = -1;
+  let opened = "", job = "", waiting = "", loading = -1, since = 0;
   const ERRORS = { long: "Ta głosówka jest za długa. Limit to 15 minut.", memory: "Za mało wolnej pamięci. Zamknij inne aplikacje i spróbuj ponownie.",
     open: "Plik rozpoznawania nie działa. Usuń go w ustawieniach głosówek i pobierz ponownie.", source: "Nie udało się odczytać tej głosówki.", call: "Podczas rozmowy nie zamieniam na tekst." };
 
@@ -221,6 +221,7 @@
     if (inCall()) { fail(key, "call"); return; }
     if (job) texts.delete(job); // telefon liczy jedną naraz
     job = key;
+    since = performance.now();
     texts.set(key, { status: "work", percent: 0, text: "" });
     draw();
     try {
@@ -244,7 +245,8 @@
     let e; try { e = JSON.parse(raw); } catch (_) { return; }
     if (e.type === "model") {
       loading = e.percent >= 0 && e.percent < 100 ? e.percent : -1;
-      if (e.percent < 0 && job) { texts.delete(job); job = ""; }
+      if (e.percent === 100 && !job) texts.clear(); // nowy plik może usłyszeć lepiej
+      if (e.percent < 0 && job && !engine()?.ready) { texts.delete(job); job = ""; }
       if (e.percent === 100 && waiting) { const key = waiting; waiting = ""; if (cur?.key === key) toText(cur, true); }
       draw();
       return;
@@ -254,7 +256,7 @@
     if (inCall()) { window.WAk.speechStop(); fail(e.id, "call"); return; }
     const done = e.type === "done";
     if (done) job = "";
-    texts.set(e.id, { status: done ? "done" : "work", percent: e.percent, text: e.text });
+    texts.set(e.id, { status: done ? "done" : "work", percent: e.percent, text: e.text, took: Math.round((performance.now() - since) / 1000) });
     if (texts.size > 60) texts.delete(texts.keys().next().value);
     draw();
   };
@@ -322,7 +324,7 @@
       say: make("button", { type: "button", class: "say", "data-act": "text", onclick: () => { if (!cur) return; if (opened && opened === cur.key) { opened = waiting = ""; draw(); } else toText(cur, true); } }, "Tekst"),
       words: make("p", { "aria-live": "polite" }), step: make("span"),
       copy: make("button", { type: "button", "data-act": "copy", onclick: () => { const t = texts.get(cur?.key)?.text; if (t) copy(t); } }, "Kopiuj"),
-      remove: make("button", { type: "button", class: "wide", "data-act": "remove", onclick: () => window.WAk.speechRemove() }),
+      model: make("button", { type: "button", class: "wide", "data-act": "model", onclick: () => window.WAk.speechManage() }),
       chips: SPEEDS.map(v => make("button", { type: "button", "data-speed": v, onclick: () => choose(v) }, label(v)))
     };
     ui.note = make("div", { class: "note" }, ui.noteText, make("button", { type: "button", "data-act": "begin", onclick: () => { if (cur) { cur.resumedAt = 0; seek(0); } } }, "Od początku"));
@@ -330,7 +332,7 @@
       make("div", { class: "line" }, ui.now, track, ui.all, ui.say), ui.note, ui.read = make("div", { class: "read" }, ui.words, make("div", {}, ui.step, ui.copy)));
     ui.panel = make("div", { class: "panel" }, make("b", {}, "Prędkość głosówek"), make("div", { class: "chips" }, ...ui.chips), range,
       check("Wznawiaj tam, gdzie skończyłem", "resume"), check("Pasek na dole ekranu", "low"), check("Pokazuj pasek przy głosówkach", "bar"),
-      ui.speech = make("div", {}, check("Od razu pokazuj tekst głosówki", "auto"), check("Rozpoznawaj też inne języki", "other"), ui.remove),
+      ui.speech = make("div", {}, check("Od razu pokazuj tekst głosówki", "auto"), check("Rozpoznawaj też inne języki", "other"), ui.model),
       make("div", { class: "foot" }, make("button", { type: "button", "data-act": "forget", onclick: () => { state.at = {}; save(); toast("Zapomniano miejsca w głosówkach"); } }, "Zapomnij miejsca"),
         make("button", { type: "button", "data-act": "native", onclick: () => { state.speed = null; save(); if (cur) setRate(cur.el, 1); draw(); } }, "Jak w WhatsAppie"),
         make("button", { type: "button", "data-act": "done", onclick: () => { panel = false; draw(); } }, "Gotowe")));
@@ -349,7 +351,7 @@
     // Bez zbędnej podmiany, bo znikałoby zaznaczenie.
     if (ui.words.textContent !== text) { ui.words.textContent = text; if (item?.status === "work") ui.words.scrollTop = ui.words.scrollHeight; }
     ui.step.textContent = fetching ? "Pobieram plik rozpoznawania: " + loading + "%" : item.status === "work" ? "Zamieniam na tekst… " + (item.percent ? item.percent + "%" : "")
-      : item.status === "done" && item.text ? "Tekst może zawierać błędy" : "";
+      : item.status === "done" && item.text ? "Może zawierać błędy · trwało " + item.took + " s" : "";
     ui.copy.hidden = !(item?.status === "done" && item.text);
   }
   const PATHS = { play: "M8 5v14l11-7z", pause: "M7 5h4v14H7zM13 5h4v14h-4z" };
@@ -388,8 +390,8 @@
       ui.range.value = rate;
       const info = engine();
       ui.speech.hidden = !info?.supported;
-      ui.remove.hidden = !info?.ready;
-      if (info) ui.remove.textContent = "Usuń plik rozpoznawania (" + info.megabytes + " MB)";
+      ui.model.hidden = !info?.ready;
+      if (info) ui.model.textContent = "Rozpoznawanie mowy: " + info.model;
       ui.panel.querySelectorAll("[data-set]").forEach(i => { i.checked = state[i.dataset.set]; });
     }
   }
