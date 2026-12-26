@@ -21,7 +21,7 @@
     /* Dolny pasek nawigacji zawsze widoczny ponad panelami Profilu */
     html.wak-v62.wak-prof-on #wak-bottom-nav {
       z-index: 9000 !important;
-      background-color: #111b21 !important;
+      background-color: var(--wak-bar-bg, #111b21) !important;
     }
     html.wak-v62.wak-mode-list.wak-prof-on.wak-prof-nokbd #wak-bottom-nav,
     html.wak-v62.wak-kbd-open.wak-prof-on.wak-prof-nokbd #wak-bottom-nav,
@@ -115,7 +115,7 @@
       box-shadow: none !important;
       transform: none !important;
       box-sizing: border-box !important;
-      background-color: #111b21 !important;
+      background-color: var(--wak-app-bg, #111b21) !important;
       display: flex !important;
       flex-direction: column !important;
       visibility: visible !important;
@@ -131,7 +131,7 @@
     html.wak-v62.wak-prof-on .wak-prof-stage.wak-prof-sub-stage.wak-pane-hide,
     html.wak-v62.wak-prof-on .wak-prof-stage.wak-prof-sub-stage.wak-hf-menu {
       z-index: 8260 !important;
-      background-color: #111b21 !important;
+      background-color: var(--wak-app-bg, #111b21) !important;
     }
 
     /* Okno "Informacje" (About / Share a thought) wyśrodkowane równo z marginesami */
@@ -353,6 +353,35 @@
       overflow: revert !important;
     }
 
+    /* Lista w podsekcji (np. Konto) na całą szerokość zamiast pływającej karty */
+    html.wak-v62.wak-prof-on .wak-prof-stage [data-wak-prof-wide="1"] {
+      width: 100% !important;
+      min-width: 0 !important;
+      max-width: 100% !important;
+      margin-left: 0 !important;
+      margin-right: 0 !important;
+    }
+    html.wak-v62.wak-prof-on .wak-prof-stage [data-wak-prof-card="1"] {
+      max-height: none !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      background-color: transparent !important;
+    }
+
+    /* Okno "Informacje": jedno tło, bez szarego pasa i węższej kolumny w środku */
+    html.wak-v62 [data-wak-prof-about="1"],
+    html.wak-v62.wak-prof-on .wak-prof-stage.wak-prof-info-stage[data-wak-prof-about="1"] {
+      background-color: var(--wak-surface, #1f2c34) !important;
+    }
+    html.wak-v62 [data-wak-prof-about="1"] [data-wak-prof-flat="1"] {
+      width: 100% !important;
+      max-width: 100% !important;
+      min-width: 0 !important;
+      margin-left: 0 !important;
+      margin-right: 0 !important;
+      background-color: transparent !important;
+    }
+
     /* Pływający przycisk powrotu (tylko gdy podsekcja nie ma własnej strzałki) */
     #wak-prof-sub-back {
       position: fixed;
@@ -569,7 +598,7 @@
       if (backFallbackTimer) { clearTimeout(backFallbackTimer); backFallbackTimer = 0; }
       if (checkTimer) { clearTimeout(checkTimer); checkTimer = 0; }
       if (throttleTimer) { clearTimeout(throttleTimer); throttleTimer = 0; }
-      document.documentElement.classList.remove("wak-prof-on", "wak-prof-nokbd");
+      document.documentElement.classList.remove("wak-prof-on", "wak-prof-nokbd", "wak-prof-detail");
       clearStages();
       clearSplash();
       document.querySelectorAll(".wak-prof-dialog, .wak-prof-dialog-bg").forEach(el => {
@@ -1745,6 +1774,74 @@
     refreshStageAttrObserver();
   }
 
+  // Role "menu" na zwykłej liście ustawień dawała jej wygląd wyskakującego menu.
+  function widenSubpageLists(stageEl) {
+    if (!stageEl || !stageEl.classList.contains("wak-prof-sub-stage") || stageEl.classList.contains("wak-prof-info-stage")) return;
+    stageEl.querySelectorAll('[role="menu"], [role="listbox"], .wak-menu-fit').forEach(list => {
+      // Widok mobilny mógł ją już ustawić jak wyskakujące menu, zanim panel został rozpoznany.
+      if (list.classList.contains("wak-menu-fit")) {
+        list.classList.remove("wak-menu-fit");
+        ["position", "transform", "left", "top", "right", "bottom", "max-width", "max-height", "overflow-x", "overflow-y", "z-index"].forEach(k => {
+          if (list.style.getPropertyPriority(k) === "important") list.style.removeProperty(k);
+        });
+      }
+      const pos = getComputedStyle(list).position;
+      if (pos === "fixed" || pos === "absolute" || countControls(list) < 2) return; // prawdziwe rozwijane menu
+      if (list.dataset.wakProfCard !== "1") list.dataset.wakProfCard = "1";
+      for (let el = list; el && el !== stageEl; el = el.parentElement) {
+        if (el.dataset.wakProfWide !== "1") el.dataset.wakProfWide = "1";
+      }
+    });
+  }
+
+  // Ikony (ołówek, kopiowanie) w jednej kolumnie: odstającą dosuń do pozostałych.
+  function alignTrailingIcons(stageEl) {
+    if (!stageEl || !stageEl.classList.contains("wak-prof-sub-stage") || stageEl.classList.contains("wak-prof-info-stage")) return;
+    const sr = stageEl.getBoundingClientRect();
+    if (sr.width < 200) return;
+    const icons = Array.from(stageEl.querySelectorAll('button, [role="button"]')).map(btn => {
+      const icon = btn.querySelector("svg, [data-icon]");
+      const r = icon && !(btn.textContent || "").replace(/ic-[\w-]+/g, "").trim() ? icon.getBoundingClientRect() : null;
+      return r && r.width > 0 && r.width <= 48 ? { btn, center: r.left + r.width / 2 - (Number(btn.dataset.wakProfShift) || 0) } : null;
+    }).filter(it => it && it.center > sr.left + sr.width * 0.7);
+    if (icons.length < 3) return;
+    const near = c => icons.filter(it => Math.abs(it.center - c) <= 3).length;
+    const column = icons.map(it => it.center).sort((a, b) => near(b) - near(a))[0];
+    if (near(column) < 2) return;
+    icons.forEach(({ btn, center }) => {
+      const gap = Math.round(column - center);
+      const shift = Math.abs(gap) > 3 && Math.abs(gap) <= 60 ? gap : 0;
+      if ((Number(btn.dataset.wakProfShift) || 0) === shift) return;
+      if (shift) {
+        btn.dataset.wakProfShift = String(shift);
+        btn.style.setProperty("translate", shift + "px 0", "important");
+      } else {
+        delete btn.dataset.wakProfShift;
+        btn.style.removeProperty("translate");
+      }
+    });
+  }
+
+  function flattenAboutWindow() {
+    document.querySelectorAll('.wak-prof-info-stage, .wak-prof-dialog').forEach(win => {
+      const t = (win.textContent || "").toLowerCase();
+      const about = (t.includes("czas trwania") || t.includes("duration")) &&
+        (t.includes("widoczność w czatach") || t.includes("mogę rozmawiać") || t.includes("visible in chats"));
+      if (!about) {
+        if (win.dataset.wakProfAbout) delete win.dataset.wakProfAbout;
+        return;
+      }
+      if (win.dataset.wakProfAbout !== "1") win.dataset.wakProfAbout = "1";
+      const wr = win.getBoundingClientRect();
+      win.querySelectorAll("div, section, form").forEach(el => {
+        if (el.dataset.wakProfFlat === "1" || el.closest('button, [role="button"], [role="listbox"], [role="menu"]')) return;
+        const r = el.getBoundingClientRect();
+        if (r.height < 90 || r.width < wr.width * 0.7 || isTransparentBg(getComputedStyle(el).backgroundColor)) return;
+        el.dataset.wakProfFlat = "1";
+      });
+    });
+  }
+
   function logBlankDiag(app) {
     const now = Date.now();
     if (!enteredProfileAt) enteredProfileAt = now;
@@ -1828,6 +1925,7 @@
       }
 
       if (!menuPanel && !activeSub) {
+        document.documentElement.classList.remove("wak-prof-detail");
         clearStages();
         clearSplash();
         subBackBtn.style.display = "none";
@@ -1839,6 +1937,10 @@
       applyDualStage(menuPanel, activeSub, inactiveSplitSub, app);
 
       const topPanel = activeSub || menuPanel;
+      document.documentElement.classList.toggle("wak-prof-detail", !!activeSub);
+      widenSubpageLists(activeSub);
+      alignTrailingIcons(activeSub);
+      flattenAboutWindow();
       const isInfoTop = !!(activeSub && activeSub.classList.contains("wak-prof-info-stage"));
       const hasNativeBack = hasNativeBackButton(topPanel);
       subBackBtn.style.display = !hasDialog && !isInfoTop && showingSplitDetail && !hasNativeBack ? "flex" : "none";

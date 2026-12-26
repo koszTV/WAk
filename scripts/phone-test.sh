@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Runs on an Android emulator in GitHub Actions; prints live what the background page does.
+# The APKs are built beforehand, so that the emulator does not compete with Gradle for memory.
+set -u
+adb install -r -g app/build/outputs/apk/debug/app-debug.apk || exit 1
+adb install -r -g app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk || exit 1
+# A freshly started image still updates its own packages (WebView included) and closes apps that use them.
+adb shell am start -W -n com.wak.app/.MainActivity
+sleep 75
+adb logcat -d -b all -v time -s ActivityManager:I | grep -i "com.wak.app.*\(kill\|died\)\|\(kill\|died\).*com.wak.app" | tail -5
+adb shell am force-stop com.wak.app
+adb logcat -c
+timeout 1500 adb logcat -b all -v time -s WAkTest:I AndroidRuntime:E DEBUG:F libc:F chromium:E cr_AwContents:W OpenGLRenderer:F HWUI:F lowmemorykiller:I &
+failed=0
+for name in ownPictureOnTheHubButton leavingAndReturningManyTimes minimisedPageKeepsRunning closedWindowKeepsListening lostPageProcessDoesNotCloseTheApp; do
+  echo "=== $name"
+  out="$(timeout 780 adb shell am instrument -w -e class "com.wak.app.BackgroundDeliveryTest#$name" com.wak.app.test/androidx.test.runner.AndroidJUnitRunner 2>&1)"
+  echo "$out" | head -30
+  grep -q "OK (1 test)" <<<"$out" && echo "PASS $name" || { echo "FAIL $name"; failed=1; }
+  grep -q "Process crashed" <<<"$out" && adb logcat -d -b all -v time -s ActivityManager:I | grep -i "kill\|died" | tail -8
+  timeout 20 adb shell am force-stop com.wak.app
+done
+exit $failed

@@ -9,6 +9,7 @@
   { "name": "Enter Newline Fix", "file": "enter-newline-fix.js", "enabled": true },
   { "name": "Left Rail Fix", "file": "left-rail-fix.js", "enabled": true },
   { "name": "Auto Chat Fix", "file": "auto-chat-fix.js", "enabled": true },
+  { "name": "Call Buttons", "file": "call-buttons.js", "enabled": true },
   { "name": "Calls Tab Fix", "file": "calls-tab-fix.js", "enabled": true },
   { "name": "Msg Actions (Swipe & Hold)", "file": "msg-actions.js", "enabled": true },
   { "name": "Modal Fix (Przekaż i okna)", "file": "modal-fix.js", "enabled": true },
@@ -39,5 +40,20 @@
     "description": "Ukrywa Meta AI, zakładki Kanały i Społeczności oraz zbędne banery",
     "optional": true,
     "enabled": false
+  },
+  {
+    "name": "Jednorazowe: otwórz w WhatsApp",
+    "file": "view-once-open.js",
+    "description": "Dodaje przy jednorazowej wiadomości przycisk przenoszący do zwykłego WhatsAppa",
+    "optional": true,
+    "enabled": true
+  },
+  {
+    "name": "Theme Studio 🎨",
+    "file": "theme-studio.js",
+    "description": "Edytor wyglądu: kolory, dymki, czcionka, tapeta, ikonki, osobny wygląd rozmowy i kopia",
+    "tool": "Otwórz edytor wyglądu",
+    "optional": true,
+    "enabled": true
   }
 ]

@@ -1,5 +1,5 @@
 # WAk — WhatsApp Web Wrapper for Android with Script Manager
-WAk is a lightweight Android wrapper for WhatsApp Web built with Kotlin and WebView. It includes a native Script Manager that lets you run your own JavaScript/CSS snippets, toggle built-in plugins, and share entire script packs with other users via JSON.
+WAk is a lightweight Android wrapper for WhatsApp Web built with Kotlin and WebView. It includes a native WAk Hub and Script Manager that lets you run your own JavaScript/CSS snippets, toggle built-in plugins, and share entire script packs with other users via JSON.
 
 
 **Disclaimer**
@@ -13,7 +13,7 @@ Using custom scripts or modified clients may violate WhatsApp’s Terms of Servi
 
 - WA Mobile View – a built-in script that adapts WhatsApp Web to a portrait phone screen, including back-gesture support.
 
-- Floating penguin button – a draggable FAB that opens the native Script Manager.
+- Floating penguin button – a draggable, position-saving FAB opening WAk Hub. Optional floating shortcuts can remain visible or be hidden.
 
 - Script Manager – create, edit, enable/disable, and delete your own JS/CSS scripts.
 
@@ -29,11 +29,206 @@ Using custom scripts or modified clients may violate WhatsApp’s Terms of Servi
 
 - Keep-alive foreground service – helps maintain the connection for notifications.
 
-- Plugin system – auto-loads plugins listed in plugins/List.json.
+- Plugin system – loads one local pack in List.json order, works offline and can restore the APK-bundled pack.
 
 - JavaScript bridge – exposes window.WAk for scripts to interact with the native app.
 
+## Stable Android APK signing (one-time setup)
+
+Legacy GitHub debug builds may have different ephemeral signatures. Android cannot install a differently signed APK over an existing app. An existing APK contains the public certificate, not the private signing key. If the original private key cannot be recovered, the first consistently signed build requires a one-time migration: back up user scripts and other settings where possible, then uninstall the old APK only after the new signed artifact is ready. This will normally require pairing WhatsApp again.
+
+On Linux, with Java `keytool` and Python 3 available, run the reviewed script locally:
+
+```bash
+bash scripts/setup-signing.sh
+```
+
+This creates (or reuses) a PKCS#12 key and its private bundle under `${XDG_DATA_HOME:-$HOME/.local/share}/wak-signing`. Keep a secure offline backup of the entire directory; the private bundle contains the password and key. Never send or commit it. The script refuses incomplete existing copies.
+
+If GitHub CLI is installed and authenticated as the repository owner, run:
+
+```bash
+bash scripts/setup-signing.sh --upload
+```
+
+The script pins the public certificate fingerprint in repository Actions variable `WAK_SIGNING_CERT_SHA256`, uploads the private JSON as encrypted Actions secret `WAK_SIGNING_BUNDLE`, and dispatches the build on `feature/wak-hub-v1.1`. It never overwrites an existing secret or conflicting fingerprint. If using the GitHub UI instead, add the public value from `certificate.sha256` under Settings → Secrets and variables → Actions → Variables, and copy the complete contents of `bundle.json` into a new repository secret named `WAK_SIGNING_BUNDLE`. Then run the "Build WAk APK" workflow on the feature branch from Actions. Do not copy secret values into issues, chats, logs or Git commits.
+
+Pull requests build and test without signing credentials or installable artifacts. Only explicit trusted branch builds and pushes on main/master sign using the private bundle, and the delivery script verifies the finished APK's certificate against the pinned fingerprint. If credentials are missing or the certificate is inconsistent, delivery fails instead of producing an incompatible APK. Future APKs must keep the same applicationId and signing certificate and use a non-decreasing versionCode; increment it for each new release.
+
+## WAk 1.1.5 — experimental call compatibility
+
+1.1.5 adds an opt-in, origin-scoped, memory-only microphone state observer to experimental mode. It records only allowlisted permission states, audio-capture success/error classes, and local audio-track enabled/muted/ended flags. No device identifiers, names, chat contents, audio samples, recordings, network requests or automatic unmuting. After reproducing the issue, open Call Diagnostics and copy the report. The displayed APK version now comes from Android package metadata.
+
+1.1.4 fixes a false failure during allowlist verification: Chromium canonicalizes the trusted HTTPS origin to include port 443. Only the exact origin with its implicit or explicit default port is accepted; unexpected or broader rules still trigger rollback.
+
+Uses stable AndroidX WebKit 1.18.0. In **WAk Call Diagnostics**, **Włącz tryb zgodności połączeń** is available only when the installed Android WebView supports the official cross-origin isolation allowlist and profile APIs. It requires separate, informed opt-in: the API relaxes renderer process isolation for the exact trusted origin `https://web.whatsapp.com`. It cannot enable the shared-memory APIs unless the website itself sends the required Document-Isolation-Policy response header; it does not rewrite HTTP headers, fake browser APIs, or force disabled call controls.
+
+The test recreates the Activity (same WebView data/profile and WhatsApp pairing). In the temporary experimental session, all bundled and custom plugin scripts are skipped, the native JavaScript bridge is absent, external navigation and mixed content are blocked, and file/content access is disabled. User settings are not edited. Exit with **Wyłącz tryb zgodności połączeń** or restart WAk; the allowlist is cleared and normal mode restored, with fail-closed handling if a supported provider cannot clear it. No change to Android package ID or signing key. The diagnostic report additionally checks actual shared memory allocation/atomic operations and shared WebAssembly memory, without exposing media or chat data.
+
+Test on a real phone: open a one-to-one chat, opt in via the diagnostics screen, open the same chat after reload, and check the call controls. If they remain disabled, the experimental mode is not a proven fix; turn it off and report the new diagnostics. Do not leave the reduced-isolation mode enabled unnecessarily.
+
+## WAk 1.1.2 — Call Diagnostics
+
+Open a one-to-one chat, then tap the penguin → **WAk Call Diagnostics**. The report checks actual WebView provider/version, advertised Chrome identity, WebRTC (local offer only; no ICE or network call), codecs and recognized native call controls. **Test mikrofonu** and **Test kamery** require explicit confirmation; they stop the returned tracks immediately and make no recording. The report uses fixed fields and statuses, not chat text, device IDs, labels, raw exceptions, SDP or contact details. It stays local until you copy it.
+
+To compare, copy the normal report, choose **Porównaj bez skryptów**, then open the same chat and repeat. This reload temporarily skips the entire plugin pack and user scripts, retaining the native shell, login, browser identity and settings. The desktop layout is expected. Choose **Przywróć zwykły tryb** to reload with your previous settings (also resets when the activity is recreated). This is a diagnostic comparison, not a call fix. A local offer does not prove that WhatsApp calling works.
+
+## WAk 1.1.1 — mobile UI fixes
+
+- Selection mode reserves a left gutter for native message checkboxes, without changing ordinary chats or poll options.
+- Bottom navigation reflects explicit native tab selection when available and uses the requested tab when WhatsApp exposes no selection state.
+- Dialog content scrolls separately from the native action buttons. The two essential actions remain in the dialog footer.
+- Call transport, camera, microphone and desktop browser identity are unchanged by this UI update.
+
+## Plugin updates and recovery (WAk 1.1)
+
+1. Tap the penguin → **Sprawdź aktualizację**.
+2. WAk downloads the entire candidate from one Git commit and verifies every file against that commit's Git blob hashes.
+3. Review the changes, tap **Zainstaluj**, and the pack is saved atomically before WAk reloads. A failed download does not replace the active pack.
+4. **Przywróć wersję z APK** returns to the packaged scripts without deleting chats or custom scripts. **Tryb awaryjny** temporarily skips optional plugins and custom scripts.
+
+Editing JavaScript in the repository still doesn't require an APK rebuild once WAk 1.1 is installed; check for an update in Hub. A native-code change still requires an APK rebuild. CI validates every listed script, the Anti-Clutter fixture and the mobile UI layout fixture in headless Chromium before building.
+
+The updater checks file consistency and the cached SHA-256 fingerprint, not independent publisher signatures: anyone who controls the repository can publish a candidate. Only approve trusted changes. Protect the GitHub account and review updates.
+
 # How to install
 
-- Latest build are avaliable under Actions tab, just click the newest commit and .apk file is avaliable under Artifacts section
+- Signed installable builds are available under Actions → successful trusted build → Artifacts → WAk-apk. Pull-request runs are validation only.
 - Stable builds are avaliable in Releases tab
+
+
+## WAk 1.1.6 — native notifications
+
+Notification delivery uses a bundled document-start bridge scoped to the exact WhatsApp Web origin (main frame only), a listener for incoming message-store events, a browser notification fallback, and a multi-row unread observer. The legacy remote Notify Bridge is skipped when the native bridge is available, even with an older downloaded plugin pack. Notifications use Android MessagingStyle, a small locally decoded avatar when available (initials otherwise), grouping per verified chat ID, and private lock-screen visibility. No new backend, cloud relay, or external access to message content.
+
+Direct reply is offered only for verified conversation IDs with an available send function, requires Android device authentication when locked, and uses an explicit non-exported receiver with one-use session tokens. The live page verifies the exact chat again before handing a user-entered reply to WhatsApp. It never uses a name to send, automatically retries, marks messages read, or claims server delivery. If the page reloads, the action expires; reopen WAk to reply. Tapping the notification opens WAk and attempts exact-ID navigation only when the matching row is present.
+
+The Hub now includes **Powiadomienia**, with a local five-second lock-screen test and links to Android notification/battery settings. A local test checks the Android notification channel independently of WhatsApp connectivity. Actual background delivery depends on the still-running WebView and network access. The existing keep-alive service cannot guarantee delivery during Doze, process termination or force-stop; no extra wakelocks or battery exemption are requested. Experimental call compatibility and clean comparison modes do not run the rich notification script. APK version and signing identity remain compatible with existing installs.
+
+## WAk 1.1.7 — microphone and notification delivery
+
+Experimental call mode now includes a narrowly scoped microphone status adapter: only on the exact WhatsApp Web main-frame origin, only after the user enables the experiment and Android RECORD_AUDIO is already granted. A real, successful audio capture is required before WebView's otherwise nonpersistent `prompt` status can be presented as the effective site grant. Evidence is valid while a real unmuted track is live, or briefly (15 seconds) after a successful probe; errors, a hidden page and denied states invalidate it. Other permissions, actual permission requests, capture constraints and mute controls remain unchanged. No recording or automatic capture. This is a compatibility experiment, not a confirmed end-to-end voice fix.
+
+The normal-mode notification listener now also resolves individually exported WhatsApp message/chat collections, reconciles changed unread counters with exact incoming message keys even without DOM, and recovers after a missed document-start initialization. The page-side browser notification API is a fallback. Background scans run immediately on stop and every 10 seconds while Android permits the live WebView to execute. The notification panel shows listener status and detected-event count. Real avatar/direct reply still depend on verified chat metadata; no name-based sends. Samsung battery settings may need unrestricted operation; the app must remain in recents. This is not a push backend and cannot receive after force-stop or process termination. The experimental call and clean comparison modes still disable the notification bridge and optional scripts. Same package and signing key, increased versionCode.
+
+## WAk 1.1.8 — closed-window notifications and system microphone experiment
+
+In Hub → Powiadomienia → **Włącz pracę po zamknięciu WAk**, opt in to keeping the linked messaging session available after removing WAk from recent apps. The foreground remote-messaging service (data-sync type on pre-Android 14) displays a persistent stop action. The service owns a separate, disposable WebView only when the Activity has released its WebView. A new Activity shuts the background page down before creating its own; both use the same local browser identity/profile. The background page requires the normal isolation allowlist, has no legacy JS interface, user plugins, microphone, camera, file access or external main-frame navigation, and uses the existing exact-origin/message notification bridge. A short handoff window can recover recent unread metadata. No extra backend, external relay, boot receiver, wakelock, or battery exemption. Battery optimization may still stop the service; Android force-stop, no connection or process termination without restart cannot be overcome. This headless WebView handoff is an experimental device-dependent delivery mechanism, not guaranteed push.
+
+Experimental call compatibility defaults to a system microphone variant: remove desktop device/group constraints, request echo cancellation, and let Android route the default system input. A scoped Android communication-mode lease can be acquired on actual audio permission requests when the system is in normal mode. Release it when capture stops, the page becomes hidden, or the Activity is destroyed. Never force speakerphone, Bluetooth, unmute, or OS grants. Switch back to WhatsApp's device selection using the call diagnostics panel. **Sprawdź sygnał w trakcie rozmowy** measures the level of an already-existing enabled audio track for about three seconds; no recording, second microphone, playback or transfer, only a signal/silence status. Not proof of remote playback. Actual closed-window delivery and two-way calls require device testing. Same package and signing key, increased versionCode.
+
+## WAk 1.1.9 — script update branch and outbound call diagnostics
+
+**Script updates** now come from `feature/wak-hub-v1.1`, the branch this APK is built from, instead of `main`, which still holds the 1.0.0 scripts. When the branch is merged, change `UPDATE_BRANCH` in `PluginPack.kt` to `main` in the same release. A downloaded pack is used only by the APK version that saved it: after an APK update WAk starts from the scripts bundled in the new APK, and you can check for a newer pack again. Plugin switches, custom scripts, pairing and WebView data are not touched.
+
+**Sprawdź sygnał w trakcie rozmowy** (experimental call mode only) additionally reports where captured audio goes: whether the page reads the microphone through a running audio context, whether an audio sender carries sound, and the RTP/data-channel byte rates over the measurement. It observes objects created by the page and returns fixed codes and numbers only; no addresses, SDP, recordings or extra connections. This is a diagnostic, not a microphone fix, and sent bytes do not prove that the other person hears you. No change to capture, routing, package ID or signing key.
+
+## View-once shortcut (plugin update, no new APK)
+
+WhatsApp does not let linked devices such as WAk open view-once messages. The optional **Jednorazowe: otwórz w WhatsApp** plugin adds a button to a received view-once bubble that opens the same one-to-one chat in the official app through `https://wa.me/<number>`; for groups it only opens the app. It checks the message type marker, never reads, downloads or stores the content, and does not work around the view-once restriction. The official app must be installed on the same phone. WAk 1.1.9 or newer can get it from Hub → **Sprawdź aktualizację skryptów**.
+
+## WAk 1.1.10 — layout fixes and overlapping icons
+
+**Plugin update:** stops a refresh loop that rewrote the call button about 12 times a second even when idle (it also exhausted the profile panel's update limit); hides the "Download WhatsApp for Windows" column before it is painted when leaving a chat; gives the contact name the space left by loose header icons; consistent message-menu icons; full-width settings lists, aligned edit icons and one background in the About window. Floating shortcuts fade out under menus, windows and settings subpages and return to the same saved position.
+
+**APK:** the penguin also yields to menus and windows. The page must keep repeating the signal; otherwise the button returns after three seconds, so WAk Hub and safe mode always stay reachable. WAk panels share one rounded button style. Same package, signing key, pairing and settings.
+
+## WAk 1.1.11 — Theme Studio, stage 1
+
+**Theme Studio** (plugin) edits the accent, app, bar, panel, conversation and icon colours, both message bubbles, bubble corners, font and message text size, with presets (including true-black AMOLED), a live view on the real screen, up to 12 named themes and a one-tap reset. It uses CSS and variables only: page colour variables are recognised by value at runtime, bubbles are marked with an attribute, and an unset option leaves WhatsApp's own look alone. With the default theme nothing is injected. Data is validated, stored in local storage and never sent. Backgrounds that would make WhatsApp's light text unreadable are darkened; bubble text switches to dark on light bubbles.
+
+**Plugin fixes:** the browser keeps the previous screen while WhatsApp has neither settings nor the chat list on screen (at most 350 ms), instead of showing an empty one; floating icons and the penguin also yield to the open mini console.
+
+**APK:** a plugin can declare `"tool": "Button label"` in `List.json` and register `window.__wakHubTools["file.js"]`; WAk Hub then shows a button opening its panel. On older APKs Theme Studio adds a draggable icon instead.
+
+## WAk 1.1.12 — Theme Studio fixes from a phone recording
+
+**Plugin:** WhatsApp Web returns to its message box after every tap, so Android kept opening the keyboard over the editor. Page text fields are now `inert` while the editor is open and for 0.7 s after it closes. Bubbles are found by the layer that really paints them (any CSS colour format, gradient, pseudo-element, separate layer) or, failing that, by their box, with or without the message classes; 1.1.11 changed neither colour nor corners on a real chat. **Kopiuj raport techniczny** copies the bubble structure (tags, sizes, colours; never text, names or numbers) if a future WhatsApp version changes it again.
+
+**APK:** a script update downloads only files whose Git blob hash is not already on the phone, four at a time. Every file is still verified against the commit tree and the pack is still saved atomically.
+
+## Theme Studio — sample chat preview (plugin update, no new APK)
+
+The editor opens over its own sample conversation and chat list instead of the user's messages. The part being changed is outlined and named, the right screen is shown automatically, tapping a part opens its setting, and **Mój ekran** switches to the real page. The sample is local markup in the editor's shadow root and sends nothing. Unset bubble colours use the ones seen in the user's own chat (two colour values stored locally).
+
+Also fixed from a recording of 1.1.12: the bar colour now reaches a nested chat header, icon colour covers icons that set their own colour, and switching the wallpaper pattern off handles patterns drawn as a mask, pseudo-element, image or an element beside the conversation.
+
+## Theme Studio — WhatsApp theme lock, own wallpaper and icons (plugin update, no new APK)
+
+- **Blokuj motyw WhatsAppa** (on by default): WhatsApp has its own chat themes that recolour bubbles and the wallpaper, also per chat. While a WAk theme is active, those parts always come from WAk. With no WAk theme (**Jak w WhatsAppie**) nothing is injected.
+- **Tapeta:** a photo from the gallery with adjustable dimming. It is reduced, re-encoded without metadata and kept in a separate local IndexedDB (`wak_theme_images`); photos no saved theme uses are deleted.
+- **Ikony:** an emoji or an image for the chat header, message bar, new chat button and bottom tabs. Buttons are recognised by their names, not position.
+- The hue slider now works on black, vivid bubbles get light text, and a chat that was hidden when the theme loaded is themed as soon as it appears.
+
+## Theme Studio — look backup and per-chat look (plugin update, no new APK)
+
+- **What survives:** script updates and installing a newer APK over the old one keep every setting. Uninstalling removes all app data, including the WhatsApp pairing.
+- **Motywy → Kopia wyglądu:** saves the theme, own themes, wallpapers, icons, per-chat looks and floating icon positions as one JSON file in `Pobrane/WAk`; **Wczytaj kopię** restores it after a confirmation. Imported files are treated as untrusted: only known fields and PNG/WebP/JPEG images pass. Add-on switches from the Hub, custom scripts, messages and the WhatsApp session are not included.
+- Settings are also mirrored in the local `wak_theme_images` database and restored if `localStorage` gets cleared.
+- **Wszystkie rozmowy / Tylko: …** (editor opened from inside a chat): own wallpaper, background and bubbles for that chat. Only differences are stored, under a short digest instead of the number or name.
+
+## WAk 1.1.13 — clearer call mode
+
+- Tapping the grey call button in the normal mode explains why WhatsApp disables it and offers the call mode with the same informed consent. Nothing is enabled, pressed or dialled automatically.
+- In call mode WAk watches Android's recording configurations. When Android feeds one of the recordings with silence, for example because a screen recorder with sound took the microphone, WAk shows a warning and notes it in the report. Only counts and source types are read; Android does not reveal the other app.
+- The local signal and outbound check now runs by itself up to three times per call and is kept after hanging up. The report starts with a plain conclusion. It still does not prove that the other person hears you, and it is not a confirmed microphone fix.
+- Same package ID and signing key; install over the existing app.
+
+## WAk 1.1.14 — microphone without processing in call mode
+
+A phone recording of 1.1.13 showed a connected call in which the other person heard nothing, without a screen recorder capturing sound. Chromium documents that on Android 14+ a page can receive all-zero microphone samples while echo cancellation, noise suppression or gain control is enabled (issue 502356103). WAk 1.1.8–1.1.13 forced echo cancellation in call mode.
+
+- Call mode now defaults to **Bez obróbki**: all three are switched off for the page's capture and stay off if the page re-applies constraints. The previous variant and WhatsApp's own choice remain in **Zmień obsługę mikrofonu**. Without processing the other person may hear an echo; headphones help.
+- **Porównaj mikrofony** needs no call: it opens the microphone twice for three seconds, with and without processing, and reports only whether sound arrives and the share of exactly empty samples.
+- During a call a bar shows whether the microphone delivers sound and how much data leaves the phone. "Same zera" (exact zeros) is distinguished from a quiet room.
+- The keep-alive service uses the microphone type only during a call, so Android does not mute WAk after switching to another app. A live microphone keeps its verified status on a hidden page.
+- This addresses a documented cause that matches the symptoms. It is not confirmed on the phone yet.
+
+## Theme Studio — separate button colours (plugin update, no new APK)
+
+**Kolory** now has **Wyślij i mikrofon**, **Nowy czat na dole** and **Nowy czat u góry**. Left empty, each follows the main colour. The drawing on a button gets a readable colour automatically. WhatsApp's own top button is recognised by its shape and place, not by name. Empty margins of own icons are cropped when shown, including icons added earlier; the stored image is unchanged.
+
+## WAk 1.1.15 — microphone chosen by real sound
+
+The comparison test on the owner's phone (WebView 159, API 37) gave 100% zero samples without processing and real sound with it, the opposite of the 1.1.14 assumption. The 1.1.14 default therefore could not work on that phone.
+
+- New default **Automatyczny**: call mode opens the microphone, waits up to a second for a sample that is not exactly zero and hands WhatsApp the first setting that works (processed, WhatsApp's own, unprocessed). One microphone is open at a time, a refusal is final, and the page cannot switch the running call to another processing. Video calls take the processed variant without retries.
+- The call bar also shows whether WhatsApp reads the microphone (running, suspended, not seen) and the share of empty samples.
+- Working capture in this test does not yet prove that the other person hears the user; earlier versions already used processing. The bar is meant to show where the sound stops.
+
+## WAk 1.1.16 — calls in the normal WAk
+
+The first call in which the other person heard the owner was made with 1.1.15: after answering, the bar showed microphone sound and WhatsApp reading it.
+
+- **Połączenia** (Hub, or a tap on the grey call button) enables calls in the normal WAk once; add-ons, theme, notifications and the bridge stay. It is off by default and asks first. The consent says what is relaxed: the cross-origin isolation allowlist for exactly `https://web.whatsapp.com` is then active all the time, which weakens the separation of the page process. Main-frame navigation is limited to that origin (other links open outside WAk) and mixed content is blocked. Turning it off clears the allowlist and reloads.
+- The previous mode without add-ons remains in Call Diagnostics as a trial for finding errors.
+- WhatsApp's call window is kept on screen, above the message bar or the bottom tabs, and floating icons yield to it. Nothing is answered, dialled or ended by WAk.
+- Voice notes are recognised by the touch in the message bar and keep WhatsApp's own recording.
+- In everyday use the bar appears only when the microphone gives nothing. It waits while the other phone rings.
+- Add-ons together with calls are tested on a mock page only.
+
+### Hanging up is always reachable (scripts only)
+
+A recording of 1.1.16 showed a running call with no way to end it: the mobile layout hid the part of the page that holds WhatsApp's call window.
+
+- The part of the page holding the call window is no longer hidden during a call, and the window is moved above the message bar or the bottom tabs when it would be covered or off screen.
+- If the window still cannot be shown or touched, WAk shows its own bar with **Rozłącz**. It presses WhatsApp's own end button; when there is none, or the call is still running after 4 seconds, it reloads the page, which ends the call. This happens only after the user taps the bar.
+- `scripts/test-call-window.mjs` covers six places where the window may be mounted. It is a mock page; the real place in WhatsApp is not confirmed.
+
+## WAk 1.1.17 — notifications that do not depend on an open window
+
+Reported by the owner: notifications arrive only while WAk is open. Cause: WebView treats a page as hidden once its window leaves the screen and freezes it after a few minutes. The foreground service kept the process alive, not the page.
+
+- **Minimised:** `WakWebView` keeps the page running off screen. `wak-page-visibility.js` tells the page at the same time that it is hidden and unfocused, so WhatsApp should not show the user as active or mark an open chat as read. Without that script the page is not kept awake.
+- **Niezawodne powiadomienia** (one question after the update, later in Hub → Powiadomienia): listening after the window is closed, a partial wake lock while no window is visible, restart after a phone restart, an app update or a stopped service (checked about every 15 minutes), and Android's own question about battery optimisation. Off by default; it uses more battery and says so. If Android refuses a restart, WAk shows a notification instead of staying silent.
+- A background page that dies or does not answer for 4 minutes is replaced after 15 s, 1, 5 and then every 15 minutes. A lost page process no longer closes the whole app.
+- **Texts:** media labels instead of thumbnail data, the sender in groups, no service entries, no empty text for a message that is still being decrypted, no duplicates from the browser and list fallbacks, and muted chats stay quiet there too.
+- **Dziennik nasłuchu** in the same panel lists pauses and restarts (times only, no names or texts).
+- `phone-test` (manual run of the workflow with the option enabled) checks this on Android emulators with the WhatsApp Web login page. An ordinary WebView stopped after 5 minutes, the WAk page kept running for the whole 7 minutes. No account is used, so delivery of real messages is not covered. Force stop in Android settings still turns everything off until WAk is opened.
+
+## WAk 1.1.18 — the top buttons and floating icons can be changed
+
+- WhatsApp now draws the menu and new-chat buttons above the chat list without a green circle, so the colour "Nowy czat u góry" found nothing to paint and the three dots were not on the list at all. They are recognised by name, by drawing and finally by place. Colours: **Ikony** and **Nowy czat u góry**; own pictures in the **Ikony** tab. Only the light part of a drawing is painted, so the plus stays visible.
+- Own pictures for the ghost, the bin and the console (scripts only) and for the penguin (needs this APK: `WAk.setHubIcon` accepts one small PNG, kept in the app's private folder). Moving the icons, the green dot and the counter are unchanged. With Theme Studio off the penguin returns.
+- Hub → Powiadomienia has a separate **Dziennik nasłuchu** button with a copy option.
+- Checked on a mock page only; the real place of the top buttons is confirmed by the technical report if they do not change.

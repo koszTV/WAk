@@ -89,21 +89,21 @@
  /* Natywna ciemna paleta Android WhatsApp (tylko gdy WA Glassmorphism jest wyłączony) */
  html.wak-v62:not(.wa-glass-on),
  html.wak-v62:not(.wa-glass-on) body {
- background-color: #0b141a !important;
- --app-background: #0b141a !important;
- --app-background-deeper: #0b141a !important;
- --background-default: #0b141a !important;
- --panel-background: #0b141a !important;
- --panel-background-deeper: #0b141a !important;
- --panel-header-background: #0b141a !important;
- --conversation-panel-background: #0b141a !important;
- --compose-panel-background: #0b141a !important;
- --rich-text-panel-background: #0b141a !important;
- --search-container-background: #0b141a !important;
- --search-input-background: #1f2c34 !important;
- --compose-input-background: #1f2c34 !important;
- --WDS-surface-default: #0b141a !important;
- --WDS-surface-emphasized: #16222a !important;
+ background-color: var(--wak-app-bg, #0b141a) !important;
+ --app-background: var(--wak-app-bg, #0b141a) !important;
+ --app-background-deeper: var(--wak-app-bg, #0b141a) !important;
+ --background-default: var(--wak-app-bg, #0b141a) !important;
+ --panel-background: var(--wak-app-bg, #0b141a) !important;
+ --panel-background-deeper: var(--wak-app-bg, #0b141a) !important;
+ --panel-header-background: var(--wak-bar-bg, #0b141a) !important;
+ --conversation-panel-background: var(--wak-chat-bg, #0b141a) !important;
+ --compose-panel-background: var(--wak-app-bg, #0b141a) !important;
+ --rich-text-panel-background: var(--wak-app-bg, #0b141a) !important;
+ --search-container-background: var(--wak-app-bg, #0b141a) !important;
+ --search-input-background: var(--wak-surface, #1f2c34) !important;
+ --compose-input-background: var(--wak-surface, #1f2c34) !important;
+ --WDS-surface-default: var(--wak-app-bg, #0b141a) !important;
+ --WDS-surface-emphasized: var(--wak-surface, #16222a) !important;
  --border-list: rgba(255, 255, 255, 0.04) !important;
  --border-stronger: rgba(255, 255, 255, 0.06) !important;
  }
@@ -165,7 +165,8 @@
  box-sizing: border-box !important;
  }
 
- html.wak-v62 .wak-pane-hide,
+ /* Okno trwającej rozmowy WhatsAppa (call-buttons.js) nie znika razem z ukrytą kolumną */
+ html.wak-v62 .wak-pane-hide:not(:where([data-wak-call-root], :has([data-wak-call-root]))),
  html.wak-v62 .wak-banner-hide {
  display: none !important;
  }
@@ -232,6 +233,43 @@
  min-width: 0 !important;
  }
 
+ /* Zwarte ikony po prawej oddają miejsce nazwie rozmówcy */
+ html.wak-v62.wak-mode-chat #main header .wak-hdr-tight {
+ margin: 0 !important;
+ padding: 0 !important;
+ gap: 0 !important;
+ min-width: 0 !important;
+ width: auto !important;
+ flex: 0 0 auto !important;
+ }
+ html.wak-v62.wak-mode-chat #main header .wak-hdr-btn {
+ width: 40px !important;
+ min-width: 40px !important;
+ height: 40px !important;
+ margin: 0 !important;
+ padding: 8px !important;
+ flex: 0 0 40px !important;
+ }
+ html.wak-v62.wak-mode-chat #main header .wak-hdr-name {
+ flex: 1 1 auto !important;
+ min-width: 0 !important;
+ max-width: none !important;
+ }
+
+ [data-wak-hub-shortcut="1"] {
+ transition: opacity 0.14s ease;
+ }
+ ::view-transition-group(root),
+ ::view-transition-old(root),
+ ::view-transition-new(root) {
+ animation-duration: 0.09s;
+ }
+ html.wak-overlay-open [data-wak-hub-shortcut="1"],
+ html.wak-prof-detail [data-wak-hub-shortcut="1"] {
+ opacity: 0 !important;
+ pointer-events: none !important;
+ }
+
  #wak-back-btn {
  display: inline-flex !important;
  align-items: center !important;
@@ -243,7 +281,7 @@
  border-radius: 50% !important;
  border: none !important;
  background: transparent !important;
- color: #e9edef !important;
+ color: var(--wak-icon, #e9edef) !important;
  cursor: pointer !important;
  flex-shrink: 0 !important;
  z-index: 10 !important;
@@ -316,7 +354,7 @@
  }
 
  html.wak-v62.wak-mode-chat:not(.wa-glass-on) .wak-compose-pill {
- background-color: #1f2c34 !important;
+ background-color: var(--wak-surface, #1f2c34) !important;
  border: 1px solid rgba(255, 255, 255, 0.05) !important;
  }
 
@@ -326,8 +364,8 @@
  min-width: 44px !important;
  min-height: 44px !important;
  border-radius: 50% !important;
- background-color: #21c063 !important;
- color: #0b141a !important;
+ background-color: var(--wak-accent, #21c063) !important;
+ color: var(--wak-on-accent, #0b141a) !important;
  display: inline-flex !important;
  align-items: center !important;
  justify-content: center !important;
@@ -337,8 +375,8 @@
  }
  html.wak-v62.wak-mode-chat .wak-send-fab svg,
  html.wak-v62.wak-mode-chat .wak-send-fab svg path {
- color: #0b141a !important;
- fill: #0b141a !important;
+ color: var(--wak-on-accent, #0b141a) !important;
+ fill: var(--wak-on-accent, #0b141a) !important;
  }
 
  /* === PANEL EMOJI / GIF / NAKLEJEK DOPASOWANY DO TELEFONU === */
@@ -378,7 +416,7 @@
  justify-content: space-around;
  padding: 4px 4px env(safe-area-inset-bottom, 0px) 4px;
  box-sizing: border-box;
- background: #0b141a;
+ background: var(--wak-bar-bg, #0b141a);
  border-top: 1px solid rgba(255, 255, 255, 0.07);
  font-family: system-ui, -apple-system, Roboto, sans-serif;
  user-select: none;
@@ -408,10 +446,17 @@
  background: transparent;
  border: none;
  padding: 0;
- color: #aebac1;
+ color: var(--wak-icon, #aebac1);
  cursor: pointer;
  touch-action: manipulation;
+ -webkit-tap-highlight-color: transparent;
+ appearance: none;
  position: relative;
+ }
+
+ #wak-bottom-nav .wbn-tab:focus-visible {
+ outline: 2px solid var(--wak-accent, #25d366);
+ outline-offset: -2px;
  }
 
  #wak-bottom-nav .wbn-pill {
@@ -422,12 +467,13 @@
  align-items: center;
  justify-content: center;
  position: relative;
- transition: background-color 0.16s ease, color 0.16s ease;
+ /* The selected pill changes atomically; the old one must not fade out over the new one. */
+ transition: none;
  }
 
  #wak-bottom-nav .wbn-tab.is-active .wbn-pill {
- background: #103529;
- color: #d9fdd3;
+ background: var(--wak-accent-soft, #103529);
+ color: var(--wak-on-accent-soft, #d9fdd3);
  }
 
  html.wa-glass-on #wak-bottom-nav .wbn-tab.is-active .wbn-pill {
@@ -463,7 +509,7 @@
  }
 
  #wak-bottom-nav .wbn-tab.is-active .wbn-avatar {
- border-color: #25d366;
+ border-color: var(--wak-accent, #25d366);
  }
 
  #wak-bottom-nav .wbn-badge {
@@ -474,8 +520,8 @@
  height: 16px;
  padding: 0 4px;
  border-radius: 999px;
- background: #21c063;
- color: #0b141a;
+ background: var(--wak-accent, #21c063);
+ color: var(--wak-on-accent, #0b141a);
  font-size: 10px;
  font-weight: 800;
  display: none;
@@ -525,7 +571,7 @@
  width: 42px;
  height: 42px;
  border-radius: 13px;
- background: #1f2c34;
+ background: var(--wak-surface, #1f2c34);
  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
  display: none;
  }
@@ -534,8 +580,8 @@
  width: 56px;
  height: 56px;
  border-radius: 16px;
- background: #21c063;
- color: #0b141a;
+ background: var(--wak-accent, #21c063);
+ color: var(--wak-on-accent, #0b141a);
  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
  }
 
@@ -553,8 +599,8 @@
  width: 56px;
  height: 56px;
  border-radius: 16px;
- background: #21c063;
- color: #0b141a;
+ background: var(--wak-accent, #21c063);
+ color: var(--wak-on-accent, #0b141a);
  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
  display: none;
  }
@@ -970,7 +1016,7 @@
  }
 
  html.wak-v62.wak-mode-chat:not(.wa-glass-on) [data-wak-attach-menu="1"] {
-   background-color: #1f2c34 !important;
+   background-color: var(--wak-surface, #1f2c34) !important;
    border: 1px solid rgba(255, 255, 255, 0.08) !important;
  }
 
@@ -1100,10 +1146,10 @@
  }
 
  /* === TWARDA GWARANCJA 1 KOLUMNY (NIGDY #side OBOK #main) === */
- html.wak-v62.wak-mode-chat #side {
+ html.wak-v62.wak-mode-chat #side:not(:where(:has([data-wak-call-root]))) {
    display: none !important;
  }
- html.wak-v62.wak-mode-list #main {
+ html.wak-v62.wak-mode-list #main:not(:where(:has([data-wak-call-root]))) {
    display: none !important;
  }
 
@@ -1222,6 +1268,8 @@
 
  let mode = "login";
  let activeTab = "chats";
+ let tabIntentUntil = 0;
+ let fastSyncUntil = 0;
  let callsSubView = "list";
  let hasCallsSplit = false;
  let hadMain = false;
@@ -1281,6 +1329,7 @@
  btn.type = "button";
  btn.className = "wbn-tab" + (t.id === "chats" ? " is-active" : "");
  btn.dataset.tab = t.id;
+ if (t.id === "chats") btn.setAttribute("aria-current", "page");
  btn.innerHTML = `
       <span class="wbn-pill">${t.icon}<span class="wbn-badge"></span></span>
       <span class="wbn-label">${t.label}</span>
@@ -1347,7 +1396,11 @@
  });
 
  function updateCallsFabIcon() {
- callsFab.innerHTML = callsSubView === "actions" ? ICONS.history : ICONS.newCall;
+ // Zapis przy każdym odświeżeniu sam wywoływał kolejne odświeżenie (pętla co 85 ms).
+ const icon = callsSubView === "actions" ? "history" : "newCall";
+ if (callsFab.dataset.wakIcon === icon) return;
+ callsFab.dataset.wakIcon = icon;
+ callsFab.innerHTML = ICONS[icon];
  callsFab.setAttribute("aria-label", callsSubView === "actions" ? "Wróć do historii połączeń" : "Nowe połączenie");
  }
 
@@ -1438,7 +1491,52 @@
  return titleEl ? (titleEl.textContent || "").trim() : "";
  }
 
+ // Nowa kolumna (np. "Pobierz WhatsApp dla Windows") znika jeszcze przed narysowaniem
+ // ekranu, a nie dopiero przy następnym pełnym odświeżeniu układu.
+ function hideNewPlaceholders() {
+ if (mode !== "list" || !curWorkspace || !curWorkspace.isConnected || !curWinner || !curWinner.isConnected) return;
+ for (const col of curWorkspace.children) {
+ if (col === curWinner || col === curRailCol || col.classList.contains("wak-pane-hide")) continue;
+ if (col.classList.contains("wak-pane-full") || !isLeafPlaceholder(col)) continue;
+ markHide(col);
+ }
+ }
+
+ // Prawdziwe menu WhatsAppa są poza kolumnami; lista wewnątrz kolumny ustawień to zwykła treść.
+ function isSettingsPageContent(el) {
+ return !!el.closest(".wak-prof-stage") ||
+ (activeTab === "profile" && !!curWorkspace && Array.from(curWorkspace.children).some(col => col !== el && col.contains(el)));
+ }
+
+ // Okno lub menu na wierzchu: pływające skróty ustępują miejsca, pozycje się nie zmieniają.
+ let overlayReported = null;
+ function isOverlayOpen() {
+ const cl = document.documentElement.classList;
+ if (["wak-ms-sheet-open", "wak-emoji-open", "wak-mod-picker-open", "wak-console-open", "wak-theme-open"].some(c => cl.contains(c))) return true;
+ const seen = document.querySelectorAll(
+ '[role="dialog"], [data-animate-modal-popup="true"], [role="menu"], [data-animate-dropdown-item="true"], .wak-prof-info-stage'
+ );
+ for (const el of seen) {
+ if (el.closest("#side, #main, #wak-con-panel")) continue;
+ if (!el.classList.contains("wak-prof-info-stage") && !el.matches('[role="dialog"], [data-animate-modal-popup="true"]') &&
+ isSettingsPageContent(el)) continue;
+ if (isElActuallyVisible(el)) return true;
+ }
+ return false;
+ }
+ function syncOverlayState() {
+ const open = isOverlayOpen();
+ document.documentElement.classList.toggle("wak-overlay-open", open);
+ // Pingwin należy do aplikacji (od 1.1.10). Powtarzany sygnał podtrzymuje ukrycie;
+ // bez niego aplikacja sama przywraca pingwina.
+ if (open || overlayReported !== open) {
+ overlayReported = open;
+ try { window.WAk?.setOverlayOpen?.(open); } catch (_) {}
+ }
+ }
+
  function exitChat() {
+ fastSyncUntil = Date.now() + 900;
  userClickChatUntil = 0;
  exitCooldownUntil = Date.now() + 1200;
  lastChatName = getChatName(document.getElementById("main"));
@@ -1522,21 +1620,56 @@
  return map;
  }
 
+ // Trust only a unique explicit selection from the native rail, never icon names or
+ // text. Some versions of WhatsApp expose no state; retain the requested tab then.
+ function readNativeActiveTab(map) {
+ const active = TAB_DEFS.filter(def => {
+   const btn = map[def.id];
+   if (!btn || !btn.isConnected) return false;
+   const current = btn.getAttribute("aria-current");
+   return btn.getAttribute("aria-selected") === "true" ||
+     btn.getAttribute("aria-pressed") === "true" ||
+     current === "page" || current === "true";
+ });
+ return active.length === 1 ? active[0].id : null;
+ }
+
+ function reconcileActiveTab(now = Date.now()) {
+ const native = readNativeActiveTab(railMap);
+ if (!native) return activeTab;
+ if (native === activeTab) {
+   tabIntentUntil = 0;
+ } else if (now >= tabIntentUntil) {
+   activeTab = native;
+   callsSubView = "list";
+   tabIntentUntil = 0;
+ }
+ return native;
+ }
+
  function syncBottomNavUI() {
  railMap = mapRailButtons(curRailEl);
+ const displayedTab = readNativeActiveTab(railMap) || activeTab;
 
  TAB_DEFS.forEach(def => {
  const btn = bottomNav.querySelector(`.wbn-tab[data-tab="${def.id}"]`);
  if (!btn) return;
  const realBtn = railMap[def.id];
  btn.style.display = realBtn ? "flex" : "none";
- btn.classList.toggle("is-active", activeTab === def.id);
+ const selected = displayedTab === def.id && !!realBtn;
+ btn.classList.toggle("is-active", selected);
+ if (selected) {
+   if (btn.getAttribute("aria-current") !== "page") btn.setAttribute("aria-current", "page");
+ } else if (btn.hasAttribute("aria-current")) {
+   btn.removeAttribute("aria-current");
+ }
 
  const badge = btn.querySelector(".wbn-badge");
  if (badge && def.id === "chats" && realBtn) {
  const numMatch = (realBtn.textContent || "").match(/\d+/);
  if (numMatch && Number(numMatch[0]) > 0) {
- badge.textContent = Number(numMatch[0]) > 99 ? "99+" : numMatch[0];
+ const count = Number(numMatch[0]) > 99 ? "99+" : numMatch[0];
+ if (badge.textContent !== count) badge.textContent = count;
  badge.classList.add("has-count");
  } else {
  badge.classList.remove("has-count");
@@ -1564,21 +1697,61 @@
  updateCallsFabIcon();
  }
 
+ // WhatsApp przez chwilę nie ma na ekranie ani ustawień, ani listy czatów. Przeglądarka
+ // trzyma wtedy obraz poprzedniego ekranu, dopóki lista nie jest gotowa (najwyżej 350 ms).
+ let tabTransition = null;
+ function chatListReady() {
+ const side = document.getElementById("side");
+ return !!side && side.getBoundingClientRect().width > 200 && !!document.querySelector("#pane-side > *");
+ }
  function switchBottomTab(tabId) {
+ if (tabId !== "chats" || activeTab === "chats" || tabTransition || chatListReady() ||
+ typeof document.startViewTransition !== "function" || document.visibilityState !== "visible") {
+ performTabSwitch(tabId);
+ return;
+ }
+ let switched = false;
+ const change = async () => {
+ switched = true;
+ performTabSwitch(tabId);
+ const until = Date.now() + 350;
+ while (!chatListReady() && Date.now() < until) {
+ await new Promise(resolve => setTimeout(resolve, 16));
+ syncLayout();
+ }
+ };
+ try {
+ const transition = document.startViewTransition(change);
+ const done = () => { if (tabTransition === transition) tabTransition = null; };
+ tabTransition = transition;
+ transition.ready.catch(() => {});
+ transition.updateCallbackDone.catch(() => {});
+ transition.finished.then(done, done);
+ } catch (_) {
+ tabTransition = null;
+ if (!switched) performTabSwitch(tabId);
+ }
+ }
+
+ function performTabSwitch(tabId) {
+ railMap = mapRailButtons(curRailEl);
+ const targetBtn = railMap[tabId];
+ if (!targetBtn || !targetBtn.isConnected || targetBtn.disabled ||
+     targetBtn.getAttribute("aria-disabled") === "true") return;
  activeTab = tabId;
+ tabIntentUntil = Date.now() + 900;
  if (tabId === "calls") {
  callsSubView = "list";
  updateCallsFabIcon();
  }
  if (mode !== "list") setMode("list");
- const targetBtn = railMap[tabId];
- if (targetBtn) {
+ fastSyncUntil = Date.now() + 900;
  targetBtn.click();
- }
  syncBottomNavUI();
  setTimeout(syncLayout, 60);
  setTimeout(syncLayout, 220);
  setTimeout(syncLayout, 520);
+ setTimeout(syncLayout, 950);
  }
 
  function findTopNewChatButton() {
@@ -3353,8 +3526,9 @@
  const rows = main.querySelectorAll('[role="row"]');
  if (rows.length === 0) return;
 
+ const selecting = document.documentElement.classList.contains("wak-mod-sel-open");
  let anc = rows[0].parentElement;
- for (let i = 0; i < 4 && anc && anc !== main; i++) {
+ for (let i = 0; i < 4 && anc && anc !== main && !selecting; i++) {
  const cs = getComputedStyle(anc);
  if (parseFloat(cs.paddingLeft) > 14 || parseFloat(cs.paddingRight) > 14) {
  anc.classList.add("wak-row-zero");
@@ -3381,7 +3555,7 @@
  const cs = getComputedStyle(el);
  const pl = parseFloat(cs.paddingLeft) || 0;
  const pr = parseFloat(cs.paddingRight) || 0;
- if (pl > 14 || pr > 14) {
+ if (!selecting && (pl > 14 || pr > 14)) {
  if (!appliedOuterTight) {
  el.classList.add("wak-row-tight");
  el.classList.remove("wak-row-zero");
@@ -3460,6 +3634,33 @@
  });
  }
 
+ function compactChatHeader(header) {
+ const title = header.querySelector("span[title]") ||
+ Array.from(header.querySelectorAll('span[dir="auto"]')).find(s => !s.closest("#wak-back-btn"));
+ if (!title) return;
+ const icons = Array.from(header.querySelectorAll('button, [role="button"]')).filter(b =>
+ b.id !== "wak-back-btn" && !b.contains(title) && !b.querySelector("img, button, [role=button]") &&
+ !!b.querySelector("svg, [data-icon]") && b.getBoundingClientRect().width <= 76
+ );
+ const shown = icons.filter(b => !b.classList.contains("wak-hide-chat-search"));
+ if (shown.length < 2) return;
+ // Wspólny pojemnik ikon. Jeśli zawiera też nazwę, układ jest nieznany: nic nie zmieniaj.
+ let box = shown[0].parentElement;
+ while (box && box !== header && !icons.every(b => box.contains(b))) box = box.parentElement;
+ if (!box || box === header || box.contains(title)) return;
+ shown.forEach(b => {
+ if (!b.classList.contains("wak-hdr-btn")) b.classList.add("wak-hdr-btn");
+ });
+ icons.forEach(b => {
+ for (let el = b.parentElement; el; el = el.parentElement) {
+ if (!el.classList.contains("wak-hdr-tight")) el.classList.add("wak-hdr-tight");
+ if (el === box) break;
+ }
+ });
+ const name = directChildOf(box.parentElement, title);
+ if (name && !name.classList.contains("wak-hdr-name")) name.classList.add("wak-hdr-name");
+ }
+
  function polishChatHeaderAndFooter(main) {
  if (!main) return;
 
@@ -3491,6 +3692,7 @@
  !!b.querySelector('[data-icon*="search"]');
  if (isSearch) b.classList.add("wak-hide-chat-search");
  });
+ compactChatHeader(header);
  }
 
  const footer = main.querySelector("footer");
@@ -3813,11 +4015,14 @@
 
    document.querySelectorAll('[role="menu"], [role="listbox"]').forEach(el => {
      if (el.closest('[data-wak-emoji-panel="1"], [data-wak-attach-menu="1"], [data-wak-ctx-menu="1"], [data-wak-react-bar="1"]')) return;
+     // Lista w ustawieniach (np. Konto) ma rolę menu, ale jest zwykłą treścią panelu.
+     if (isSettingsPageContent(el)) return;
      const box = findFloatingMenuContainer(el) || el;
      if (box && !box.closest("#side") && !box.closest("#main")) menus.add(box);
    });
 
    document.querySelectorAll('[data-animate-dropdown-item="true"], [role="menuitem"]').forEach(item => {
+     if (isSettingsPageContent(item)) return;
      const box = findFloatingMenuContainer(item);
      if (box) menus.add(box);
    });
@@ -3869,6 +4074,7 @@
 
  function syncLayout() {
  ensureChromeMounted();
+ syncOverlayState();
  updateKeyboardState();
  hasCallsSplit = false;
 
@@ -3889,6 +4095,8 @@
  }
 
  curRailEl = railEl;
+ railMap = mapRailButtons(curRailEl);
+ reconcileActiveTab();
  const struct = findStructure(app, side, main, railEl);
  if (!struct) {
  fitModalsAndMenus();
@@ -3907,6 +4115,7 @@
 
  const cols = Array.from(workspaceRow.children).filter(c =>
  c !== railCol &&
+ !c.hasAttribute("data-wak-call-root") &&
  isElementVisibleByWA(c) &&
  c.getAttribute("role") !== "dialog" &&
  !c.hasAttribute("data-animate-modal-backdrop") &&
@@ -4596,7 +4805,15 @@
  };
 
  let syncTimer = 0;
+ let syncFrame = 0;
  const scheduleSync = () => {
+   // Tuż po zmianie zakładki lub wyjściu z czatu układaj ekran przed najbliższą klatką.
+   if (!syncFrame && Date.now() < fastSyncUntil) {
+     syncFrame = requestAnimationFrame(() => {
+       syncFrame = 0;
+       syncLayout();
+     });
+   }
    if (syncTimer) return;
    syncTimer = setTimeout(() => {
      syncTimer = 0;
@@ -4657,6 +4874,7 @@
        }
      }
    }
+   hideNewPlaceholders();
    syncMediaSendEditor();
    scheduleSync();
  });
@@ -4688,6 +4906,8 @@
  if (document.body) {
    observer.observe(document.body, { childList: true, subtree: true });
  }
+ // Menu wiadomości i panel emotek zgłaszają się klasą na <html>.
+ new MutationObserver(syncOverlayState).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
  setInterval(syncLayout, 800);
  syncViewportHeight();
  syncLayout();

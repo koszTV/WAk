@@ -1,12 +1,11 @@
-*.iml
-.gradle
-/local.properties
-/.idea
-.DS_Store
-/build
-/app/build
-/captures
-.externalNativeBuild
-.cxx
+# Private Android signing material and local build outputs
 *.jks
 *.keystore
+*.p12
+**/bundle.json
+*.pass
+/wak-signing/
+/dist/
+/.gradle/
+/app/build/
+/local.properties

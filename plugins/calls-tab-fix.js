@@ -70,7 +70,7 @@
       opacity: 1 !important;
       visibility: visible !important;
       pointer-events: auto !important;
-      background-color: #111b21 !important;
+      background-color: var(--wak-app-bg, #111b21) !important;
       overflow: hidden !important;
       box-sizing: border-box !important;
       z-index: 220 !important;
@@ -639,7 +639,7 @@
         "opacity": "1",
         "visibility": "visible",
         "pointer-events": "auto",
-        "background-color": "#111b21",
+        "background-color": "var(--wak-app-bg, #111b21)",
         "overflow": "hidden",
         "box-sizing": "border-box",
         "z-index": "220"
@@ -714,7 +714,7 @@
         "opacity": "1",
         "visibility": "visible",
         "pointer-events": "auto",
-        "background-color": "#111b21",
+        "background-color": "var(--wak-app-bg, #111b21)",
         "box-sizing": "border-box",
         "z-index": "225"
       });
@@ -738,7 +738,7 @@
         "opacity": "1",
         "visibility": "visible",
         "pointer-events": "auto",
-        "background-color": "#111b21",
+        "background-color": "var(--wak-app-bg, #111b21)",
         "overflow-y": "auto",
         "overflow-x": "hidden",
         "box-sizing": "border-box",
@@ -769,7 +769,7 @@
         "opacity": "1",
         "visibility": "visible",
         "pointer-events": "auto",
-        "background-color": "#111b21",
+        "background-color": "var(--wak-app-bg, #111b21)",
         "overflow-y": "auto",
         "overflow-x": "hidden",
         "box-sizing": "border-box",

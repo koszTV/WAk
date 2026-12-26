@@ -1,19 +1,20 @@
 (() => {
-  if (window.__wakAntiClutterV4) return;
+  if (window.__wakAntiClutterV5) return;
 
   if (typeof window.__wakAntiClutterCleanup === "function") {
     try { window.__wakAntiClutterCleanup(); } catch (_) {}
   } else if (window.__wakAntiClutterV1) {
-    console.log("[WAk Anti-Clutter v4] Wykryto stara wersje w pamieci — zrestartuj WAk.");
+    console.log("[WAk Anti-Clutter v5] Wykryto stara wersje w pamieci — zrestartuj WAk.");
     return;
   }
 
+  window.__wakAntiClutterV5 = true;
   window.__wakAntiClutterV4 = true;
   window.__wakAntiClutterV3 = true;
   window.__wakAntiClutterV2 = true;
   window.__wakAntiClutterV1 = true;
 
-  const STYLE_ID = "wak-anti-clutter-v4-style";
+  const STYLE_ID = "wak-anti-clutter-v5-style";
   const HIDDEN_ATTR = "data-wak-ac-hide";
   const REASON_ATTR = "data-wak-ac-reason";
 
@@ -35,11 +36,6 @@
   const COMMUNITIES_TAB_RE = /^(społ\.?|społeczności|communit(y|ies))$/i;
   const COMMUNITIES_ICON_RE = /(communit|ic-community|community-tab)/i;
 
-  // Z kotwicami ^ i $, zeby "Społ." NIGDY nie dopasowalo sie do "Poł."!
-  const KEEP_NAV_EXACT_RE = /^(czaty|czat|chats?|poł\.?|połączenia|calls?|telefon|ty|you|ja|profil|ustawienia|settings)$/i;
-  const HIDE_NAV_EXACT_RE = /^(status|statusy|aktualizacje|updates|społ\.?|społeczności|communit(y|ies)|kanały|kanał\.?|channels?|biuletyny|newsletters?|meta\s*ai)$/i;
-  const HIDE_NAV_META_RE = /(status|aktualiz|update|społ|communit|kanał|channel|newsletter|meta\s*ai)/i;
-
   const DOWNLOAD_APP_RE = /(pobierz\s+(aplikację\s+)?whatsapp|pobierz\s+na\s+(windows|mac)|get\s+whatsapp\s+for|download\s+(whatsapp|desktop\s+app)|zainstaluj\s+whatsapp)/i;
   const DOWNLOAD_ICON_RE = /(download[-_]?app|desktop[-_]?download|wa[-_]?desktop|ic[-_]?download[-_]?app)/i;
 
@@ -55,7 +51,7 @@
   //    mobile-view-v68.js moglo go normalnie ukrywac w czacie, przy klawiaturze i na ekranie ladowania!
   // =========================================================================
   function injectStyles() {
-    ["wak-anti-clutter-v1-style", "wak-anti-clutter-v2-style", "wak-anti-clutter-v3-style", STYLE_ID].forEach(id => {
+    ["wak-anti-clutter-v1-style", "wak-anti-clutter-v2-style", "wak-anti-clutter-v3-style", "wak-anti-clutter-v4-style", STYLE_ID].forEach(id => {
       const old = document.getElementById(id);
       if (old) old.remove();
     });
@@ -79,6 +75,12 @@
         padding: 0 !important;
         overflow: hidden !important;
       }
+
+      /* Stable IDs from Mobile View; do not override the visibility of the nav itself. */
+      #wak-bottom-nav > .wbn-tab[data-tab="status"],
+      #wak-bottom-nav > .wbn-tab[data-tab="channels"],
+      #wak-bottom-nav > .wbn-tab[data-tab="communities"],
+      #wak-meta-fab { display: none !important; }
 
       /* Natychmiastowe ukrywanie po znanych selektorach */
       html [data-testid="meta-ai-fab"],
@@ -135,6 +137,7 @@
       }
     `;
     document.head.appendChild(style);
+    document.getElementById("wak-ac-preflight")?.remove();
   }
 
   // =========================================================================
@@ -183,11 +186,9 @@
   function hideNode(el, reason, statKey) {
     if (!el || isProtectedNode(el)) return false;
     const already = el.getAttribute(HIDDEN_ATTR) === "1";
-    el.setAttribute(HIDDEN_ATTR, "1");
-    el.setAttribute(REASON_ATTR, reason);
-    if (el.style.getPropertyValue("display") !== "none" || el.style.getPropertyPriority("display") !== "important") {
-      el.style.setProperty("display", "none", "important");
-    }
+    if (!already) el.setAttribute(HIDDEN_ATTR, "1");
+    if (el.getAttribute(REASON_ATTR) !== reason) el.setAttribute(REASON_ATTR, reason);
+    // CSS owns visibility. Never overwrite another plugin's inline display or flex.
     if (!already && statKey && typeof stats[statKey] === "number") {
       stats[statKey]++;
     }
@@ -263,69 +264,34 @@
   // =========================================================================
   function findBottomNavContainer() {
     const direct = document.getElementById("wak-bottom-nav");
-    if (direct && direct.isConnected) return direct;
-
-    const vh = window.innerHeight || 720;
-    const candidates = document.querySelectorAll("nav, footer, div");
-    for (const el of candidates) {
-      if (!el.isConnected || el.id === "app" || el.id === "main" || el.id === "side") continue;
-      if (el.closest("#main, #side, #wak-con-panel")) continue;
-      const r = el.getBoundingClientRect();
-      if (r.height < 40 || r.height > 96 || r.bottom < vh - 24 || r.width < 260) continue;
-      const t = cleanText(el.textContent);
-      if (t.length > 80) continue;
-      if (/czaty/i.test(t) && /(status|społ|poł)/i.test(t)) {
-        return el;
-      }
-    }
-    return null;
+    return direct && direct.isConnected ? direct : null;
   }
 
   function cleanWakBottomNav() {
     const nav = findBottomNavContainer();
     if (!nav) return;
-
-    let container = nav;
-    while (container.children.length === 1 && container.firstElementChild && container.firstElementChild.children.length >= 3) {
-      container = container.firstElementChild;
-    }
-
-    if (container.getAttribute("data-wak-ac-nav") !== "1") {
-      container.setAttribute("data-wak-ac-nav", "1");
-    }
-
-    let tabItems = Array.from(container.children).filter(c => c.nodeType === 1);
-    if (tabItems.length < 3) {
-      tabItems = Array.from(nav.querySelectorAll('button, [role="button"], [role="tab"], a'));
-    }
-
+    if (nav.getAttribute("data-wak-ac-nav") !== "1") nav.setAttribute("data-wak-ac-nav", "1");
     const kept = [];
     const hidden = [];
 
-    for (const item of tabItems) {
-      const meta = getElementMeta(item);
-      const t = meta.cleanTxt;
-      const a = stripTrailingCount(meta.aria);
-      const combined = `${t} ${meta.label} ${meta.icon}`.trim();
-
-      const shouldHide =
-        HIDE_NAV_EXACT_RE.test(t) ||
-        HIDE_NAV_EXACT_RE.test(a) ||
-        (!KEEP_NAV_EXACT_RE.test(t) && !KEEP_NAV_EXACT_RE.test(a) && HIDE_NAV_META_RE.test(combined));
-
-      if (shouldHide) {
+    // Mobile View owns these identifiers. No guesswork based on translated labels or unread badges.
+    for (const item of nav.querySelectorAll(":scope > .wbn-tab[data-tab]")) {
+      const tab = item.getAttribute("data-tab");
+      if (["status", "channels", "communities"].includes(tab)) {
         hideNode(item, "bottom-nav-tab", "bottomNav");
-        hidden.push(t || a || meta.label || "?");
+        hidden.push(tab);
       } else {
-        item.style.setProperty("flex", "1 1 0%", "important");
-        item.style.setProperty("min-width", "0px", "important");
-        kept.push(t || a || "?");
+        if (item.getAttribute(REASON_ATTR) === "bottom-nav-tab") {
+          item.removeAttribute(HIDDEN_ATTR);
+          item.removeAttribute(REASON_ATTR);
+        }
+        kept.push(tab);
       }
     }
 
-    if (!loggedNavOnce && (kept.length > 0 || hidden.length > 0)) {
+    if (!loggedNavOnce && (kept.length || hidden.length)) {
       loggedNavOnce = true;
-      console.log("[WAk Anti-Clutter v4] Dolny pasek:", { id: nav.id || "auto", zostaly: kept, ukryte: hidden });
+      console.log("[WAk Anti-Clutter v5] Dolny pasek:", { zostaly: kept, ukryte: hidden });
     }
   }
 
@@ -454,7 +420,7 @@
   function cleanNagBannersAndChannelCards() {
     const side = document.getElementById("side");
     const app = document.getElementById("app");
-    const roots = [side, app].filter(Boolean);
+    const roots = app ? [app] : (side ? [side] : []);
 
     if (side) {
       const blocks = side.querySelectorAll("div, section, span");
@@ -519,21 +485,27 @@
     const total = stats.bottomNav + stats.status + stats.metaAi + stats.channels + stats.communities + stats.banners;
     if (!loggedFirstClean && total > 0) {
       loggedFirstClean = true;
-      console.log("[WAk Anti-Clutter v4] Posprzatano:", Object.assign({}, stats));
+      console.log("[WAk Anti-Clutter v5] Posprzatano:", Object.assign({}, stats));
     }
   }
 
   let scanRaf = 0;
+  let scanTimer = 0;
+  function safeCleanupPass() {
+    try { runCleanupPass(); }
+    catch (err) { console.error("[WAk Anti-Clutter v5]", err); }
+  }
   function scheduleCleanup() {
-    if (scanRaf || instanceDestroyed) return;
-    scanRaf = requestAnimationFrame(() => {
-      scanRaf = 0;
-      try {
-        runCleanupPass();
-      } catch (err) {
-        console.error("[WAk Anti-Clutter v4]", err);
-      }
-    });
+    if (scanTimer || scanRaf || instanceDestroyed) return;
+    // Coalesce React changes and other plugins' DOM mutations; avoid a full scan every frame.
+    scanTimer = setTimeout(() => {
+      scanTimer = 0;
+      if (instanceDestroyed) return;
+      scanRaf = requestAnimationFrame(() => {
+        scanRaf = 0;
+        safeCleanupPass();
+      });
+    }, 350);
   }
 
   // =========================================================================
@@ -541,6 +513,7 @@
   // =========================================================================
   let bodyObs = null;
   let periodicTimer = 0;
+  let startTimer = 0;
 
   window.__wakAntiClutterDiag = () => {
     const hiddenNodes = document.querySelectorAll(`[${HIDDEN_ATTR}="1"]`);
@@ -551,17 +524,20 @@
     });
     const nav = findBottomNavContainer();
     const visibleTabs = nav
-      ? Array.from(nav.querySelectorAll("button, [role='button'], [role='tab'], a, div"))
-          .filter(c => c.parentElement === nav && c.getAttribute(HIDDEN_ATTR) !== "1")
-          .map(c => cleanText(c.textContent))
+      ? Array.from(nav.querySelectorAll(":scope > .wbn-tab[data-tab]"))
+          .filter(c => getComputedStyle(c).display !== "none" && getComputedStyle(c).visibility !== "hidden")
+          .map(c => c.getAttribute("data-tab"))
       : [];
-    const info = { ver: "AC-v4", visibleTabs, hiddenNow: hiddenNodes.length, stats: Object.assign({}, stats), byReason };
+    const info = { ver: "AC-v5", navVisible: !!nav && getComputedStyle(nav).display !== "none", visibleTabs, hiddenNow: hiddenNodes.length, stats: Object.assign({}, stats), byReason };
     console.log("[WAk Anti-Clutter Diag]", info);
     return info;
   };
 
   window.__wakAntiClutterCleanup = () => {
     instanceDestroyed = true;
+    if (startTimer) clearTimeout(startTimer);
+    if (scanTimer) clearTimeout(scanTimer);
+    if (scanRaf) cancelAnimationFrame(scanRaf);
     if (bodyObs) {
       bodyObs.disconnect();
       bodyObs = null;
@@ -575,21 +551,22 @@
     document.querySelectorAll(`[${HIDDEN_ATTR}]`).forEach(el => {
       el.removeAttribute(HIDDEN_ATTR);
       el.removeAttribute(REASON_ATTR);
-      el.style.removeProperty("display");
     });
-    document.querySelectorAll("[data-wak-ac-nav]").forEach(el => {
-      el.removeAttribute("data-wak-ac-nav");
-    });
+    document.querySelectorAll("[data-wak-ac-nav]").forEach(el => el.removeAttribute("data-wak-ac-nav"));
+    ["V1", "V2", "V3", "V4", "V5"].forEach(v => delete window["__wakAntiClutter" + v]);
+    delete window.__wakAntiClutterDiag;
+    delete window.__wakAntiClutterCleanup;
   };
 
   function start() {
-    if (!document.body) {
-      setTimeout(start, 80);
+    if (instanceDestroyed) return;
+    if (!document.body || !document.head) {
+      startTimer = setTimeout(start, 80);
       return;
     }
 
     injectStyles();
-    runCleanupPass();
+    safeCleanupPass();
 
     bodyObs = new MutationObserver(() => {
       if (instanceDestroyed) return;
@@ -597,11 +574,9 @@
     });
     bodyObs.observe(document.body, { childList: true, subtree: true });
 
-    periodicTimer = setInterval(() => {
-      if (!instanceDestroyed) runCleanupPass();
-    }, 1200);
+    periodicTimer = setInterval(scheduleCleanup, 2200);
 
-    console.log("[WAk Anti-Clutter v4] Aktywny! (Tylko Czaty, Pol., Ty + pasek normalnie chowa sie w czacie)");
+    console.log("[WAk Anti-Clutter v5] Aktywny! (Tylko Czaty, Pol., Ty + pasek normalnie chowa sie w czacie)");
   }
 
   start();

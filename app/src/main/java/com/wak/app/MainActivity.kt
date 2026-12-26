@@ -10,6 +10,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -18,10 +20,12 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ViewConfiguration
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -37,47 +41,85 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import androidx.webkit.UserAgentMetadata
-import androidx.webkit.WebSettingsCompat
+import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import kotlin.math.abs
-import org.json.JSONArray
-import java.net.HttpURLConnection
-import java.net.URL
+import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
 
-    private data class RemotePluginEntry(
-        val file: String,
-        val name: String,
-        val description: String,
-        val enabled: Boolean,
-        val optional: Boolean
-    )
-
     private lateinit var webView: WebView
+    private val uiSession = java.util.UUID.randomUUID().toString()
     private lateinit var scriptStore: ScriptStore
+    private lateinit var packRepository: PluginPackRepository
+    private lateinit var activePack: PluginPack
+    private var hub: WakHubDialog? = null
+    private var pageGeneration = 0L
+    private var injectedGeneration = -1L
+    private var callDiagnostics: CallDiagnosticsDialog? = null
+    private lateinit var callIsolation: CallIsolationExperiment
+    private var callMic = CallMic.AUTO
+    private var callBanner: CallLiveBanner? = null
+    private var callAudioRoute: CallAudioRouteSession? = null
+    private var callMicMonitor: CallMicMonitor? = null
+    private var callModeOffered = false
+    private var callTrial = false
+    // Calls work; add-ons, bridge and notifications stay unless this is the trial.
+    private val callsActive get() = callIsolation.status == CallIsolationStatus.ACTIVE
+    private val callCompatibilityActive get() = callsActive && callTrial
+    private val callCompatibilityBlocked get() = callIsolation.status == CallIsolationStatus.BLOCKED
+    private val callCompatibilityRestricted get() = callCompatibilityActive || callCompatibilityBlocked
+    // Session-local comparison switch. Never edits plugin preferences or the saved pack.
+    private var comparisonCleanRequested = false
+    private var comparisonCleanActive = false
+    private var documentSafeMode = false
+    private var documentPluginCount = 0
+    private var documentCustomCount = 0
+    private var documentPackFingerprint = ""
     private lateinit var wakFeatures: WakFeatures
     private var desktopChromeMajor: Int = DEFAULT_CHROME_MAJOR
-    private var desktopUa: String = buildDesktopUa(DEFAULT_CHROME_MAJOR)
+    private var desktopUa: String = WakBrowserIdentity.buildDesktopUa(DEFAULT_CHROME_MAJOR)
 
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingWebPermissionRequest: PermissionRequest? = null
     private var lastBackPressTime = 0L
     private var notifCounter = 100
+    private var nativeNotifications: WakNotifications? = null
+    private var notificationScript: ScriptHandler? = null
+    private var notificationSource: String? = null
+    private val notificationSecret = java.util.UUID.randomUUID().toString()
+    private var notificationBridgeReady = false
+    private var pendingNotificationChat: String? = null
 
+    private var hubButton: ImageButton? = null
+    private val restoreHubButton = Runnable { setHubButtonCovered(false) }
     private val bgHandler = Handler(Looper.getMainLooper())
     private var isAppInBackground = false
+    private var pageGone = false
+    private val gaps = GapTracker()
     private val bgHeartbeatRunnable = object : Runnable {
         override fun run() {
             if (!isAppInBackground || isFinishing || isDestroyed) return
             try {
-                webView.evaluateJavascript("void 0", null)
+                if (notificationsReady()) webView.evaluateJavascript("(()=>{ const w=window.__wakNotificationsV3; w?.scan?.(); return w?.status?.().beat || 0; })()") {
+                    noteBeat(it)
+                }
             } catch (_: Exception) {
             }
             bgHandler.postDelayed(this, BG_HEARTBEAT_MS)
         }
+    }
+
+    /** The page's own clock; a pause means that no message could have arrived. */
+    private fun noteBeat(raw: String?) {
+        val beat = raw?.toDoubleOrNull()?.toLong() ?: return
+        gaps.beat(beat)?.let { BackgroundJournal.gap(applicationContext, it, "WAk zwinięty") }
+    }
+
+    private fun setPageHidden(hidden: Boolean) {
+        if (!(webView as WakWebView).awake || pageGone) return
+        webView.evaluateJavascript("window.__wakPageHidden?.($hidden)", null)
     }
 
     private val fileChooserLauncher = registerForActivityResult(
@@ -112,8 +154,9 @@ class MainActivity : AppCompatActivity() {
 
         val allGranted = grants.values.all { it }
         try {
-            if (allGranted) {
+            if (allGranted && isWhatsAppOrigin(req.origin.toString()) && isWhatsAppOrigin(webView.url)) {
                 req.grant(req.resources)
+                if (req.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) callAudioRoute?.prepare()
             } else {
                 req.deny()
                 Toast.makeText(this, "Brak uprawnień mikrofonu/kamery", Toast.LENGTH_SHORT).show()
@@ -129,11 +172,14 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        KeepAliveService.attachUi(uiSession)
 
-        desktopChromeMajor = detectChromeMajorVersion()
-        desktopUa = buildDesktopUa(desktopChromeMajor)
+        desktopChromeMajor = WakBrowserIdentity.detectChromeMajorVersion(this)
+        desktopUa = WakBrowserIdentity.buildDesktopUa(desktopChromeMajor)
 
         scriptStore = ScriptStore(this)
+        packRepository = PluginPackRepository(this)
+        activePack = packRepository.loadActive()
         createNotificationChannel()
 
         val root = FrameLayout(this).apply {
@@ -144,7 +190,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        webView = WebView(this).apply {
+        webView = WakWebView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -152,145 +198,83 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Color.parseColor("#090D1A"))
         }
 
+        // The opt-in is consumed once, in memory, by the newly created Activity.
+        // No change to pairing, WebView profile, persisted plugin settings or cookies.
+        val requestedMode = pendingCallCompatibility.also { pendingCallCompatibility = null }
+        callMic = pendingCallMic
+        val supportsIsolationApi = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) &&
+            WebViewFeature.isFeatureSupported(WebViewFeature.CROSS_ORIGIN_ISOLATED_ALLOWLIST)
+        callIsolation = CallIsolationExperiment(if (supportsIsolationApi) object : CallIsolationProfile {
+            override fun read(): Set<String> = WebViewCompat.getProfile(webView).getCrossOriginIsolatedAllowlist()
+            override fun write(origins: Set<String>) {
+                WebViewCompat.getProfile(webView).setCrossOriginIsolatedAllowlist(origins)
+            }
+        } else null)
+        callTrial = requestedMode == true
+        callIsolation.configure(callTrial || scriptStore.callsEnabled())
+        if (callsActive && callMic == CallMic.SYSTEM) callAudioRoute = CallAudioRouteSession(this, webView) {
+            callsActive && !isAppInBackground && !isFinishing && !isDestroyed &&
+                isWhatsAppOrigin(webView.url) && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        }
+        if (callsActive) callMicMonitor = CallMicMonitor(this) {
+            if (callBanner?.isInCall == true) Toast.makeText(this, "Android wyciszył jedno z nagrań. Jeśli nagrywasz ekran, wyłącz to, bo rozmówca może Cię nie słyszeć.", Toast.LENGTH_LONG).show()
+        }.also { it.start() }
         configureWebView(webView)
         root.addView(webView)
 
         val wakFab = createFloatingButton()
         root.addView(wakFab)
+        hubButton = wakFab
+        showHubIcon()
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            scriptStore.hubPosition()?.let { (x, y) ->
+                wakFab.x = x.coerceIn(0f, (root.width - wakFab.width).coerceAtLeast(0).toFloat())
+                wakFab.y = y.coerceIn(0f, (root.height - wakFab.height).coerceAtLeast(0).toFloat())
+            }
+        }
+
+        if (callsActive) callBanner = CallLiveBanner(this, root, webView, !callTrial, { callMicMonitor?.use }, { active ->
+            KeepAliveService.setCall(this, active)
+        }) { openCallDiagnostics() }.also { it.start() }
 
         setContentView(root)
 
-        wakFeatures = WakFeatures(this, root, webView, desktopUa)
+        wakFeatures = WakFeatures(this, root, webView, desktopUa) { openPendingNotificationChat() }
         wakFeatures.setupAll(intent)
+        captureNotificationChat(intent)
 
         requestNotificationPermissionIfNeeded()
         setupBackNavigation()
         startKeepAliveService()
 
-        if (savedInstanceState != null) {
-            webView.restoreState(savedInstanceState)
+        if (callCompatibilityBlocked) {
+            Toast.makeText(this, "Nie udało się przywrócić zabezpieczenia WebView. Uruchom WAk ponownie.", Toast.LENGTH_LONG).show()
+            finish()
         } else {
-            webView.loadUrl(WA_URL)
-        }
-    }
-
-    private fun detectChromeMajorVersion(): Int {
-        return try {
-            val defaultUa = WebSettings.getDefaultUserAgent(this)
-            val match = Regex("Chrome/(\\d+)").find(defaultUa)
-            val parsed = match?.groupValues?.getOrNull(1)?.toIntOrNull()
-            if (parsed != null && parsed >= DEFAULT_CHROME_MAJOR) parsed else DEFAULT_CHROME_MAJOR
-        } catch (_: Exception) {
-            DEFAULT_CHROME_MAJOR
-        }
-    }
-
-    private fun applyDesktopBrowserIdentity(wv: WebView) {
-        val majorStr = desktopChromeMajor.toString()
-        val fullVer = "$majorStr.0.0.0"
-
-        try {
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
-                val brands = listOf(
-                    UserAgentMetadata.BrandVersion.Builder()
-                        .setBrand("Not(A:Brand")
-                        .setMajorVersion("99")
-                        .setFullVersion("99.0.0.0")
-                        .build(),
-                    UserAgentMetadata.BrandVersion.Builder()
-                        .setBrand("Google Chrome")
-                        .setMajorVersion(majorStr)
-                        .setFullVersion(fullVer)
-                        .build(),
-                    UserAgentMetadata.BrandVersion.Builder()
-                        .setBrand("Chromium")
-                        .setMajorVersion(majorStr)
-                        .setFullVersion(fullVer)
-                        .build()
-                )
-                val metadata = UserAgentMetadata.Builder()
-                    .setBrandVersionList(brands)
-                    .setFullVersion(fullVer)
-                    .setPlatform("Windows")
-                    .setPlatformVersion("10.0.0")
-                    .setArchitecture("x86")
-                    .setModel("")
-                    .setMobile(false)
-                    .setBitness(64)
-                    .setWow64(false)
-                    .build()
-                WebSettingsCompat.setUserAgentMetadata(wv.settings, metadata)
+            // Starting the experiment or restoring normal mode always creates a fresh
+            // document before any site scripts run; never enable on an existing page.
+            if (savedInstanceState != null && !savedInstanceState.getBoolean("wak.page.gone") && requestedMode == null && !callsActive && !savedInstanceState.getBoolean("wak.call.compatibility")) {
+                webView.restoreState(savedInstanceState)
+            } else {
+                webView.loadUrl(WA_URL)
             }
-        } catch (_: Exception) {
-        }
-
-        try {
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                val spoofJs = """
-                    (() => {
-                      try {
-                        Object.defineProperty(navigator, 'platform', {
-                          get: () => 'Win32',
-                          configurable: true
-                        });
-                      } catch (_) {}
-                      try {
-                        const brands = [
-                          { brand: 'Not(A:Brand', version: '99' },
-                          { brand: 'Google Chrome', version: '$majorStr' },
-                          { brand: 'Chromium', version: '$majorStr' }
-                        ];
-                        const fullVersionList = [
-                          { brand: 'Not(A:Brand', version: '99.0.0.0' },
-                          { brand: 'Google Chrome', version: '$fullVer' },
-                          { brand: 'Chromium', version: '$fullVer' }
-                        ];
-                        const fakeUaData = {
-                          brands,
-                          mobile: false,
-                          platform: 'Windows',
-                          getHighEntropyValues: async (hints) => {
-                            const out = { brands, mobile: false, platform: 'Windows' };
-                            const all = {
-                              architecture: 'x86',
-                              bitness: '64',
-                              fullVersionList,
-                              model: '',
-                              platformVersion: '10.0.0',
-                              uaFullVersion: '$fullVer',
-                              wow64: false,
-                              formFactors: ['Desktop']
-                            };
-                            if (Array.isArray(hints)) {
-                              for (const h of hints) {
-                                if (h in all) out[h] = all[h];
-                              }
-                            }
-                            return out;
-                          },
-                          toJSON: () => ({ brands, mobile: false, platform: 'Windows' })
-                        };
-                        Object.defineProperty(navigator, 'userAgentData', {
-                          get: () => fakeUaData,
-                          configurable: true
-                        });
-                      } catch (_) {}
-                      try {
-                        if (typeof window.chrome === 'undefined') {
-                          window.chrome = {};
-                        }
-                      } catch (_) {}
-                    })();
-                """.trimIndent()
-                WebViewCompat.addDocumentStartJavaScript(wv, spoofJs, setOf("https://web.whatsapp.com"))
+            if (requestedMode == true) {
+                Toast.makeText(this, if (callsActive)
+                    "Próba bez dodatków włączona. Otwórz czat i dotknij słuchawki."
+                    else "Nie włączono próby: ${callIsolation.status.label}", Toast.LENGTH_LONG).show()
+            } else if (requestedMode == false) {
+                Toast.makeText(this, when {
+                    callsActive -> "Połączenia są włączone. Otwórz czat i dotknij słuchawki."
+                    scriptStore.callsEnabled() -> "Nie udało się włączyć połączeń: ${callIsolation.status.label}"
+                    else -> "Przywrócono zwykły tryb WAk."
+                }, Toast.LENGTH_LONG).show()
             }
-        } catch (_: Exception) {
         }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureWebView(wv: WebView) {
-        WebView.setWebContentsDebuggingEnabled(true)
+        WebView.setWebContentsDebuggingEnabled((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0)
 
         // Nie pozwalaj Androidowi zamrażać procesu renderera WebView po zminimalizowaniu apki
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -305,10 +289,11 @@ class MainActivity : AppCompatActivity() {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
-            allowFileAccess = true
-            allowContentAccess = true
+            allowFileAccess = !callCompatibilityRestricted
+            allowContentAccess = !callCompatibilityRestricted
             mediaPlaybackRequiresUserGesture = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            mixedContentMode = if (callsActive || callCompatibilityRestricted) WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                else WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             useWideViewPort = true
             loadWithOverviewMode = false
             setSupportZoom(false)
@@ -318,15 +303,67 @@ class MainActivity : AppCompatActivity() {
             cacheMode = WebSettings.LOAD_DEFAULT
         }
 
-        applyDesktopBrowserIdentity(wv)
+        WakBrowserIdentity.applyDesktopBrowserIdentity(wv, desktopChromeMajor)
 
-        wv.addJavascriptInterface(WakBridge(), "WAk")
+        // Explicit experimental opt-in; verified microphone status adapter.
+        // The script does not request capture, force unmute or use a native bridge.
+        if (callsActive && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            runCatching {
+                val canAdaptAudio = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED
+                val trace = assets.open("wak-call-audio-trace.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    .let { if (canAdaptAudio) it.replace("const adaptPermission = false;", "const adaptPermission = true;") else it }
+                    .let { callMic.configure(it) }
+                    .replace("const autoCheck = false;", "const autoCheck = true;")
+                WebViewCompat.addDocumentStartJavaScript(wv, trace, setOf("https://web.whatsapp.com:443"))
+            }
+        }
+        // The trial has no native JS bridge. Everyday calls keep it: the user accepted that
+        // separately, and only the exact WhatsApp Web page may load in this WebView.
+        if (!callCompatibilityRestricted) {
+            wv.addJavascriptInterface(WakBridge(), "WAk")
+            setupNativeNotifications(wv)
+            // Keep the page running off screen only when it can be told that nobody is looking.
+            if (notificationBridgeReady) (wv as? WakWebView)?.awake = runCatching {
+                val source = assets.open("wak-page-visibility.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+                WebViewCompat.addDocumentStartJavaScript(wv, source, setOf("https://web.whatsapp.com:443"))
+            }.isSuccess
+        }
 
         wv.webViewClient = object : WebViewClient() {
+            // Without this Android closes the whole app together with the page process.
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                if (view !== webView || pageGone) return true
+                pageGone = true
+                val now = android.os.SystemClock.elapsedRealtime()
+                val again = lastPageGone > 0L && now - lastPageGone < 60_000L
+                lastPageGone = now
+                BackgroundJournal.add(applicationContext, "strona padła" + (if (isAppInBackground) ", WAk zwinięty" else ""))
+                bgHandler.removeCallbacks(bgHeartbeatRunnable)
+                bgHandler.post {
+                    if (isFinishing || isDestroyed) return@post
+                    // In the background the service takes over; never restart in a tight loop.
+                    if (again || (isAppInBackground && KeepAliveService.backgroundEnabled(this@MainActivity))) {
+                        if (!isAppInBackground) Toast.makeText(this@MainActivity, "Strona WhatsApp zatrzymała się. Otwórz WAk ponownie.", Toast.LENGTH_LONG).show()
+                        finish()
+                    } else recreate()
+                }
+                return true
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val uri = request?.url ?: return false
+                if (callCompatibilityBlocked) return true
+                // The experimental renderer may only navigate its main frame to the
+                // exact trusted site. Do not keep other sites in the same context.
+                if (callCompatibilityActive && !isWhatsAppOrigin(uri.toString())) return true
+                if (callsActive && request?.isForMainFrame == true && !isWhatsAppOrigin(uri.toString())) {
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                    return true
+                }
                 val host = uri.host.orEmpty().lowercase()
-                if (host.endsWith("whatsapp.com") || host.endsWith("whatsapp.net")) {
+                if (uri.scheme == "https" && (host == "whatsapp.com" || host.endsWith(".whatsapp.com") ||
+                        host == "whatsapp.net" || host.endsWith(".whatsapp.net"))) {
                     return false
                 }
                 return try {
@@ -337,12 +374,39 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                if (callCompatibilityRestricted && !isWhatsAppOrigin(url)) {
+                    view?.stopLoading()
+                    return
+                }
+                nativeNotifications?.resetPage()
+                pageGeneration++
+                documentPluginCount = 0
+                documentCustomCount = 0
+                comparisonCleanActive = false
+                documentSafeMode = false
+                documentPackFingerprint = ""
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                if (url != null && url.contains("web.whatsapp.com")) {
-                    injectAllScripts()
-                    injectGithubPlugins()
-                    wakFeatures.onPageFinished()
+                if (isWhatsAppOrigin(url) && isWhatsAppOrigin(wv.url) && injectedGeneration != pageGeneration) {
+                    injectedGeneration = pageGeneration
+                    comparisonCleanActive = comparisonCleanRequested || callCompatibilityActive
+                    documentSafeMode = !comparisonCleanActive && scriptStore.isSafeMode()
+                    documentPackFingerprint = activePack.fingerprint.take(12)
+                    if (!comparisonCleanActive) {
+                        // Idempotent recovery if restored state or an early page
+                        // initialization prevented document-start installation.
+                        notificationSource?.takeIf { notificationsReady() }?.let {
+                            wv.evaluateJavascript(it, null)
+                        }
+                        injectPlugins()
+                    }
+                    if (isAppInBackground) setPageHidden(true)
+                    if (!callCompatibilityActive) wakFeatures.onPageFinished()
+                    openPendingNotificationChat()
                 }
             }
         }
@@ -380,6 +444,14 @@ class MainActivity : AppCompatActivity() {
             override fun onPermissionRequest(request: PermissionRequest?) {
                 val req = request ?: return
                 runOnUiThread {
+                    if (!isWhatsAppOrigin(req.origin.toString()) ||
+                        (callCompatibilityRestricted && (!callCompatibilityActive || !isWhatsAppOrigin(wv.url) ||
+                            req.resources.isEmpty() || req.resources.any {
+                                it != PermissionRequest.RESOURCE_AUDIO_CAPTURE && it != PermissionRequest.RESOURCE_VIDEO_CAPTURE
+                            }))) {
+                        req.deny()
+                        return@runOnUiThread
+                    }
                     val needed = mutableListOf<String>()
                     if (req.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) {
                         if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -395,6 +467,7 @@ class MainActivity : AppCompatActivity() {
                     if (needed.isEmpty()) {
                         try {
                             req.grant(req.resources)
+                            if (req.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) callAudioRoute?.prepare()
                         } catch (_: Exception) {
                         }
                     } else {
@@ -413,26 +486,83 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun injectAllScripts() {
-        if (scriptStore.isMobileViewEnabled()) {
-            val mobileJs = scriptStore.readAssetScript("wa_mobile_view.js")
-            if (mobileJs.isNotBlank()) {
-                evalSafe("WA Mobile View", mobileJs)
-            }
-        }
-
-        val scripts = scriptStore.loadAll()
-        for (s in scripts) {
-            if (s.enabled && s.code.isNotBlank()) {
-                evalSafe(s.name, s.code)
-            }
-        }
+    private fun isWhatsAppOrigin(url: String?): Boolean {
+        if (url == null) return false
+        val uri = Uri.parse(url)
+        return uri.scheme == "https" && uri.host.equals("web.whatsapp.com", ignoreCase = true) &&
+            (uri.port == -1 || uri.port == 443)
     }
 
-    private fun evalSafe(name: String, rawJs: String) {
-        val escapedName = name.replace("\\", "\\\\").replace("'", "\\'")
-        val wrapped = "try {\n$rawJs\n} catch (e) { console.error('[WAk Error in $escapedName]', e); }"
+    private fun injectPlugins() {
+        val safe = scriptStore.isSafeMode()
+        val entries = activePack.entries.filter { entry ->
+            if (entry.optional) !safe && scriptStore.isRemotePluginEnabled(entry.asRemotePlugin()) else entry.enabled
+        }
+        val custom = if (safe) emptyList() else scriptStore.loadAll().filter { it.enabled && it.code.isNotBlank() }
+        documentPluginCount = entries.count { it.file != "notify-bridge.js" || notificationScript == null }
+        documentCustomCount = custom.size
+        // Each navigation gets a token. Queued JavaScript from an old document cannot run in a new one.
+        val token = JSONObject.quote(java.util.UUID.randomUUID().toString())
+        val css = if (scriptStore.hideShortcutIcons()) "[data-wak-hub-shortcut='1']{display:none!important;}" else ""
+        val acCss = if (entries.any { it.file == "anti-clutter.js" }) {
+            "#wak-bottom-nav>.wbn-tab[data-tab='status'],#wak-bottom-nav>.wbn-tab[data-tab='channels']," +
+                "#wak-bottom-nav>.wbn-tab[data-tab='communities'],#wak-meta-fab{display:none!important;}"
+        } else ""
+        val quotedCss = JSONObject.quote(css)
+        val quotedAcCss = JSONObject.quote(acCss)
+        webView.evaluateJavascript("""
+            (() => {
+                if (location.origin !== "https://web.whatsapp.com") return;
+                if (window.__wakBootToken) return;
+                window.__wakBootToken = $token;
+                const style = document.createElement("style");
+                style.id = "wak-boot-ui";
+                style.textContent = $quotedCss;
+                (document.head || document.documentElement).appendChild(style);
+                const preflight = document.createElement("style");
+                preflight.id = "wak-ac-preflight";
+                preflight.textContent = $quotedAcCss;
+                (document.head || document.documentElement).appendChild(preflight);
+            })();
+        """.trimIndent(), null)
+
+        // The richer notification bridge is bundled and origin-scoped; never let a
+        // remote/older plugin overwrite its document-start Notification handler.
+        for (entry in entries) {
+            if (entry.file == "notify-bridge.js" && notificationScript != null) continue
+            evalSafe(entry.name, entry.code, token)
+        }
+        for (s in custom) evalSafe(s.name, s.code, token)
+    }
+
+    private fun evalSafe(name: String, rawJs: String, token: String) {
+        val label = JSONObject.quote("[WAk Error in $name]")
+        val wrapped = """
+            if (location.origin === "https://web.whatsapp.com" && window.__wakBootToken === $token) {
+                try {
+                    $rawJs
+                } catch (e) { console.error($label, e); }
+            }
+        """.trimIndent()
         webView.evaluateJavascript(wrapped, null)
+    }
+
+    private fun hubIconFile() = java.io.File(filesDir, "hub-icon.png")
+
+    private fun isSmallPicture(bytes: ByteArray): Boolean {
+        val size = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
+        return size.outWidth in 1..512 && size.outHeight in 1..512
+    }
+
+    /** The picture belongs to the look editor; with the editor off the penguin comes back. */
+    private fun showHubIcon() {
+        val button = hubButton ?: return
+        val editor = scriptStore.loadRemotePluginsCatalog().firstOrNull { it.file == "theme-studio.js" }
+        val allowed = !callCompatibilityRestricted && !scriptStore.isSafeMode() && (editor == null || scriptStore.isRemotePluginEnabled(editor))
+        val bytes = if (allowed) runCatching { hubIconFile().takeIf { it.length() in 1..300_000L }?.readBytes() }.getOrNull() else null
+        val picture = bytes?.takeIf { isSmallPicture(it) }?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
+        if (picture != null) button.setImageBitmap(picture) else button.setImageResource(R.drawable.ic_wak_fab)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -446,7 +576,7 @@ class MainActivity : AppCompatActivity() {
             setBackgroundResource(R.drawable.bg_wak_fab)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setPadding(dp(8), dp(8), dp(8), dp(8))
-            contentDescription = "WAk Menedżer skryptów"
+            contentDescription = "Otwórz WAk Hub"
             elevation = dp(10).toFloat()
             alpha = 0.88f
             layoutParams = FrameLayout.LayoutParams(sizePx, sizePx).apply {
@@ -462,6 +592,7 @@ class MainActivity : AppCompatActivity() {
         var startRawY = 0f
         var moved = false
 
+        btn.setOnClickListener { openScriptsManager() }
         btn.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -478,8 +609,8 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (moved) {
                         val parent = v.parent as ViewGroup
-                        val nextX = (event.rawX + dX).coerceIn(0f, (parent.width - v.width).toFloat())
-                        val nextY = (event.rawY + dY).coerceIn(0f, (parent.height - v.height).toFloat())
+                        val nextX = (event.rawX + dX).coerceIn(0f, (parent.width - v.width).coerceAtLeast(0).toFloat())
+                        val nextY = (event.rawY + dY).coerceIn(0f, (parent.height - v.height).coerceAtLeast(0).toFloat())
                         v.x = nextX
                         v.y = nextY
                     }
@@ -487,10 +618,13 @@ class MainActivity : AppCompatActivity() {
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!moved) {
-                        openScriptsManager()
+                        v.performClick()
+                    } else {
+                        scriptStore.saveHubPosition(v.x, v.y)
                     }
                     true
                 }
+                MotionEvent.ACTION_CANCEL -> true
                 else -> false
             }
         }
@@ -498,13 +632,143 @@ class MainActivity : AppCompatActivity() {
         return btn
     }
 
+    /**
+     * The page reports an open menu or window so the penguin does not cover it.
+     * The Hub is the way to safe mode, so it can never stay hidden: the page must
+     * repeat the signal, otherwise the button returns by itself.
+     */
+    private fun setHubButtonCovered(covered: Boolean) {
+        val button = hubButton ?: return
+        button.removeCallbacks(restoreHubButton)
+        val hide = covered && !isFinishing && !isDestroyed && isWhatsAppOrigin(webView.url)
+        button.visibility = if (hide) View.INVISIBLE else View.VISIBLE
+        if (hide) button.postDelayed(restoreHubButton, 3000L)
+    }
+
     private fun openScriptsManager() {
-        ScriptsManagerDialog(
-            context = this,
+        if (hub?.isShowing == true) return
+        if (hub?.isBusy == true) {
+            Toast.makeText(this, "Trwa sprawdzanie paczki. Spróbuj za chwilę.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        hub = WakHubDialog(
+            activity = this,
             store = scriptStore,
-            onReloadRequested = { webView.reload() },
-            onSyncRemotePlugins = { done -> syncRemotePluginsCatalog(done) }
-        ).show()
+            repository = packRepository,
+            pack = activePack,
+            onPackChanged = { activePack = it },
+            onApply = { webView.reload() },
+            onOpenScripts = {
+                ScriptsManagerDialog(this, scriptStore) { webView.reload() }.show()
+            },
+            onOpenTool = { openHubTool(it) },
+            callStatus = callIsolation.status,
+            onCalls = { enable -> switchCalls(enable) }
+        ).also { it.show() }
+    }
+
+    private fun openHubTool(tool: String) {
+        if (tool == "notification-settings") {
+            openNotificationSettings()
+            return
+        }
+        if (tool == "call-diagnostics") {
+            openCallDiagnostics()
+            return
+        }
+        // An add-on registers its own panel as window.__wakHubTools[file].
+        val target = if (tool.startsWith("plugin:")) {
+            "window.__wakHubTools?.[${JSONObject.quote(tool.removePrefix("plugin:"))}]"
+        } else {
+            val callback = when (tool) {
+                "ghost" -> "__wakHubOpenGhost"
+                "archive" -> "__wakHubOpenArchive"
+                "console" -> "__wakHubOpenConsole"
+                else -> return
+            }
+            "window[${JSONObject.quote(callback)}]"
+        }
+        if (!isWhatsAppOrigin(webView.url)) return
+        webView.evaluateJavascript("""
+            (() => {
+                if (location.origin !== "https://web.whatsapp.com") return false;
+                const open = $target;
+                return typeof open === "function" && open() === true;
+            })();
+        """.trimIndent()) { result ->
+            if (result != "true") {
+                Toast.makeText(this, "Panel nie jest jeszcze gotowy. Włącz dodatek i przeładuj WAk.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /** WhatsApp disables calls in the normal mode; explain it and ask before switching. */
+    private fun offerCallMode() {
+        if (isFinishing || isDestroyed || callModeOffered) return
+        if (callsActive) {
+            Toast.makeText(this, "WhatsApp nie pozwala teraz zadzwonić w tym czacie. Połączenia w WAku są włączone.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (callIsolation.status != CallIsolationStatus.OFF && callIsolation.status != CallIsolationStatus.FAILED) {
+            Toast.makeText(this, "Połączenia niedostępne: ${callIsolation.status.label}", Toast.LENGTH_LONG).show()
+            return
+        }
+        callModeOffered = true
+        bgHandler.postDelayed({ callModeOffered = false }, 1500L)
+        CallDiagnosticsDialog.confirmCalls(this, { switchCalls(true) })
+    }
+
+    private fun switchCalls(enable: Boolean) {
+        scriptStore.setCallsEnabled(enable)
+        pendingCallCompatibility = false
+        recreate()
+    }
+
+    private fun openCallDiagnostics() {
+        if (callDiagnostics?.isShowing == true) return
+        callDiagnostics = CallDiagnosticsDialog(
+            activity = this,
+            webView = webView,
+            page = {
+                CallDiagnosticsPage(
+                    generation = pageGeneration,
+                    ready = injectedGeneration == pageGeneration && isWhatsAppOrigin(webView.url),
+                    clean = comparisonCleanActive,
+                    cleanRequested = comparisonCleanRequested,
+                    safe = documentSafeMode,
+                    compatibility = callIsolation.status,
+                    trial = callCompatibilityActive,
+                    mic = callMic,
+                    pluginCount = documentPluginCount,
+                    customCount = documentCustomCount,
+                    packFingerprint = documentPackFingerprint.ifBlank { activePack.fingerprint.take(12) },
+                    micUse = callMicMonitor?.use
+                )
+            },
+            switchCompatibility = { enable ->
+                // Recreate rather than changing isolation on a live document containing scripts.
+                pendingCallCompatibility = enable
+                recreate()
+            },
+            switchMic = { mic ->
+                pendingCallCompatibility = callTrial
+                pendingCallMic = mic
+                recreate()
+            },
+            switchClean = { enable ->
+                comparisonCleanRequested = enable
+                if (enable) {
+                    notificationScript?.remove()
+                    notificationScript = null
+                    notificationSource = null
+                } else installNotificationScript(webView)
+                injectedGeneration = -1L
+                webView.reload()
+                Toast.makeText(this, if (enable)
+                    "Tryb porównawczy. Otwórz ten sam czat i ponownie uruchom diagnostykę."
+                else "Przywracam zwykły tryb WAk.", Toast.LENGTH_LONG).show()
+            }
+        ).also { it.show() }
     }
 
     private fun setupBackNavigation() {
@@ -524,13 +788,192 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    private fun captureNotificationChat(intent: Intent?) {
+        val chat = intent?.getStringExtra(WakNotifications.EXTRA_CHAT)
+        intent?.removeExtra(WakNotifications.EXTRA_CHAT)
+        if (chat != null && WakNotifications.validChat(chat)) pendingNotificationChat = chat
+    }
+
+    private fun openPendingNotificationChat() {
+        val chat = pendingNotificationChat ?: return
+        if (!::wakFeatures.isInitialized || wakFeatures.isUiLocked() || !notificationsReady() ||
+            injectedGeneration != pageGeneration) return
+        pendingNotificationChat = null
+        webView.postDelayed({
+            if (!notificationsReady() || wakFeatures.isUiLocked()) return@postDelayed
+            val args = listOf(notificationSecret, chat).joinToString(",") { JSONObject.quote(it) }
+            webView.evaluateJavascript("window.__wakNotificationsV3?.open($args) === true", null)
+        }, 500L)
+    }
+
+    private fun notificationsReady() = notificationBridgeReady && notificationScript != null &&
+        !callCompatibilityRestricted && !comparisonCleanRequested &&
+        isWhatsAppOrigin(webView.url) && !isDestroyed && !isFinishing
+
+    private fun setupNativeNotifications(wv: WebView) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
+            !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        runCatching {
+            nativeNotifications = WakNotifications(
+                this, wv,
+                canReceive = { notificationsReady() &&
+                    (isAppInBackground || !hasWindowFocus() || (::wakFeatures.isInitialized && wakFeatures.isUiLocked()) ||
+                        (getSystemService(android.os.PowerManager::class.java)?.isInteractive == false)) },
+                canReply = { notificationsReady() && injectedGeneration == pageGeneration },
+                secret = notificationSecret
+            )
+            WebViewCompat.addWebMessageListener(wv, "WakNativeNotifications", setOf("https://web.whatsapp.com:443")) { view, message, origin, mainFrame, _ ->
+                if (view === webView && mainFrame && isWhatsAppOrigin(origin.toString()) &&
+                    isWhatsAppOrigin(wv.url) && notificationsReady()) {
+                    message.data?.let { nativeNotifications?.receive(it) }
+                }
+            }
+            notificationBridgeReady = true
+            installNotificationScript(wv)
+        }
+    }
+
+    private fun installNotificationScript(wv: WebView) {
+        if (!notificationBridgeReady || callCompatibilityRestricted || comparisonCleanRequested || notificationScript != null) return
+        runCatching {
+            val source = assets.open("wak-notifications-v3.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+                .replace("\"__WAk_NOTIFICATION_SECRET__\"", JSONObject.quote(notificationSecret))
+            notificationScript = WebViewCompat.addDocumentStartJavaScript(wv, source, setOf("https://web.whatsapp.com:443"))
+            notificationSource = source
+        }
+    }
+
+    private fun openNotificationSettings() {
+        val enabled = androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()
+        val channel = getSystemService(NotificationManager::class.java)?.getNotificationChannel(NOTIF_CHANNEL_ID)
+        val power = getSystemService(android.os.PowerManager::class.java)
+        val unrestricted = power?.isIgnoringBatteryOptimizations(packageName) == true
+        val content = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(8))
+        }
+        val summary = android.widget.TextView(this).apply {
+            text = "Powiadomienia Androida: " + (if (enabled && channel?.importance != NotificationManager.IMPORTANCE_NONE) "włączone" else "wyłączone") +
+                "\nOptymalizacja baterii: " + (if (unrestricted) "bez ograniczeń Doze" else "aktywna") +
+                "\nNasłuch wiadomości: " + (if (notificationsReady()) "włączony" else "wyłączony (tryb testowy lub strona niegotowa)") +
+                "\nPraca w tle i po zamknięciu: " + (if (KeepAliveService.backgroundEnabled(this@MainActivity)) "włączona" else "wyłączona") +
+                "\nUsługa: " + KeepAliveService.describeState() +
+                "\n\nWAk nie ma własnego serwera: wiadomości przychodzą tylko wtedy, gdy WAk działa i telefon ma internet. Wymuszone zatrzymanie w ustawieniach Androida wyłącza powiadomienia do następnego otwarcia."
+            textSize = 14f
+        }
+        content.addView(summary)
+        if (notificationsReady()) {
+            webView.evaluateJavascript("window.__wakNotificationsV3?.status?.() || null") { raw ->
+                val data = runCatching { JSONObject(raw) }.getOrNull()
+                summary.append(if (data == null) "\n\nNasłuch strony jeszcze się nie uruchomił."
+                    else "\n\nNasłuch: wiadomości " + (if (data.optBoolean("msg")) "OK" else "oczekuje") +
+                        ", czaty " + (if (data.optBoolean("chat")) "OK" else "oczekuje") +
+                        (data.optString("socket").takeIf { it.isNotEmpty() }?.let { "\nPołączenie WhatsApp: $it" } ?: "") +
+                        "\nWykryte zdarzenia: " + data.optInt("candidates").coerceAtLeast(0))
+            }
+        }
+        val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Powiadomienia")
+            .setView(DialogContentScroll(this).apply { addView(content) })
+            .setNegativeButton("Zamknij", null)
+            .create()
+        fun action(title: String, run: () -> Unit) {
+            content.addView(android.widget.Button(this).apply {
+                text = title; styleAsWakButton()
+                setOnClickListener { dialog.dismiss(); run() }
+            })
+        }
+        action("Dziennik nasłuchu") { showBackgroundJournal() }
+        if (KeepAliveService.backgroundEnabled(this)) {
+            if (!unrestricted) action("Zezwól na pracę bez oszczędzania baterii") { askBatteryExemption() }
+            action("Wyłącz pracę w tle") {
+                KeepAliveService.setBackgroundEnabled(this, false)
+                startKeepAliveService()
+                Toast.makeText(this, "Praca w tle wyłączona", Toast.LENGTH_SHORT).show()
+            }
+        } else action("Włącz niezawodne powiadomienia") { confirmReliableNotifications() }
+        action("Powiadomienie próbne za 5 sekund") {
+            val app = applicationContext
+            Toast.makeText(this, "Zablokuj ekran — test za 5 sekund", Toast.LENGTH_SHORT).show()
+            Handler(Looper.getMainLooper()).postDelayed({
+                val person = androidx.core.app.Person.Builder().setName("Test WAk").build()
+                val style = NotificationCompat.MessagingStyle(androidx.core.app.Person.Builder().setName("Ty").build())
+                    .addMessage("To jest lokalny test powiadomień, nie prawdziwa wiadomość.", System.currentTimeMillis(), person)
+                val n = NotificationCompat.Builder(app, NOTIF_CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_wak_fab).setContentTitle("Test WAk")
+                    .setContentText("Lokalny test powiadomień").setStyle(style)
+                    .setCategory(NotificationCompat.CATEGORY_MESSAGE).setAutoCancel(true)
+                    .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                    .build()
+                runCatching { androidx.core.app.NotificationManagerCompat.from(app).notify(1002, n) }
+            }, 5000L)
+        }
+        action("Ustawienia powiadomień Androida") {
+            startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
+        }
+        action("Ustawienia baterii WAk") {
+            startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
+        dialog.show()
+    }
+
+    private fun showBackgroundJournal() {
+        val lines = BackgroundJournal.read(this).reversed()
+        val text = if (lines.isEmpty()) "Brak przerw i restartów. Tak ma być." else lines.joinToString("\n")
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Dziennik nasłuchu")
+            .setMessage(text + "\n\n„Przerwa” znaczy, że telefon uśpił WAka na ten czas. „Wznawiam nasłuch” to zwykły start po aktualizacji albo restarcie.")
+            .setNegativeButton("Zamknij", null)
+            .setPositiveButton("Kopiuj") { _, _ ->
+                (getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager)
+                    ?.setPrimaryClip(android.content.ClipData.newPlainText("Dziennik nasłuchu", text))
+                Toast.makeText(this, "Skopiowano", Toast.LENGTH_SHORT).show()
+            }.show()
+    }
+
+    /** One question, once; later only from the Hub. */
+    private fun offerReliableNotifications() {
+        val prefs = getSharedPreferences("wak_background_delivery", MODE_PRIVATE)
+        if (isAppInBackground || isFinishing || isDestroyed || !hasWindowFocus() || !notificationsReady() || uiLocked() ||
+            callBanner?.isInCall == true || KeepAliveService.backgroundEnabled(this) || prefs.getBoolean("offered", false)) return
+        prefs.edit().putBoolean("offered", true).apply()
+        confirmReliableNotifications()
+    }
+
+    private fun uiLocked() = !::wakFeatures.isInitialized || wakFeatures.isUiLocked()
+
+    private fun confirmReliableNotifications() {
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Niezawodne powiadomienia")
+            .setMessage("WAk będzie odbierać wiadomości także przy zgaszonym ekranie, po zamknięciu okna i po ponownym uruchomieniu telefonu.\n\nKoszt: telefon nie zasypia całkiem, więc bateria będzie schodzić szybciej. W pasku zostanie stałe, ciche powiadomienie WAk.\n\nPo włączeniu Android zapyta o pracę bez oszczędzania baterii. Wybierz „Zezwól”. Wyłączysz to w Hub → Powiadomienia.")
+            .setNegativeButton("Nie teraz", null)
+            .setPositiveButton("Włącz") { _, _ ->
+                KeepAliveService.setBackgroundEnabled(this, true)
+                startKeepAliveService()
+                askBatteryExemption()
+            }.show()
+    }
+
+    /** Shows Android's own question; the user decides there. */
+    @SuppressLint("BatteryLife")
+    private fun askBatteryExemption() {
+        if (getSystemService(android.os.PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) == true) {
+            Toast.makeText(this, "Niezawodne powiadomienia włączone", Toast.LENGTH_SHORT).show()
+            return
+        }
+        wakFeatures.suppressLockOnce()
+        val uri = Uri.parse("package:$packageName")
+        runCatching { startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, uri)) }
+            .onFailure { runCatching { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri)) } }
+    }
+
     private fun createNotificationChannel() {
         val channel = NotificationChannel(
             NOTIF_CHANNEL_ID,
             "Wiadomości WAk",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Powiadomienia ze skryptów WAk"
+            description = "Wiadomości, awatary i szybkie odpowiedzi"
         }
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(channel)
@@ -554,7 +997,6 @@ class MainActivity : AppCompatActivity() {
         val reqCode = notifCounter++
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(WakFeatures.EXTRA_CHAT_NAME, title)
         }
         val pi = PendingIntent.getActivity(
             this,
@@ -567,6 +1009,8 @@ class MainActivity : AppCompatActivity() {
             .setSmallIcon(R.drawable.ic_wak_fab)
             .setContentTitle(title.ifBlank { "WAk" })
             .setContentText(body)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
             .setContentIntent(pi)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -587,6 +1031,36 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread { webView.reload() }
         }
 
+        /** Add-ons with a panel skip their floating icon when the Hub can open it. */
+        @JavascriptInterface
+        fun hubTools(): Boolean = true
+
+        /** Only shows a question; the user decides. */
+        @JavascriptInterface
+        fun offerCalls() {
+            runOnUiThread { offerCallMode() }
+        }
+
+        /** Theme Studio: own picture on the floating button, or an empty text for the penguin. */
+        @JavascriptInterface
+        fun setHubIcon(dataUrl: String?) {
+            val data = dataUrl.orEmpty()
+            val prefix = "data:image/png;base64,"
+            if (data.length > 400_000 || (data.isNotEmpty() && !data.startsWith(prefix))) return
+            val bytes = if (data.isEmpty()) null
+                else runCatching { android.util.Base64.decode(data.removePrefix(prefix), android.util.Base64.DEFAULT) }.getOrNull() ?: return
+            if (bytes != null && !isSmallPicture(bytes)) return
+            runOnUiThread {
+                runCatching { if (bytes == null) hubIconFile().delete() else hubIconFile().writeBytes(bytes) }
+                showHubIcon()
+            }
+        }
+
+        @JavascriptInterface
+        fun setOverlayOpen(open: Boolean) {
+            runOnUiThread { setHubButtonCovered(open) }
+        }
+
         @JavascriptInterface
         fun toast(message: String) {
             runOnUiThread {
@@ -596,7 +1070,10 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun notify(title: String, body: String) {
-            runOnUiThread { showNativeNotification(title, body) }
+            runOnUiThread {
+                if (notificationScript == null && !callCompatibilityRestricted && !comparisonCleanRequested &&
+                    isWhatsAppOrigin(webView.url)) showNativeNotification(title.take(120), body.take(2000))
+            }
         }
 
         @JavascriptInterface
@@ -608,27 +1085,45 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        captureNotificationChat(intent)
         wakFeatures.handleIntent(intent)
+        openPendingNotificationChat()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        webView.saveState(outState)
+        outState.putBoolean("wak.call.compatibility", callsActive)
+        outState.putBoolean("wak.page.gone", pageGone)
+        if (!pageGone) webView.saveState(outState)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        KeepAliveService.setUiVisible(true)
+        setPageHidden(false)
+        if (isAppInBackground && notificationsReady()) webView.evaluateJavascript("Date.now()") { noteBeat(it); gaps.reset() }
     }
 
     override fun onResume() {
         super.onResume()
         isAppInBackground = false
+        bgHandler.postDelayed({ offerReliableNotifications() }, 6000L)
         bgHandler.removeCallbacks(bgHeartbeatRunnable)
         startKeepAliveService()
         wakFeatures.onActivityResume()
+        openPendingNotificationChat()
+        if (notificationsReady()) webView.evaluateJavascript("window.__wakNotificationsV3?.scan?.()", null)
     }
 
     override fun onStop() {
         super.onStop()
         isAppInBackground = true
+        gaps.reset()
+        setPageHidden(true)
+        if (!isChangingConfigurations) KeepAliveService.setUiVisible(false)
+        callAudioRoute?.release()
         bgHandler.removeCallbacks(bgHeartbeatRunnable)
-        bgHandler.postDelayed(bgHeartbeatRunnable, BG_HEARTBEAT_MS)
+        bgHandler.post(bgHeartbeatRunnable)
         wakFeatures.onActivityStop()
     }
 
@@ -643,10 +1138,16 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         isAppInBackground = false
         bgHandler.removeCallbacks(bgHeartbeatRunnable)
-        if (isFinishing) {
-            stopService(Intent(this, KeepAliveService::class.java))
-        }
+        callAudioRoute?.release()
+        callBanner?.stop()
+        callMicMonitor?.stop()
+        callDiagnostics?.dispose()
+        nativeNotifications?.dispose()
+        notificationScript?.remove()
+        // The new Activity also clears the allowlist before navigation.
+        if (::callIsolation.isInitialized && (callsActive || callCompatibilityBlocked)) callIsolation.close()
         webView.destroy()
+        KeepAliveService.detachUi(uiSession, isFinishing)
         super.onDestroy()
     }
 
@@ -654,112 +1155,15 @@ class MainActivity : AppCompatActivity() {
         return (value * resources.displayMetrics.density).toInt()
     }
 
-    private fun fetchRemotePluginEntries(): List<RemotePluginEntry> {
-        val bust = "?t=${System.currentTimeMillis()}"
-        val listText = fetchText(GITHUB_PLUGINS_BASE + "List.json" + bust)
-        val list = JSONArray(listText)
-        val entries = mutableListOf<RemotePluginEntry>()
-        val optionalCatalog = mutableListOf<RemotePlugin>()
-
-        for (i in 0 until list.length()) {
-            val item = list.optJSONObject(i) ?: continue
-            val file = item.optString("file", "").trim()
-            if (file.isEmpty()) continue
-            val name = item.optString("name", file).trim().ifBlank { file }
-            val desc = item.optString("description", "").trim()
-            val enabled = item.optBoolean("enabled", false)
-            val optional = item.optBoolean("optional", false)
-
-            entries.add(RemotePluginEntry(file, name, desc, enabled, optional))
-            if (optional) {
-                optionalCatalog.add(
-                    RemotePlugin(
-                        file = file,
-                        name = name,
-                        description = desc,
-                        defaultEnabled = enabled
-                    )
-                )
-            }
-        }
-
-        scriptStore.saveRemotePluginsCatalog(optionalCatalog)
-        return entries
-    }
-
-    private fun syncRemotePluginsCatalog(onDone: (Boolean) -> Unit) {
-        Thread {
-            val ok = try {
-                fetchRemotePluginEntries()
-                true
-            } catch (e: Exception) {
-                e.printStackTrace()
-                false
-            }
-            runOnUiThread { onDone(ok) }
-        }.start()
-    }
-
-    private fun injectGithubPlugins() {
-        Thread {
-            try {
-                val entries = fetchRemotePluginEntries()
-                val bust = "?t=${System.currentTimeMillis()}"
-
-                for (entry in entries) {
-                    val shouldLoad = if (entry.optional) {
-                        scriptStore.isRemotePluginEnabled(
-                            RemotePlugin(
-                                file = entry.file,
-                                name = entry.name,
-                                description = entry.description,
-                                defaultEnabled = entry.enabled
-                            )
-                        )
-                    } else {
-                        entry.enabled
-                    }
-
-                    if (!shouldLoad) continue
-
-                    try {
-                        val code = fetchText(GITHUB_PLUGINS_BASE + entry.file + bust)
-                        webView.post {
-                            evalSafe(entry.name, code)
-                        }
-                    } catch (e: Exception) {
-                        e.printStackTrace()
-                    }
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }.start()
-    }
-
-    private fun fetchText(urlStr: String): String {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10000
-            readTimeout = 10000
-            useCaches = false
-            setRequestProperty("Cache-Control", "no-cache")
-        }
-        return try {
-            if (conn.responseCode !in 200..299) error("HTTP ${conn.responseCode}")
-            conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } finally {
-            conn.disconnect()
-        }
-    }
-
     companion object {
+        private var lastPageGone = 0L
+        // Not persisted: crashes, process restarts and ordinary recreations default to OFF.
+        private var pendingCallCompatibility: Boolean? = null
+        private var pendingCallMic: CallMic = CallMic.AUTO
         private const val WA_URL = "https://web.whatsapp.com"
         private const val NOTIF_CHANNEL_ID = "wak_messages"
-        private const val GITHUB_PLUGINS_BASE = "https://raw.githubusercontent.com/koszTV/WAk/main/plugins/"
-        private const val BG_HEARTBEAT_MS = 45_000L
+        private const val BG_HEARTBEAT_MS = 10_000L
         private const val DEFAULT_CHROME_MAJOR = 145
 
-        private fun buildDesktopUa(major: Int): String =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$major.0.0.0 Safari/537.36"
     }
 }

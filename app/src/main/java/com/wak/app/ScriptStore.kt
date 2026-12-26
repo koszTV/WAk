@@ -235,6 +235,30 @@ class ScriptStore(private val context: Context) {
         }
     }
 
+    fun isSafeMode() = prefs.getBoolean("wak_safe_mode", false)
+    fun setSafeMode(enabled: Boolean) {
+        prefs.edit().putBoolean("wak_safe_mode", enabled).apply()
+    }
+
+    /** Informed opt-in: calls available in the normal WAk, with add-ons. */
+    fun callsEnabled() = prefs.getBoolean("wak_calls_enabled", false)
+    fun setCallsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("wak_calls_enabled", enabled).apply()
+    }
+
+    fun hideShortcutIcons() = prefs.getBoolean("wak_hide_shortcuts", false)
+    fun setHideShortcutIcons(hidden: Boolean) {
+        prefs.edit().putBoolean("wak_hide_shortcuts", hidden).apply()
+    }
+
+    fun saveHubPosition(x: Float, y: Float) {
+        prefs.edit().putFloat("hub_x", x).putFloat("hub_y", y).apply()
+    }
+
+    fun hubPosition(): Pair<Float, Float>? = if (prefs.contains("hub_x") && prefs.contains("hub_y")) {
+        prefs.getFloat("hub_x", 0f) to prefs.getFloat("hub_y", 0f)
+    } else null
+
     companion object {
         private const val PREFS_NAME = "wak_scripts_prefs"
         private const val KEY_SCRIPTS = "scripts_json_v1"

@@ -1,0 +1,367 @@
+/* Native WAk notifications, bundled with the APK. No external service.
+ * Message IDs and the exact chat ID are used only locally. No name-based sending. */
+(() => {
+  "use strict";
+  if (location.origin !== "https://web.whatsapp.com" || window.top !== window ||
+      window.__wakNotificationsV3 || !window.WakNativeNotifications?.postMessage) return;
+  const privateSecret = "__WAk_NOTIFICATION_SECRET__";
+  const post = data => { try { window.WakNativeNotifications.postMessage(JSON.stringify(data)); } catch (_) {} };
+  const chatId = value => {
+    try {
+      const raw = typeof value === "string" ? value : value?._serialized || value?.toString();
+      return typeof raw === "string" && /^[0-9]{1,25}(?:-[0-9]{1,25})?@(c\.us|s\.whatsapp\.net|lid|g\.us)$/.test(raw) ? raw : "";
+    } catch (_) { return ""; }
+  };
+  const str = (v, max) => typeof v === "string" ? v.trim().slice(0, max) : "";
+  const dataAvatar = v => typeof v === "string" && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v) && v.length <= 64000 ? v : "";
+  const pic = image => {
+    try {
+      if (!image?.complete || !image.naturalWidth) return "";
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 96;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(image, 0, 0, 96, 96);
+      return dataAvatar(canvas.toDataURL("image/jpeg", .8));
+    } catch (_) { return ""; }
+  };
+  const handoffStart = 0;
+  const seen = new Map(), pending = new Map(), avatars = new Map(),
+    started = handoffStart > 0 ? Math.floor(Math.max(Date.now() - 120000, handoffStart) / 1000) * 1000 : Date.now();
+  function rememberAvatar(id, source) {
+    if (!id || !source || avatars.has(id)) return;
+    imageFrom(source).then(value => {
+      if (!value) return;
+      avatars.set(id, value);
+      if (avatars.size > 48) avatars.delete(avatars.keys().next().value);
+    });
+  }
+  function remember(key) {
+    if (!key || seen.has(key)) return false;
+    seen.set(key, true);
+    if (seen.size > 400) seen.delete(seen.keys().next().value);
+    return true;
+  }
+  function notify(title, body, id = "", key = "", avatar = "", source = "web") {
+    title = str(title, 120) || "WAk";
+    body = str(body, 2000) || "Nowa wiadomość";
+    let replyable = false;
+    try { replyable = !!chatId(id) && typeof window.require("WAWebSendTextMsgChatAction")?.sendTextMsgToChat === "function"; } catch (_) {}
+    candidates++;
+    post({ type: "message", title, body, chat: chatId(id), key: str(key, 180),
+      avatar: dataAvatar(avatar), source, replyable });
+  }
+  let store = null, bound = null, boundChats = null;
+  let scans = 0, candidates = 0;
+  let beat = Date.now(); // last time the page's own clock ran; stands still when the page is frozen
+  const chatBaseline = new Map(), told = new Map(), undecided = new Map();
+  // Media keep a thumbnail in body, so only these labels and the caption are shown.
+  const KINDS = { image: "📷 Zdjęcie", video: "🎬 Film", gif: "🎬 GIF", ptv: "🎬 Wideo", ptt: "🎤 Wiadomość głosowa", audio: "🎵 Dźwięk",
+    sticker: "Naklejka", document: "📄 Dokument", location: "📍 Lokalizacja", vcard: "👤 Kontakt", multi_vcard: "👤 Kontakty",
+    poll_creation: "📊 Ankieta", album: "📷 Album", event_creation: "📅 Wydarzenie", call_log: "📞 Połączenie" };
+  const QUIET = /^(e2e_notification|notification|notification_template|broadcast_notification|gp2|protocol|reaction|reaction_enc|revoked|keep_in_chat|pin_message|poll_update|debug)$/;
+  const kind = msg => str(msg?.type ?? msg?.__x_type, 40);
+  function describe(msg, id) {
+    const type = kind(msg), label = msg?.isViewOnce === true ? "Wiadomość jednorazowa" : KINDS[type];
+    let text = str(label ? msg?.caption : msg?.body || msg?.caption, 1900);
+    if (/^[A-Za-z0-9+/=]{200,}$/.test(text)) text = "";
+    let out = label ? (text ? label + ": " + text : label) : text || "Nowa wiadomość lub załącznik";
+    if (id.endsWith("@g.us")) {
+      const who = msg?.senderObj;
+      const name = [who?.name, who?.shortName, who?.pushname, msg?.notifyName].map(value => str(value, 60)).find(Boolean);
+      if (name) out = name + ": " + out;
+    }
+    return out;
+  }
+  /** Still being decrypted: wait a moment for the text instead of announcing an empty message. */
+  function decrypting(msg, key) {
+    if (kind(msg) !== "ciphertext") { undecided.delete(key); return false; }
+    if (!undecided.has(key)) undecided.set(key, Date.now());
+    if (undecided.size > 200) undecided.delete(undecided.keys().next().value);
+    return Date.now() - undecided.get(key) < 20000;
+  }
+  const toldRecently = title => Date.now() - (told.get(title) || 0) < 8000;
+  /** Browser and chat-list sources only fill in when the message store stayed silent. */
+  function fallback(title, body, ...rest) {
+    const call = /połączeni|dzwoni|\bcall/i.test(body);
+    if (call || !bound) { notify(title, body, ...rest); return; }
+    if (toldRecently(title)) return;
+    setTimeout(() => { if (!toldRecently(title)) notify(title, body, ...rest); }, 1200);
+  }
+  function requireModule(name) {
+    try { return typeof window.require === "function" ? window.require(name) : null; }
+    catch (_) { return null; }
+  }
+  function collection(module, name) {
+    const value = requireModule(module);
+    return value?.[name] || value?.default || value;
+  }
+  function modules() {
+    const all = requireModule("WAWebCollections");
+    // Some releases expose the individual collections instead of the aggregate.
+    const Msg = all?.Msg || collection("WAWebMsgCollection", "MsgCollection");
+    const Chat = all?.Chat || collection("WAWebChatCollection", "ChatCollection");
+    return { Msg, Chat };
+  }
+  function getModel(col, key) {
+    try {
+      if (!key || !col?.get) return null;
+      return col.get(key) || col.get(key?._serialized || key?.toString?.());
+    } catch (_) { return null; }
+  }
+  function models(col) {
+    try {
+      const result = col?.getModelsArray?.() || col?._models || col?.models ||
+        (col instanceof Map ? Array.from(col.values()) : []);
+      return Array.isArray(result) ? result.slice(0, 2000) : [];
+    } catch (_) { return []; }
+  }
+  function messageKey(key) {
+    return str(key?._serialized || key?.toString?.(), 180);
+  }
+  function outgoing(msg) {
+    return msg?.id?.fromMe ?? msg?.fromMe ?? msg?.__x_id?.fromMe;
+  }
+  function messageTime(msg) {
+    const t = Number(msg?.t ?? msg?.__x_t);
+    return Number.isFinite(t) ? (t > 1e12 ? t : t * 1000) : 0;
+  }
+  function chatMuted(chat) {
+    try {
+      const expiry = Number(chat?.muteExpiration || 0);
+      return chat?.mute?.isMuted === true || expiry === -1 ||
+        (expiry > 1e12 ? expiry : expiry * 1000) > Date.now();
+    } catch (_) { return false; }
+  }
+  function exactChat(id) {
+    if (!chatId(id)) return null;
+    const chats = (store || modules())?.Chat;
+    if (!chats?.get) return null;
+    let chat;
+    try {
+      chat = chats.get(id);
+      if (!chat) {
+        const wid = window.require("WAWebWidFactory")?.createWid?.(id);
+        if (wid) chat = chats.get(wid);
+      }
+    } catch (_) {}
+    return chatId(chat?.id) === id ? chat : null;
+  }
+  function imageFrom(value) {
+    const direct = dataAvatar(value);
+    if (direct) return Promise.resolve(direct);
+    // Only the already-authorized page-provided blob or known WhatsApp avatar CDN.
+    if (typeof value !== "string" || value.length > 2000) return Promise.resolve("");
+    let url;
+    try { url = new URL(value, location.href); } catch (_) { return Promise.resolve(""); }
+    if (!((url.protocol === "blob:" && url.origin === location.origin) ||
+        (url.protocol === "https:" && url.hostname === "pps.whatsapp.net" && !url.port && !url.username && !url.password)))
+      return Promise.resolve("");
+    return new Promise(resolve => {
+      try {
+        const image = new Image();
+        if (url.protocol === "https:") image.crossOrigin = "anonymous";
+        const timer = setTimeout(() => resolve(""), 600);
+        image.onload = () => { clearTimeout(timer); resolve(pic(image)); };
+        image.onerror = () => { clearTimeout(timer); resolve(""); };
+        image.src = url.href;
+      } catch (_) { resolve(""); }
+    });
+  }
+  function senderAvatar(chat, id) {
+    const direct = dataAvatar(chat?.contact?.profilePicThumb?.img || chat?.profilePicThumb?.img);
+    if (direct) return direct;
+    try {
+      for (const row of document.querySelectorAll("#pane-side [data-id]")) {
+        if (chatId(row.getAttribute("data-id")) === id) return pic(row.querySelector("img"));
+      }
+    } catch (_) {}
+    return "";
+  }
+  function publishChat(chat, id, key, body) {
+    if (!chat || !key) return;
+    const title = [chat.formattedTitle, chat.name, chat.contact?.formattedName,
+      chat.contact?.name, chat.contact?.pushname].map(value => str(value, 120)).find(Boolean) || "Nowa wiadomość";
+    if (chatMuted(chat)) { told.set(title, Date.now()); return; } // the fallbacks stay quiet as well
+    if (!remember(key)) return;
+    const avatar = senderAvatar(chat, id) || avatars.get(id) || "";
+    told.set(title, Date.now());
+    if (told.size > 100) told.delete(told.keys().next().value);
+    // Do not wait for image/network/timeouts while the screen is off.
+    notify(title, body, id, key, avatar, "store");
+    if (!avatar) rememberAvatar(id, chat?.contact?.profilePicThumb?.img ||
+      chat?.profilePicThumb?.img || chat?.contact?.profilePicThumb?.eurl);
+  }
+  function onMessage(msg) {
+    try {
+      const id = chatId(msg?.id?.remote || msg?.from);
+      if (!id || outgoing(msg) !== false ||
+          (msg?.isNewMsg !== true && msg?.__x_isNewMsg !== true)) return;
+      if (messageTime(msg) < started - 30000 || QUIET.test(kind(msg))) return;
+      const key = messageKey(msg.id);
+      if (decrypting(msg, key)) return; // the store scan announces it
+      publishChat(exactChat(id), id, key, describe(msg, id));
+    } catch (_) {}
+  }
+  // The store is independent of the visible chat-list DOM. Reconcile changed
+  // unread counters and the actual incoming last-message key (never a name).
+  function scanChatStore() {
+    const chats = models(store?.Chat);
+    for (const chat of chats) {
+      try {
+        const id = chatId(chat.id);
+        const unread = Number(chat.unreadCount ?? chat.__x_unreadCount);
+        if (!id || !Number.isFinite(unread) || unread < 0) continue;
+        const key = chat.lastReceivedKey || chat.__x_lastReceivedKey;
+        const serialized = key?.fromMe === false && chatId(key.remote) === id ? messageKey(key) : "";
+        const previous = chatBaseline.get(id);
+        const changed = unread && serialized && !(previous && unread <= previous.unread && serialized === previous.key);
+        const msg = changed ? getModel(chat.msgs, key) || getModel(store?.Msg, key) : null;
+        if (msg && messageTime(msg) >= started - 30000 && decrypting(msg, serialized)) continue;
+        chatBaseline.set(id, { unread, key: serialized });
+        if (chatBaseline.size > 2000) chatBaseline.delete(chatBaseline.keys().next().value);
+        if (!changed || (msg && QUIET.test(kind(msg)))) continue;
+        // Initial synchronization must not generate alerts for old unread history.
+        if (!previous && (!msg || messageTime(msg) < started)) continue;
+        if (msg && (outgoing(msg) !== false || chatId(msg.id?.remote || msg.from) !== id ||
+            messageTime(msg) < started - 30000)) continue;
+        // A changed last key can be a history sync; require a fresh actual message
+        // unless we observed an increase in the live unread count.
+        if (!msg && (!previous || unread <= previous.unread)) continue;
+        publishChat(exactChat(id), id, serialized, describe(msg, id));
+      } catch (_) {}
+    }
+  }
+  function attachStore() {
+    try {
+      const next = modules();
+      if (next.Msg || next.Chat) store = next;
+      const msgs = store?.Msg, chats = store?.Chat;
+      if (msgs && typeof msgs.on === "function" && msgs !== bound) {
+        bound?.off?.("add", onMessage);
+        msgs.on("add", onMessage);
+        bound = msgs;
+      }
+      if (chats && typeof chats.on === "function" && chats !== boundChats) {
+        boundChats?.off?.("change:unreadCount", scheduleScan);
+        boundChats?.off?.("change:lastReceivedKey", scheduleScan);
+        chats.on("change:unreadCount", scheduleScan);
+        chats.on("change:lastReceivedKey", scheduleScan);
+        boundChats = chats;
+      }
+    } catch (_) {}
+  }
+  // Existing browser notifications, including when chat-list DOM is not visible.
+  class NativeNotification extends EventTarget {
+    static permission = "granted";
+    static requestPermission(callback) {
+      if (typeof callback === "function") callback("granted");
+      return Promise.resolve("granted");
+    }
+    constructor(title, options = {}) {
+      super();
+      this.title = String(title || "");
+      this.body = String(options.body || "");
+      this.tag = String(options.tag || "");
+      // Tag is not presumed to be a JID. Unknown identities get no direct reply.
+      const id = chatId(options.data?.chatId || options.data?.wid);
+      const verified = exactChat(id) ? id : "";
+      fallback(this.title, this.body, verified, "", dataAvatar(options.icon) ||
+        (verified ? avatars.get(verified) || senderAvatar(exactChat(verified), verified) : ""), "web");
+      if (verified) rememberAvatar(verified, options.icon);
+    }
+    close() {}
+  }
+  try { Object.defineProperty(window, "Notification", { value: NativeNotification, writable: true, configurable: true }); } catch (_) {}
+  // Some builds use the page-side ServiceWorkerRegistration API rather than
+  // the Notification constructor. This does not install a push service.
+  try {
+    const proto = window.ServiceWorkerRegistration?.prototype;
+    if (proto && typeof proto.showNotification === "function") {
+      Object.defineProperty(proto, "showNotification", { configurable: true, writable: true,
+        value(title, options) { new NativeNotification(title, options); return Promise.resolve(); }
+      });
+    }
+  } catch (_) {}
+  let rows = new Map(), initial = false, observer = null, pane = null, timer = null;
+  function scheduleScan() {
+    if (timer !== null) return;
+    timer = setTimeout(() => { timer = null; scan(); }, 180);
+  }
+  function scan() {
+    scans++;
+    attachStore();
+    scanChatStore();
+    const currentPane = document.getElementById("pane-side");
+    if (!currentPane) return;
+    if (pane !== currentPane) {
+      observer?.disconnect();
+      pane = currentPane;
+      observer = new MutationObserver(scheduleScan);
+      observer.observe(pane, { subtree: true, childList: true, characterData: true,
+        attributes: true, attributeFilter: ["aria-label", "title"] });
+    }
+    const next = new Map();
+    for (const badge of pane.querySelectorAll('[aria-label*="nieprzeczytan" i], [aria-label*="unread" i]')) {
+      const row = badge.closest('[role="listitem"], [role="row"], [data-testid="cell-frame-container"]') ||
+        badge.closest('[data-id]');
+      if (!row) continue;
+      const title = str(row.querySelector('span[title][dir="auto"], span[title]')?.getAttribute("title"), 120);
+      if (!title) continue;
+      const id = chatId(row.getAttribute("data-id") || row.querySelector("[data-id]")?.getAttribute("data-id"));
+      const checked = exactChat(id);
+      const body = Array.from(row.querySelectorAll('span[dir="ltr"], span[dir="auto"]'))
+        .map(n => str(n.textContent, 2000)).filter(s => s && s !== title && !/^\d{1,2}:\d{2}$/.test(s) && !/^\d+$/.test(s)).pop() || "Nowa wiadomość";
+      const count = Number((badge.textContent || badge.getAttribute("aria-label") || "").match(/\d+/)?.[0] || 1);
+      const rowKey = id || title; // never used to send a message if the ID is unknown
+      const previous = rows.get(rowKey);
+      next.set(rowKey, { count, body });
+      if (initial && !chatMuted(checked) && (!previous || count > previous.count || (count >= previous.count && body !== previous.body))) {
+        fallback(title, body, checked ? id : "", "", pic(row.querySelector("img")), "dom");
+      }
+    }
+    for (const [key, state] of next) rows.set(key, state);
+    while (rows.size > 1000) rows.delete(rows.keys().next().value);
+    initial = true;
+  }
+  // The only send path: a user-initiated Android RemoteInput request, exact ID,
+  // verified again in the live collection. Never mark read or retry automatically.
+  async function reply(secret, request, id, text) {
+    if (secret !== privateSecret || typeof request !== "string" || pending.has(request)) return;
+    pending.set(request, true);
+    if (pending.size > 100) pending.delete(pending.keys().next().value);
+    let status = "unavailable";
+    try {
+      const chat = exactChat(id);
+      if (chat && typeof text === "string" && text.trim() && text.length <= 4096) {
+        const api = window.require("WAWebSendTextMsgChatAction");
+        if (typeof api?.sendTextMsgToChat === "function") {
+          status = "unknown";
+          await api.sendTextMsgToChat(chat, text, {});
+          status = "submitted";
+        }
+      }
+    } catch (_) { status = "unknown"; }
+    post({ type: "reply", request, status });
+  }
+  function open(secret, id) {
+    if (secret !== privateSecret || !exactChat(id)) return false;
+    try {
+      const row = Array.from(document.querySelectorAll("#pane-side [data-id]"))
+        .find(node => chatId(node.getAttribute("data-id")) === id);
+      if (!row) return false;
+      const control = row.closest('[role="listitem"], [role="row"]') || row;
+      control.click();
+      return true;
+    } catch (_) { return false; }
+  }
+  function socket() {
+    const value = requireModule("WAWebSocketModel"), model = value?.Socket || value?.default || value;
+    try { return str(model?.state ?? model?.__x_state, 24).replace(/[^A-Z_]/g, ""); } catch (_) { return ""; }
+  }
+  Object.defineProperty(window, "__wakNotificationsV3", { value: Object.freeze({ scan, reply, open,
+    status: () => ({ scans, candidates, msg: !!bound, chat: !!store?.Chat, dom: !!pane, beat, socket: socket() }) }) });
+  setInterval(() => { beat = Date.now(); scan(); }, 4000);
+  document.addEventListener("visibilitychange", scan);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", scan, { once: true });
+  else scan();
+})();
