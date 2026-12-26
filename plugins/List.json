@@ -59,7 +59,7 @@
   {
     "name": "Voice+ 🎤",
     "file": "voice-plus.js",
-    "description": "Głosówki: prędkość 0,5–3×, przewijanie o 5 i 10 sekund i wznawianie od miejsca, w którym skończyłeś",
+    "description": "Głosówki: prędkość 0,5–3×, przewijanie o 5 i 10 sekund wznawianie od miejsca, w którym skończyłeś, i zamiana na tekst w telefonie",
     "tool": "Ustawienia głosówek",
     "optional": true,
     "enabled": true

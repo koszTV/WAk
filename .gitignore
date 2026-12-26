@@ -9,3 +9,6 @@
 /.gradle/
 /app/build/
 /local.properties
+/app/.cxx/
+/app/src/androidTest/assets/
+/speech-bench/

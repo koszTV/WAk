@@ -1,0 +1,76 @@
+package com.wak.app
+
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.InputStream
+import java.security.MessageDigest
+
+class SpeechTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    private val content = ByteArray(300_000) { (it * 7).toByte() }
+    private val sum = MessageDigest.getInstance("SHA-256").digest(content).joinToString("") { "%02x".format(it) }
+    private fun model(sha: String = sum) = SpeechModel(File(temp.root, "speech"), "https://example.test/m", sha, content.size.toLong())
+
+    @Test fun continuesABrokenDownloadAndChecksTheSum() {
+        val m = model()
+        val asked = mutableListOf<Long>()
+        val broken: (String, Long) -> Pair<InputStream, Boolean> = { _, from -> asked += from; ByteArrayInputStream(content.copyOf(100_000)) to false }
+        assertThrows(java.io.IOException::class.java) { m.download(broken) {} }
+        assertFalse(m.ready); assertFalse(m.downloading)
+        val seen = mutableListOf<Int>()
+        m.download({ _, from -> asked += from; ByteArrayInputStream(content.copyOfRange(from.toInt(), content.size)) to true }) { seen += it }
+        assertEquals(listOf(0L, 100_000L), asked)
+        assertTrue(m.ready); assertArrayEquals(content, m.file.readBytes())
+        assertEquals(100, seen.last()); assertEquals(seen.sorted(), seen)
+        m.remove(); assertFalse(m.ready)
+    }
+
+    @Test fun serverWithoutResumeStartsAgain() {
+        val m = model()
+        assertThrows(java.io.IOException::class.java) { m.download({ _, _ -> ByteArrayInputStream(content.copyOf(5_000)) to false }) {} }
+        m.download({ _, _ -> ByteArrayInputStream(content) to false }) {}
+        assertArrayEquals(content, m.file.readBytes())
+    }
+
+    @Test fun wrongOrTooLongFileIsThrownAway() {
+        val m = model("0".repeat(64))
+        assertThrows(SpeechModel.Broken::class.java) { m.download({ _, _ -> ByteArrayInputStream(content) to false }) {} }
+        assertThrows(SpeechModel.Broken::class.java) { m.download({ _, _ -> ByteArrayInputStream(content + 1) to false }) {} }
+        assertFalse(m.ready); assertEquals(0, m.file.parentFile!!.listFiles()!!.size)
+    }
+
+    @Test fun pinnedModel() {
+        assertTrue(SpeechModel.SHA256.matches(Regex("[0-9a-f]{64}")))
+        assertTrue(SpeechModel.BYTES > 10_000_000)
+        assertTrue(SpeechModel.URL_TEXT.startsWith("https://huggingface.co/ggerganov/whisper.cpp/resolve/"))
+    }
+
+    private fun tone(level: Int, samples: Int = 16_000) = ByteArray(samples * 2).also {
+        for (i in 0 until samples) { val v = (Math.sin(i / 5.0) * level).toInt(); it[i * 2] = v.toByte(); it[i * 2 + 1] = (v shr 8).toByte() }
+    }
+
+    @Test fun silenceIsNotGivenToTheModel() {
+        assertFalse(SpeechToText.hasSound(ByteArray(32_000)))
+        assertFalse(SpeechToText.hasSound(tone(20)))
+        assertTrue(SpeechToText.hasSound(tone(400)))
+        assertFalse(SpeechToText.hasSound(ByteArray(0)))
+    }
+
+    @Test fun textIsCleaned() {
+        assertEquals("Będę o piątej.", SpeechToText.tidy("  Będę  o piątej. Napisy stworzone przez społeczność Amara.org".toByteArray()))
+        val cut = "Zażółć".toByteArray().dropLast(1).toByteArray()
+        assertEquals("Zażół", SpeechToText.tidy(cut))
+    }
+
+    @Test fun fastCoresOnly() {
+        val cpu = temp.newFolder("cpu")
+        for (i in 0 until Runtime.getRuntime().availableProcessors()) File(cpu, "cpu$i/cpufreq").apply { mkdirs() }.let { File(it, "cpuinfo_max_freq").writeText(if (i == 0) "1000\n" else "3000\n") }
+        assertTrue(SpeechToText.threads(cpu) in 2..4)
+        assertEquals(4, SpeechToText.threads(File(temp.root, "none")))
+    }
+}

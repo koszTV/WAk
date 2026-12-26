@@ -1,6 +1,7 @@
-/* Voice+: sterowanie głosówkami WhatsAppa. Prędkość, przewijanie i wznawianie.
- * Działa na odtwarzaczu, którego i tak używa strona: nie kopiuje, nie zapisuje i nie wysyła nagrań.
- * Pamięta tylko sekundę, na której skończono, pod skrótem identyfikatora wiadomości.
+/* Voice+: sterowanie głosówkami WhatsAppa. Prędkość, przewijanie, wznawianie i zamiana na tekst.
+ * Działa na odtwarzaczu, którego i tak używa strona. Nagrania nie są zapisywane ani wysyłane:
+ * do zamiany na tekst próbki dźwięku idą tylko do aplikacji WAk w tym samym telefonie.
+ * Pamięta sekundę, na której skończono, pod skrótem identyfikatora wiadomości. Tekstów nie zapisuje.
  * Jednorazowe głosówki i dźwięk rozmów telefonicznych są pomijane. */
 (() => {
   "use strict";
@@ -14,11 +15,11 @@
 
   // ------------------------------------------------------------- ustawienia
   const round = v => Math.round(v * 20) / 20;
-  const state = { speed: null, resume: true, low: false, bar: true, at: {} };
+  const state = { speed: null, resume: true, low: false, bar: true, auto: false, other: false, at: {} };
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || "{}");
     if (Number.isFinite(raw.speed) && raw.speed >= MIN && raw.speed <= MAX) state.speed = round(raw.speed);
-    for (const k of ["resume", "low", "bar"]) if (typeof raw[k] === "boolean") state[k] = raw[k];
+    for (const k of ["resume", "low", "bar", "auto", "other"]) if (typeof raw[k] === "boolean") state[k] = raw[k];
     for (const [id, v] of Object.entries(raw.at && typeof raw.at === "object" ? raw.at : {}).slice(-KEEP))
       if (/^[a-z0-9]{6,14}$/.test(id) && Array.isArray(v) && v.every(Number.isFinite)) state.at[id] = v.slice(0, 2);
   } catch (_) {}
@@ -116,6 +117,7 @@
     if (!id) return;
     if (viewOnce(item.row)) { drop(); return; }
     item.key = hash(id);
+    if (state.auto) toText(item, false);
     const past = state.resume && state.at[item.key];
     if (!past || !item.fresh) return;
     item.fresh = false;
@@ -145,7 +147,10 @@
   const EVENTS = { ratechange: onRate, ended: onEnded, pause: onPause, timeupdate: onTime, seeked: onTime, emptied: () => later(1500) };
   const listen = el => { for (const [n, fn] of Object.entries(EVENTS)) el.addEventListener(n, fn); };
   const unlisten = el => { for (const [n, fn] of Object.entries(EVENTS)) el.removeEventListener(n, fn); };
-  function later(ms) { clearTimeout(hideTimer); hideTimer = setTimeout(() => { if (cur && !cur.el.paused && !cur.el.ended) return; drop(); }, ms); }
+  function later(ms) {
+    if (cur && opened === cur.key && texts.has(cur.key)) ms = Math.max(ms, 180000); // ktoś jeszcze czyta
+    clearTimeout(hideTimer); hideTimer = setTimeout(() => { if (cur && !cur.el.paused && !cur.el.ended) return; drop(); }, ms);
+  }
   function drop() { clearTimeout(hideTimer); if (cur) unlisten(cur.el); cur = null; draw(); }
 
   // Odtwarzacz strony często nie jest wpięty w stronę, więc jego zdarzenia tu nie docierają.
@@ -170,6 +175,96 @@
     save();
     if (cur) setRate(cur.el, state.speed);
     draw();
+  }
+
+  // ------------------------------------------------------------- tekst z głosówki
+  const texts = new Map(); // tylko w pamięci, do zamknięcia WAka
+  let opened = "", job = "", waiting = "", loading = -1;
+  const ERRORS = { long: "Ta głosówka jest za długa. Limit to 15 minut.", memory: "Za mało wolnej pamięci. Zamknij inne aplikacje i spróbuj ponownie.",
+    open: "Plik rozpoznawania nie działa. Usuń go w ustawieniach głosówek i pobierz ponownie.", source: "Nie udało się odczytać tej głosówki.", call: "Podczas rozmowy nie zamieniam na tekst." };
+
+  // Strona może zwolnić adres nagrania zaraz po wczytaniu, więc kilka ostatnich zostaje pod ręką.
+  const blobs = new Map(), create = URL.createObjectURL;
+  URL.createObjectURL = function (object) {
+    const url = create.apply(this, arguments);
+    try {
+      if (object instanceof Blob && /^(audio|application)\/ogg|^audio\//.test(object.type)) { blobs.set(url, object); if (blobs.size > 8) blobs.delete(blobs.keys().next().value); }
+    } catch (_) {}
+    return url;
+  };
+  async function recording(item) {
+    const kept = blobs.get(item.src);
+    if (kept) return kept.arrayBuffer();
+    if (item.src.startsWith("blob:")) try { return await (await fetch(item.src)).arrayBuffer(); } catch (_) {} // adres wewnątrz tej strony, nie internet
+    try {
+      const blob = window.require("WAWebCollections").Msg.get(item.row.getAttribute("data-id"))?.mediaData?.mediaBlob?.forceToBlob?.();
+      if (blob instanceof Blob) return await blob.arrayBuffer();
+    } catch (_) {}
+    throw Error("source");
+  }
+  const engine = () => { try { return JSON.parse(window.WAk.speechState()); } catch (_) { return null; } };
+  function fail(key, code) { if (job === key) job = ""; texts.set(key, { status: "error", text: ERRORS[code] || "Nie udało się zamienić na tekst (" + code + ")." }); draw(); }
+
+  async function toText(item, asked) {
+    const info = engine();
+    if (!info) { if (asked) toast("Zamiana na tekst działa od wersji 1.1.20. Zainstaluj nowy WAk."); return; }
+    if (!info.supported) { if (asked) toast("Ten telefon nie obsługuje zamiany na tekst"); return; }
+    item.row ||= playingRow();
+    const id = item.row?.getAttribute("data-id");
+    if (!id) { if (asked) toast("Puść tę głosówkę jeszcze raz i spróbuj ponownie"); return; }
+    if (viewOnce(item.row)) { drop(); return; }
+    const key = item.key ||= hash(id);
+    if (!info.ready) { if (asked) { waiting = opened = key; if (info.downloading) loading = info.percent; window.WAk.speechSetup(); draw(); } return; }
+    opened = key;
+    const had = texts.get(key);
+    if (had && had.status !== "error") { draw(); return; }
+    if (inCall()) { fail(key, "call"); return; }
+    if (job) texts.delete(job); // telefon liczy jedną naraz
+    job = key;
+    texts.set(key, { status: "work", percent: 0, text: "" });
+    draw();
+    try {
+      if (length(item.el) > info.maxSeconds) throw Error("long");
+      const sound = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await recording(item));
+      if (sound.duration > info.maxSeconds) throw Error("long");
+      const sides = Array.from({ length: sound.numberOfChannels }, (_, i) => sound.getChannelData(i)), STEP = 16000 * 20;
+      for (let from = 0; from < sound.length; from += STEP) {
+        if (job !== key) return;
+        const part = new Int16Array(Math.min(STEP, sound.length - from));
+        for (let i = 0; i < part.length; i++) { let v = 0; for (const side of sides) v += side[from + i]; part[i] = Math.max(-1, Math.min(1, v / sides.length)) * 32767; }
+        const raw = new Uint8Array(part.buffer);
+        let text = "";
+        for (let i = 0; i < raw.length; i += 8192) text += String.fromCharCode.apply(null, raw.subarray(i, i + 8192));
+        window.WAk.speechAudio(key, btoa(text), from + STEP >= sound.length, state.other ? "auto" : "pl");
+        await new Promise(ok => setTimeout(ok, 0));
+      }
+    } catch (e) { if (job === key) fail(key, ERRORS[e?.message] ? e.message : e?.name || "?"); }
+  }
+  window.__wakSpeech = raw => {
+    let e; try { e = JSON.parse(raw); } catch (_) { return; }
+    if (e.type === "model") {
+      loading = e.percent >= 0 && e.percent < 100 ? e.percent : -1;
+      if (e.percent < 0 && job) { texts.delete(job); job = ""; }
+      if (e.percent === 100 && waiting) { const key = waiting; waiting = ""; if (cur?.key === key) toText(cur, true); }
+      draw();
+      return;
+    }
+    if (!e.id || e.id !== job) return;
+    if (e.type === "error") { fail(e.id, e.text); return; }
+    if (inCall()) { window.WAk.speechStop(); fail(e.id, "call"); return; }
+    const done = e.type === "done";
+    if (done) job = "";
+    texts.set(e.id, { status: done ? "done" : "work", percent: e.percent, text: e.text });
+    if (texts.size > 60) texts.delete(texts.keys().next().value);
+    draw();
+  };
+  async function copy(text) {
+    try { await navigator.clipboard.writeText(text); } catch (_) {
+      const area = document.createElement("textarea"); area.value = text; area.style.cssText = "position:fixed;opacity:0"; document.body.append(area); area.select();
+      const ok = document.execCommand("copy"); area.remove();
+      if (!ok) { toast("Nie udało się skopiować"); return; }
+    }
+    toast("Skopiowano tekst");
   }
 
   // ------------------------------------------------------------- pasek
@@ -199,6 +294,10 @@
     .chips{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}.chips button{background:#1f2b33;min-width:0}.chips button[aria-pressed=true]{background:#7dd3fc;color:#0b1a22}
     input[type=range]{width:100%;height:36px;accent-color:#7dd3fc;margin:4px 0}
     label{display:flex;align-items:center;justify-content:space-between;min-height:44px;font-size:14px;padding:0 4px}label input{width:22px;height:22px;accent-color:#7dd3fc}
+    .say{background:#1f2b33;padding:0 12px;margin-left:6px}.say[aria-expanded=true]{background:#7dd3fc;color:#0b1a22}
+    .read{border-top:1px solid #26333c;margin-top:4px;padding:8px 6px 0}.read p{margin:0;font-size:16px;line-height:1.45;max-height:30vh;overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;touch-action:pan-y}
+    .read div{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:#c3ced5;min-height:44px}.read div button{color:#7dd3fc}
+    .panel{max-height:calc(100vh - 260px);overflow:auto;overscroll-behavior:contain}.wide{width:100%;background:#1f2b33;margin-top:6px}
     .foot{display:flex;gap:6px;margin-top:4px}.foot button{flex:1;background:#1f2b33}.main{flex:0 0 44px}@media(max-width:359px){.line button{min-width:36px;padding:0 3px}.line .speed{min-width:46px}}[hidden]{display:none !important}`;
   function build() {
     host = make("div", { id: "wak-voice-plus" });
@@ -212,7 +311,7 @@
     for (const n of ["pointerup", "pointercancel"]) track.addEventListener(n, () => { dragging = false; });
     track.addEventListener("keydown", e => { const s = { ArrowLeft: -5, ArrowRight: 5 }[e.key]; if (s && cur) { e.preventDefault(); seek(cur.el.currentTime + s); } });
     const range = make("input", { type: "range", min: MIN, max: MAX, step: 0.05, "aria-label": "Prędkość", oninput: e => choose(Number(e.target.value)) });
-    const check = (text, key, invert) => { const i = make("input", { type: "checkbox", "data-set": key, onchange: () => { state[key] = i.checked; save(); draw(); } }); return make("label", {}, make("span", {}, text), i); };
+    const check = (text, key, invert) => { const i = make("input", { type: "checkbox", "data-set": key, onchange: () => { state[key] = i.checked; save(); if (key === "auto" && i.checked) { if (!engine()?.ready) window.WAk.speechSetup(); else if (cur) toText(cur, false); } if (key === "other") { if (job) window.WAk.speechStop(); job = ""; texts.clear(); } draw(); } }); return make("label", {}, make("span", {}, text), i); };
     ui = {
       track, range,
       now: make("time"), all: make("time"),
@@ -220,21 +319,38 @@
       speed: make("button", { type: "button", class: "speed", "data-act": "speed", onclick: () => { panel = !panel; draw(); } }),
       close: make("button", { type: "button", "aria-label": "Ukryj pasek", onclick: () => { closed = true; panel = false; draw(); } }, "✕"),
       noteText: make("span"),
+      say: make("button", { type: "button", class: "say", "data-act": "text", onclick: () => { if (!cur) return; if (opened && opened === cur.key) { opened = waiting = ""; draw(); } else toText(cur, true); } }, "Tekst"),
+      words: make("p", { "aria-live": "polite" }), step: make("span"),
+      copy: make("button", { type: "button", "data-act": "copy", onclick: () => { const t = texts.get(cur?.key)?.text; if (t) copy(t); } }, "Kopiuj"),
+      remove: make("button", { type: "button", class: "wide", "data-act": "remove", onclick: () => window.WAk.speechRemove() }),
       chips: SPEEDS.map(v => make("button", { type: "button", "data-speed": v, onclick: () => choose(v) }, label(v)))
     };
     ui.note = make("div", { class: "note" }, ui.noteText, make("button", { type: "button", "data-act": "begin", onclick: () => { if (cur) { cur.resumedAt = 0; seek(0); } } }, "Od początku"));
     ui.player = make("div", {}, make("div", { class: "line" }, jump(-10), jump(-5), ui.go, jump(5), jump(10), ui.speed, ui.close),
-      make("div", { class: "line" }, ui.now, track, ui.all), ui.note);
+      make("div", { class: "line" }, ui.now, track, ui.all, ui.say), ui.note, ui.read = make("div", { class: "read" }, ui.words, make("div", {}, ui.step, ui.copy)));
     ui.panel = make("div", { class: "panel" }, make("b", {}, "Prędkość głosówek"), make("div", { class: "chips" }, ...ui.chips), range,
       check("Wznawiaj tam, gdzie skończyłem", "resume"), check("Pasek na dole ekranu", "low"), check("Pokazuj pasek przy głosówkach", "bar"),
+      ui.speech = make("div", {}, check("Od razu pokazuj tekst głosówki", "auto"), check("Rozpoznawaj też inne języki", "other"), ui.remove),
       make("div", { class: "foot" }, make("button", { type: "button", "data-act": "forget", onclick: () => { state.at = {}; save(); toast("Zapomniano miejsca w głosówkach"); } }, "Zapomnij miejsca"),
         make("button", { type: "button", "data-act": "native", onclick: () => { state.speed = null; save(); if (cur) setRate(cur.el, 1); draw(); } }, "Jak w WhatsAppie"),
         make("button", { type: "button", "data-act": "done", onclick: () => { panel = false; draw(); } }, "Gotowe")));
     ui.box = make("div", { class: "box", role: "region", "aria-label": "Voice+" }, ui.player, ui.panel);
     // Pasek nie może zabierać kursora z pola pisania ani zamykać okien WhatsAppa.
-    ui.box.addEventListener("mousedown", e => { if (!e.target.closest("input")) e.preventDefault(); });
+    ui.box.addEventListener("mousedown", e => { if (!e.target.closest("input, p")) e.preventDefault(); });
     for (const n of ["click", "pointerdown", "touchstart", "touchend", "mouseup", "keydown"]) ui.box.addEventListener(n, e => e.stopPropagation());
     shadow.append(style, ui.box);
+  }
+  function drawText() {
+    const open = !!cur.key && opened === cur.key, item = texts.get(cur.key), fetching = !item && loading >= 0;
+    ui.say.setAttribute("aria-expanded", String(open && (!!item || fetching)));
+    ui.read.hidden = panel || !open || (!item && !fetching);
+    if (ui.read.hidden) return;
+    const text = fetching ? "" : item.text || (item.status === "done" ? "Nie słychać tu mowy." : "");
+    // Bez zbędnej podmiany, bo znikałoby zaznaczenie.
+    if (ui.words.textContent !== text) { ui.words.textContent = text; if (item?.status === "work") ui.words.scrollTop = ui.words.scrollHeight; }
+    ui.step.textContent = fetching ? "Pobieram plik rozpoznawania: " + loading + "%" : item.status === "work" ? "Zamieniam na tekst… " + (item.percent ? item.percent + "%" : "")
+      : item.status === "done" && item.text ? "Tekst może zawierać błędy" : "";
+    ui.copy.hidden = !(item?.status === "done" && item.text);
   }
   const PATHS = { play: "M8 5v14l11-7z", pause: "M7 5h4v14H7zM13 5h4v14h-4z" };
   function place() {
@@ -263,12 +379,17 @@
       if (ui.go.dataset.mode !== mode) { ui.go.dataset.mode = mode; ui.go.setAttribute("aria-label", mode === "play" ? "Odtwórz" : "Wstrzymaj"); ui.go.replaceChildren(icon(PATHS[mode])); }
       ui.note.hidden = !cur.resumedAt;
       if (cur.resumedAt) ui.noteText.textContent = "Wznowiono od " + clock(cur.resumedAt);
+      drawText();
     }
     const rate = cur ? cur.el.playbackRate : state.speed || 1;
     ui.speed.textContent = label(rate); ui.speed.setAttribute("aria-label", "Prędkość " + label(rate)); ui.speed.setAttribute("aria-expanded", String(panel));
     if (panel) {
       ui.chips.forEach(b => b.setAttribute("aria-pressed", String(Math.abs(Number(b.dataset.speed) - rate) < 0.01)));
       ui.range.value = rate;
+      const info = engine();
+      ui.speech.hidden = !info?.supported;
+      ui.remove.hidden = !info?.ready;
+      if (info) ui.remove.textContent = "Usuń plik rozpoznawania (" + info.megabytes + " MB)";
       ui.panel.querySelectorAll("[data-set]").forEach(i => { i.checked = state[i.dataset.set]; });
     }
   }

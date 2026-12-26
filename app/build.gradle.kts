@@ -11,16 +11,29 @@ android {
         applicationId = "com.wak.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 21
-        versionName = "1.1.19"
+        versionCode = 22
+        versionName = "1.1.20"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        externalNativeBuild { cmake { arguments += listOf("-DCMAKE_BUILD_TYPE=Release", "-DANDROID_STL=c++_shared") } }
+    }
+
+    ndkVersion = "27.2.12479018"
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true // the engine looks in a folder for the library that suits the processor
+            excludes += "**/libparakeet.so"
+        }
     }
 
     // Include a known-good plugin pack in every APK (offline and recovery).
     sourceSets.getByName("main").assets.srcDir(rootProject.file("plugins"))
 
     buildTypes {
+        // Phones are arm64; x86_64 is only for the emulator tests.
+        debug { ndk { abiFilters += "x86_64" } }
         release {
+            ndk { abiFilters += "arm64-v8a" }
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

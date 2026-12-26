@@ -1,0 +1,116 @@
+package com.wak.app
+
+import android.app.ActivityManager
+import android.content.Context
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+
+/**
+ * Turns a voice message into text on the phone. The samples and the text stay in memory,
+ * nothing is written to storage or sent anywhere.
+ */
+internal class SpeechToText(context: Context, private val model: SpeechModel, private val tell: (Event) -> Unit) {
+    data class Event(val id: String, val type: String, val percent: Int = 0, val text: String = "")
+
+    private val app = context.applicationContext
+    private val worker = Executors.newSingleThreadScheduledExecutor { Thread(it, "wak-speech") }
+    private var handle = 0L // worker only
+    private var release: ScheduledFuture<*>? = null
+    private var incoming: Pair<String, ByteArrayOutputStream>? = null
+    @Volatile private var wanted = ""
+
+    /** 16 kHz mono 16-bit samples in parts; recognition starts after the last one. */
+    @Synchronized fun add(id: String, part: ByteArray, last: Boolean, language: String) {
+        if (incoming?.first != id) { incoming = id to ByteArrayOutputStream(); wanted = id; if (SpeechNative.available) SpeechNative.stop() }
+        val buffer = incoming!!.second
+        if (buffer.size() + part.size > MAX_BYTES) { incoming = null; tell(Event(id, "error", text = "long")); return }
+        buffer.write(part)
+        if (!last) return
+        incoming = null
+        val pcm = buffer.toByteArray()
+        worker.execute { recognise(id, pcm, language) }
+    }
+
+    @Synchronized fun stop() { wanted = ""; incoming = null; if (SpeechNative.available) SpeechNative.stop() }
+
+    fun shutdown() {
+        stop()
+        runCatching { worker.execute { free() } }
+        worker.shutdown()
+    }
+
+    private fun recognise(id: String, pcm: ByteArray, language: String) {
+        if (wanted != id) return
+        release?.cancel(false)
+        val result = runCatching {
+            if (!hasSound(pcm)) return@runCatching Event(id, "done", 100, "")
+            if (handle == 0L) {
+                if (!roomInMemory()) return@runCatching Event(id, "error", text = "memory")
+                tell(Event(id, "progress"))
+                handle = SpeechNative.open(model.file.path, app.applicationInfo.nativeLibraryDir)
+                if (handle == 0L) return@runCatching Event(id, "error", text = "open")
+            }
+            if (!start(id)) return@runCatching null
+            val heard = SpeechNative.run(handle, pcm, language, threads(), window(pcm.size / 2), object : SpeechNative.Listener {
+                override fun onSpeech(percent: Int, text: ByteArray) { if (wanted == id) tell(Event(id, "progress", percent, tidy(text))) }
+            })
+            when {
+                wanted != id -> null
+                heard == null -> Event(id, "error", text = "engine")
+                else -> Event(id, "done", 100, tidy(heard))
+            }
+        }.getOrElse { Event(id, "error", text = it.javaClass.simpleName) }
+        if (result != null && wanted == id) tell(result)
+        // Kept for the next message for a while, then the memory goes back to the phone.
+        if (!worker.isShutdown) release = runCatching { worker.schedule({ free() }, 60, TimeUnit.SECONDS) }.getOrNull()
+    }
+
+    /** Together with add/stop, so that a stop in this very moment is not lost. */
+    @Synchronized private fun start(id: String): Boolean = (wanted == id).also { if (it) SpeechNative.arm() }
+
+    private fun free() { if (handle != 0L) SpeechNative.close(handle); handle = 0L }
+
+    private fun roomInMemory(): Boolean {
+        val info = ActivityManager.MemoryInfo()
+        (app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
+        return !info.lowMemory && info.availMem > model.bytes * 3
+    }
+
+    companion object {
+        const val RATE = 16_000
+        const val MAX_SECONDS = 15 * 60
+        private const val MAX_BYTES = MAX_SECONDS * RATE * 2
+
+        /** The model invents sentences when nobody speaks. */
+        fun hasSound(pcm: ByteArray): Boolean {
+            val step = RATE / 50 * 2 // 20 ms
+            var loud = 0
+            for (start in 0..pcm.size - step step step) {
+                var sum = 0L
+                for (i in start until start + step step 2) { val v = (pcm[i].toInt() and 255) or (pcm[i + 1].toInt() shl 8); sum += v.toLong() * v }
+                if (sum / (step / 2) > 60L * 60L && ++loud >= 5) return true
+            }
+            return false
+        }
+
+        private val INVENTED = Regex("""\s*(Napisy (stworzone|wykonane) przez społeczność Amara\.org|Napisy:? .*Amara\.org|www\.\S+\.(pl|com))\.?""", RegexOption.IGNORE_CASE)
+
+        fun tidy(bytes: ByteArray): String = String(bytes, Charsets.UTF_8).trimEnd('\uFFFD')
+            .replace(INVENTED, "").replace(Regex("\\s+"), " ").trim()
+
+        /** Listening to less than 30 s of padding makes short messages quicker; 0 = the full window. */
+        fun window(samples: Int): Int = 0
+
+        /** The fast cores only: the slow ones hold back the others. */
+        fun threads(root: File = File("/sys/devices/system/cpu")): Int {
+            val speeds = (0 until Runtime.getRuntime().availableProcessors()).mapNotNull {
+                runCatching { File(root, "cpu$it/cpufreq/cpuinfo_max_freq").readText().trim().toLong() }.getOrNull()
+            }
+            val slowest = speeds.minOrNull() ?: return 4
+            return speeds.count { it > slowest }.let { if (it == 0) 4 else it }.coerceIn(2, 4)
+        }
+    }
+}

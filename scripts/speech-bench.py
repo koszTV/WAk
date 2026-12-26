@@ -7,7 +7,7 @@ from pathlib import Path
 
 COUNT, ROOT = 40, Path("speech-bench")
 HUB = "https://huggingface.co/"
-MODELS = ["base-q5_1", "small-q5_1", "large-v3-turbo-q5_0"]
+MODELS = ["base-q5_1", "small-q5_1"]  # larger ones are too slow for a phone
 ROOT.mkdir(exist_ok=True)
 
 
@@ -25,7 +25,7 @@ def distance(a, b):
     return row[-1]
 
 
-def samples():
+def samples(limit):
     base = HUB + "datasets/google/fleurs/resolve/main/data/pl_pl/"
     table = {}
     with urllib.request.urlopen(base + "test.tsv") as r:
@@ -43,13 +43,13 @@ def samples():
             subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", ogg, "-ar", "16000", "-ac", "1", out], check=True)
             with wave.open(str(out)) as w:
                 done.append((out, table[name], w.getnframes() / w.getframerate()))
-            if len(done) == COUNT:
+            if len(done) == limit:
                 break
     return done
 
 
 def main(cli):
-    data = samples()
+    data = samples(COUNT)
     total = sum(d for *_, d in data)
     print(f"{len(data)} samples, {total:.0f} s of speech")
     for model in MODELS:
@@ -76,4 +76,16 @@ def main(cli):
                 print("   said :", text, "\n   heard:", heard)
 
 
-main(sys.argv[1])
+def assets(folder):
+    """Three samples for the emulator test: Ogg/Opus like a voice message, and what is said in it."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    for i, (wav, text, _) in enumerate(samples(3)):
+        (folder / f"voice{i}.ogg").write_bytes((ROOT / (wav.name[2:] + ".ogg")).read_bytes())
+        (folder / f"voice{i}.txt").write_text(text)
+
+
+if sys.argv[1] == "--assets":
+    assets(sys.argv[2])
+else:
+    main(sys.argv[1])

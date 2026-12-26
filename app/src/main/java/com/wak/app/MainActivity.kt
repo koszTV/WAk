@@ -78,6 +78,7 @@ class MainActivity : AppCompatActivity() {
     private var documentCustomCount = 0
     private var documentPackFingerprint = ""
     private lateinit var wakFeatures: WakFeatures
+    private lateinit var speech: SpeechFeature
     private var desktopChromeMajor: Int = DEFAULT_CHROME_MAJOR
     private var desktopUa: String = WakBrowserIdentity.buildDesktopUa(DEFAULT_CHROME_MAJOR)
 
@@ -244,6 +245,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(root)
 
         wakFeatures = WakFeatures(this, root, webView, desktopUa) { openPendingNotificationChat() }
+        speech = SpeechFeature(this, webView) { !pageGone && isWhatsAppOrigin(webView.url) }
         wakFeatures.setupAll(intent)
         captureNotificationChat(intent)
 
@@ -1084,6 +1086,22 @@ class MainActivity : AppCompatActivity() {
         fun saveBase64File(dataUrl: String, fileName: String, mimeType: String) {
             wakFeatures.saveBase64File(dataUrl, fileName, mimeType)
         }
+
+        @JavascriptInterface
+        fun speechState(): String = speech.state()
+
+        /** Samples of the message that is being played, as the page decoded them. They stay in memory. */
+        @JavascriptInterface
+        fun speechAudio(id: String, base64: String, last: Boolean, language: String) = speech.audio(id, base64, last, language)
+
+        @JavascriptInterface
+        fun speechStop() = speech.stop()
+
+        @JavascriptInterface
+        fun speechSetup() { runOnUiThread { speech.offer() } }
+
+        @JavascriptInterface
+        fun speechRemove() { runOnUiThread { speech.askRemove() } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -1146,6 +1164,7 @@ class MainActivity : AppCompatActivity() {
         callBanner?.stop()
         callMicMonitor?.stop()
         callDiagnostics?.dispose()
+        if (::speech.isInitialized) speech.close()
         nativeNotifications?.dispose()
         notificationScript?.remove()
         // The new Activity also clears the allowlist before navigation.

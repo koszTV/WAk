@@ -117,6 +117,10 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Public Polish samples for the speech test
+        run: |
+          sudo apt-get update -q > /dev/null && sudo apt-get install -y -q ffmpeg > /dev/null
+          python3 scripts/speech-bench.py --assets app/src/androidTest/assets
       - name: Build test APKs
         run: gradle assembleDebug assembleDebugAndroidTest && gradle --stop
       - name: Background delivery on an emulator
@@ -150,4 +154,4 @@ jobs:
           cmake --build /tmp/whisper/build -j 4 --target whisper-cli > /dev/null
           sudo apt-get install -y -q ffmpeg > /dev/null
       - name: Compare models
-        run: python3 scripts/speech-bench.py /tmp/whisper/build/bin/whisper-cli
+        run: python3 -u scripts/speech-bench.py /tmp/whisper/build/bin/whisper-cli
