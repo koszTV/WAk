@@ -5,9 +5,9 @@ set -u
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk || exit 1
 adb install -r -g app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk || exit 1
 adb logcat -c
-timeout 1500 adb logcat -v time -s WAkTest:I AndroidRuntime:E &
+timeout 1500 adb logcat -b all -v time -s WAkTest:I AndroidRuntime:E DEBUG:F libc:F chromium:E cr_AwContents:W OpenGLRenderer:F HWUI:F lowmemorykiller:I &
 failed=0
-for name in minimisedPageKeepsRunning closedWindowKeepsListening lostPageProcessDoesNotCloseTheApp; do
+for name in leavingAndReturningManyTimes minimisedPageKeepsRunning closedWindowKeepsListening lostPageProcessDoesNotCloseTheApp; do
   echo "=== $name"
   out="$(timeout 780 adb shell am instrument -w -e class "com.wak.app.BackgroundDeliveryTest#$name" com.wak.app.test/androidx.test.runner.AndroidJUnitRunner 2>&1)"
   echo "$out" | head -30

@@ -84,6 +84,33 @@ class BackgroundDeliveryTest {
         assertTrue(BackgroundJournal.read(app).none { it.contains("zwinięty") && it.contains("przerwa") })
     }
 
+    /** Number of clearly different colours on screen; a blank or black window has very few. */
+    private fun colours(): Int {
+        val shot = instrumentation.uiAutomation.takeScreenshot() ?: return -1
+        val seen = HashSet<Int>()
+        val soft = shot.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+        for (y in soft.height / 6 until soft.height * 5 / 6 step 3) for (x in 0 until soft.width step 3) seen.add(soft.getPixel(x, y) and 0xF0F0F0)
+        return seen.size
+    }
+
+    @Test fun leavingAndReturningManyTimes() {
+        SystemClock.sleep(8000L)
+        val before = colours()
+        var worst = Int.MAX_VALUE
+        repeat(20) { round ->
+            instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+            SystemClock.sleep(if (round % 5 == 4) 12_000L else 1500L)
+            app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            SystemClock.sleep(2500L)
+            assertEquals("round $round", "\"visible\"", js(page(activity), "document.visibilityState"))
+            val now = colours()
+            worst = minOf(worst, now)
+            if (round % 5 == 4) log("return ${round + 1}: colours $now, before $before")
+        }
+        log("RESULT 20 returns: colours before $before, worst after $worst")
+        assertTrue("blank after returning: $worst of $before", worst * 2 >= before)
+    }
+
     @Test fun closedWindowKeepsListening() {
         main { KeepAliveService.setBackgroundEnabled(app, true); activity.finish() }
         until(90, "service page") { System.currentTimeMillis() - KeepAliveService.workerBeat() < 15_000L }

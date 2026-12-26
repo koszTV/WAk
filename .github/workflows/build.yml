@@ -87,7 +87,7 @@ jobs:
         include:
           - { api: 34, gpu: guest }
           - { api: 35, gpu: guest }
-          - { api: 34, gpu: swiftshader_indirect -feature -Vulkan }
+          - { api: 36, gpu: guest }
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
