@@ -62,6 +62,9 @@ jobs:
       - name: Test and build unsigned Release APK
         run: gradle testDebugUnitTest assembleRelease --stacktrace
 
+      - name: Check the speech engine in the APK
+        run: bash scripts/check-speech-libs.sh app/build/outputs/apk/release/app-release-unsigned.apk
+
       - name: Test real APK signing with a disposable key
         run: bash scripts/test-signing.sh app/build/outputs/apk/release/app-release-unsigned.apk
 
