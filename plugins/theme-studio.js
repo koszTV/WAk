@@ -80,6 +80,7 @@
     attach: { label: "Załącznik", emoji: ["📎", "🖼️", "📁", "➕", "🎁"] },
     emoji: { label: "Emoji i naklejki", emoji: ["😎", "😂", "🤪", "🐸", "⭐"] },
     mic: { label: "Mikrofon", emoji: ["🎤", "🎙️", "🔴", "🐶", "🎵"] },
+    clock: { label: "Zegar przy polu pisania", emoji: ["⏰", "⏳", "📅", "⌛", "🕒"] },
     send: { label: "Wyślij", emoji: ["🚀", "✈️", "📨", "✅", "👉"] },
     newchat: { label: "Nowy czat", at: "#wak-newchat-fab", size: 32, emoji: ["💬", "✏️", "➕", "🆕", "✨"] },
     chats: { label: "Zakładka Czaty", at: '#wak-bottom-nav [data-tab="chats"] .wbn-pill', size: 23, emoji: ["💬", "🏠", "📨", "🔥", "⭐"] },
@@ -762,11 +763,15 @@
     const drawing = Array.from(btn.querySelectorAll("[data-icon]"), e => e.getAttribute("data-icon")).join(" ") + " " + (btn.querySelector("svg title")?.textContent || "");
     const all = `${btn.getAttribute("aria-label") || ""} ${btn.title || ""} ${drawing}`.toLowerCase();
     if (inHeader) return /szukaj|search/.test(all) ? "" : /wideo|video/.test(all) ? "video" : /głosow|voice|call|phone|zadzwoń|połącz/.test(all) ? "call" : /menu|więcej|more/.test(all) ? "more" : "";
+    if (/schedul|zaplanuj|clock|timer|zegar|później|later/.test(all)) return "clock";
     if (/send/i.test(drawing)) return "send";
     if (/ptt|\bmic|-mic|głosow|voice/.test(all)) return "mic";
     if (/wyślij|send/.test(all)) return "send";
     if (/emoji|emotik|mood|smiley|wyraż|express|naklej|sticker|gif/.test(all)) return "emoji";
-    return /załącz|attach|plus|clip/.test(all) ? "attach" : "";
+    if (/załącz|attach|plus|clip/.test(all)) return "attach";
+    // Nieznany przycisk między polem a Wyślij to zegar.
+    const box = btn.closest("footer")?.querySelector('[contenteditable="true"], [role="textbox"]');
+    return box && !btn.classList.contains("wak-send-fab") && box.compareDocumentPosition(btn) & Node.DOCUMENT_POSITION_FOLLOWING ? "clock" : "";
   }
   function markIcons(main) {
     for (const btn of main.querySelectorAll(':is(header, footer) :is(button, [role="button"])')) {
@@ -1179,9 +1184,10 @@
     more: "M12 5.5v.1M12 12v.1M12 18.5v.1", mic: "M12 4a2.5 2.5 0 0 0-2.5 2.5v5a2.5 2.5 0 0 0 5 0v-5A2.5 2.5 0 0 0 12 4zM6 11.5a6 6 0 0 0 12 0M12 17.5V21",
     play: "M8 5l11 7-11 7z", find: "M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12zm4.5 10.5L20 20", chat: "M4 5h16v11H9l-5 4z", user: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM5 20a7 7 0 0 1 14 0",
     plus: "M12 5v14M5 12h14", newchat: "M4 5h16v12H8l-4 3zM12 8v6M9 11h6", ghost: "M5 20V11a7 7 0 0 1 14 0v9l-3-2-2 2-2-2-2 2-2-2zM9.5 10.5v.1M14.5 10.5v.1",
+    clock: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2", penguin: "M12 3c-3 0-4.5 2.2-4.5 5 0 2-2.5 4-2.5 7.5C5 19 8 21 12 21s7-2 7-5.5c0-3.5-2.5-5.5-2.5-7.5 0-2.8-1.5-5-4.5-5zM10.3 7.5v.1M13.7 7.5v.1M10.8 10h2.4L12 11.8z",
     trash: "M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13", console: "M5 7l5 5-5 5M12 17h7", smile: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM8.5 14.5a4.2 4.2 0 0 0 7 0M9 9.5v.1M15 9.5v.1", send: "M4 12l16-7-6 15-3-6.5zM11 13.5l4-4"
   };
-  const GLYPH_OF = { back: "back", video: "video", call: "phone", more: "more", attach: "plus", emoji: "smile", mic: "mic", send: "send", newchat: "plus", chats: "chat", calls: "phone", me: "user", listmore: "more", listnew: "newchat", ghost: "ghost", trash: "trash", console: "console", hub: "user" };
+  const GLYPH_OF = { back: "back", video: "video", call: "phone", more: "more", attach: "plus", emoji: "smile", mic: "mic", send: "send", newchat: "plus", chats: "chat", calls: "phone", me: "user", listmore: "more", listnew: "newchat", ghost: "ghost", trash: "trash", console: "console", hub: "penguin", clock: "clock" };
   /** Ikona w podglądzie, którą można podmienić. */
   function iconPart(slot) {
     const svg = glyph(GLYPH_OF[slot], "ic", "i_" + slot + " icon");

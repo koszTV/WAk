@@ -1370,12 +1370,7 @@
  newChatFab.addEventListener("click", e => {
  e.preventDefault();
  e.stopPropagation();
- const realBtn = findTopNewChatButton();
- if (realBtn) {
- realBtn.click();
- setTimeout(syncLayout, 100);
- setTimeout(syncLayout, 300);
- }
+ openNewChat();
  });
 
  fabsWrap.appendChild(metaFab);
@@ -1770,6 +1765,60 @@
  );
  }) || null
  );
+ }
+
+ /** Przycisk nad listą, który ma nacisnąć nasz „Nowy czat”. WhatsApp zmienia jego nazwę i miejsce w stronie. */
+ function findNewChatTarget() {
+   const named = findTopNewChatButton();
+   if (named) return named;
+   const app = document.getElementById("app");
+   if (!app) return null;
+   const row = [];
+   for (const b of app.querySelectorAll('button, [role="button"], a, [tabindex]')) {
+     if (b.closest('#main, #pane-side, .wak-rail-col, [data-wak-lrf-rail], [role="listitem"], [role="row"], [role="dialog"]')) continue;
+     if (!b.querySelector("svg, [data-icon]") || b.querySelector('button, [role="button"], a, [tabindex]')) continue;
+     const r = b.getBoundingClientRect();
+     if (r.top < 0 || r.top + r.height / 2 > 72 || r.width < 18 || r.width > 72 || r.left < innerWidth * 0.5) continue;
+     const name = [b.getAttribute("aria-label"), b.title, b.getAttribute("data-icon"), ...Array.from(b.querySelectorAll("[data-icon]"), e => e.getAttribute("data-icon")), b.querySelector("svg title")?.textContent].join(" ").toLowerCase();
+     if (/nowy|nowa|\bnew\b|new-|compose|chat-plus|chat-add/.test(name)) return b;
+     if (!/menu|more|więcej|opcj|option|szukaj|search|filtr|filter/.test(name)) row.push({ b, x: r.left });
+   }
+   row.sort((p, q) => p.x - q.x);
+   return row.length ? row[row.length - 1].b : null;
+ }
+
+ let newChatTry = 0;
+ function openNewChat() {
+   const id = ++newChatTry, target = findNewChatTarget();
+   let opened = false;
+   const watch = new MutationObserver(list => {
+     opened ||= list.some(m => Array.from(m.addedNodes).some(n => n.nodeType === 1 && !/^wak-/.test(n.id || "") &&
+       (n.querySelector('input, [role="textbox"], [data-icon*="back"]') || n.getElementsByTagName("*").length > 60)));
+   });
+   watch.observe(document.body, { childList: true, subtree: true });
+   const steps = [];
+   if (target) steps.push(() => target.click(), () => {
+     const r = target.getBoundingClientRect(), at = { bubbles: true, cancelable: true, view: window, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+     target.dispatchEvent(new PointerEvent("pointerdown", { ...at, pointerType: "touch", isPrimary: true }));
+     target.dispatchEvent(new MouseEvent("mousedown", at));
+     target.dispatchEvent(new PointerEvent("pointerup", { ...at, pointerType: "touch", isPrimary: true }));
+     target.dispatchEvent(new MouseEvent("mouseup", at));
+     target.dispatchEvent(new MouseEvent("click", at));
+   });
+   // Skrót „Nowy czat” samego WhatsApp Web.
+   steps.push(() => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", code: "KeyN", keyCode: 78, which: 78, ctrlKey: true, altKey: true, bubbles: true, cancelable: true })));
+   const next = () => {
+     if (id !== newChatTry || opened || !steps.length) {
+       watch.disconnect();
+       if (id === newChatTry && !opened) try { window.WAk?.toast?.("WhatsApp nie otworzył nowego czatu. Dotknij plusa u góry."); } catch {}
+       return;
+     }
+     steps.shift()();
+     setTimeout(syncLayout, 100);
+     setTimeout(syncLayout, 300);
+     setTimeout(next, 550);
+   };
+   next();
  }
 
  function hasSideBySideSplit(el) {
@@ -4312,6 +4361,38 @@
      if (evName === "touchstart" || evName === "click") forceSendMessage();
    }, { capture: true, passive: false });
  });
+
+ // === 1b. KLAWIATURA ZOSTAJE PO WYSŁANIU ===
+ // Dotknięcie Wyślij przenosi fokus na przycisk, a wtedy Android chowa klawiaturę. Zatrzymujemy go w polu.
+ let composingWord = false, keepKbdUntil = 0;
+ document.addEventListener("compositionstart", e => { if (e.target === getComposeBox()) composingWord = true; }, true);
+ document.addEventListener("compositionend", () => { composingWord = false; }, true);
+ function refocusCompose(compose) {
+   const focus = window.__wakMefOrigFocus || window.__wakNativeFocus || HTMLElement.prototype.focus;
+   try { focus.call(compose, { preventScroll: true }); } catch {}
+ }
+ window.addEventListener("mousedown", e => {
+   if (!isChatModeNow() || activeEmojiEl) return;
+   const btn = e.target?.closest?.('#main footer button, #main footer [role="button"]');
+   const compose = btn && getComposeBox();
+   if (!compose || btn !== findRightActionBtn() || !isRealSendBtn(btn) || !hasComposeText() || !compose.contains(document.activeElement)) return;
+   e.preventDefault();
+   if (!isKeyboardOpenNow()) return;
+   keepKbdUntil = Date.now() + 700;
+   if (!composingWord) return;
+   // Zatwierdź podkreślone słowo, inaczej klawiatura dopisałaby je do następnej wiadomości.
+   const sel = getSelection(), range = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+   try { compose.blur(); } catch {}
+   refocusCompose(compose);
+   if (range && compose.contains(range.startContainer)) { sel.removeAllRanges(); sel.addRange(range); }
+ }, { capture: true, passive: false });
+ document.addEventListener("focusout", e => {
+   if (Date.now() > keepKbdUntil || e.target !== getComposeBox() || e.relatedTarget) return;
+   queueMicrotask(() => {
+     const compose = getComposeBox();
+     if (compose && !activeEmojiEl && Date.now() <= keepKbdUntil && (!document.activeElement || document.activeElement === document.body)) refocusCompose(compose);
+   });
+ }, true);
 
  // === 2. OCHRONA PO DŁUGIM PRZYTRZYMANIU: podniesienie palca NIE może zamykać nowo otwartego menu/reakcji ===
  ["pointerdown", "mousedown", "mouseup", "pointerup"].forEach(evName => {

@@ -229,7 +229,11 @@ class MainActivity : AppCompatActivity() {
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             scriptStore.hubPosition()?.let { (x, y) ->
                 wakFab.x = x.coerceIn(0f, (root.width - wakFab.width).coerceAtLeast(0).toFloat())
-                wakFab.y = y.coerceIn(0f, (root.height - wakFab.height).coerceAtLeast(0).toFloat())
+                // Above the message bar while typing, so it never covers the send button.
+                val typing = androidx.core.view.ViewCompat.getRootWindowInsets(root)
+                    ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
+                val free = root.height - wakFab.height - (if (typing) dp(68) else 0)
+                wakFab.y = y.coerceIn(0f, free.coerceAtLeast(0).toFloat())
             }
         }
 

@@ -232,3 +232,13 @@ Reported by the owner: notifications arrive only while WAk is open. Cause: WebVi
 - Own pictures for the ghost, the bin and the console (scripts only) and for the penguin (needs this APK: `WAk.setHubIcon` accepts one small PNG, kept in the app's private folder). Moving the icons, the green dot and the counter are unchanged. With Theme Studio off the penguin returns.
 - Hub → Powiadomienia has a separate **Dziennik nasłuchu** button with a copy option.
 - Checked on a mock page only; the real place of the top buttons is confirmed by the technical report if they do not change.
+
+## WAk 1.1.19 — typing without interruptions, working "Nowy czat"
+
+From a phone recording of 1.1.18:
+
+- **Keyboard closed after every message.** Tapping Send moved the cursor to the button and Android hid the keyboard. The cursor now stays in the box; an underlined word of the phone keyboard is confirmed first. Only the real Send button is affected and only while the box is in use (scripts only).
+- **The bottom "Nowy czat" did nothing.** It presses WhatsApp's own button, which was not recognised. It is now found by name, drawing or place, followed by a full tap and WhatsApp's own shortcut; if nothing opens, WAk says so (scripts only).
+- **Penguin over the send button.** With the keyboard open it stays above the message bar; its saved place does not change (needs this APK).
+- Theme Studio: an own icon for the clock next to the message box, and a penguin drawing for the penguin.
+- `scripts/test-typing.mjs` covers the page part; `phone-test` types on Android's own keyboard in a mock chat.

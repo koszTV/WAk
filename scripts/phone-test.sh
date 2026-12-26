@@ -9,10 +9,11 @@ adb shell am start -W -n com.wak.app/.MainActivity
 sleep 75
 adb logcat -d -b all -v time -s ActivityManager:I | grep -i "com.wak.app.*\(kill\|died\)\|\(kill\|died\).*com.wak.app" | tail -5
 adb shell am force-stop com.wak.app
+adb shell settings put secure show_ime_with_hard_keyboard 1
 adb logcat -c
 timeout 1500 adb logcat -b all -v time -s WAkTest:I AndroidRuntime:E DEBUG:F libc:F chromium:E cr_AwContents:W OpenGLRenderer:F HWUI:F lowmemorykiller:I &
 failed=0
-for name in ownPictureOnTheHubButton leavingAndReturningManyTimes minimisedPageKeepsRunning closedWindowKeepsListening lostPageProcessDoesNotCloseTheApp; do
+for name in keyboardStaysAfterSending ownPictureOnTheHubButton leavingAndReturningManyTimes minimisedPageKeepsRunning closedWindowKeepsListening lostPageProcessDoesNotCloseTheApp; do
   echo "=== $name"
   out="$(timeout 780 adb shell am instrument -w -e class "com.wak.app.BackgroundDeliveryTest#$name" com.wak.app.test/androidx.test.runner.AndroidJUnitRunner 2>&1)"
   echo "$out" | head -30
