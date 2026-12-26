@@ -53,7 +53,7 @@
     // Puste znaczy "jak kolor główny".
     send: { label: "Wyślij i mikrofon", hint: "Okrągły przycisk w rozmowie", base: "#21c063", from: "accent" },
     fab: { label: "Nowy czat na dole", hint: "Duży przycisk nad paskiem", base: "#21c063", from: "accent" },
-    top: { label: "Nowy czat u góry", hint: "Okrągły przycisk obok menu", base: "#21c063", from: "accent" },
+    top: { label: "Nowy czat u góry", hint: "Przycisk obok trzech kropek", base: "#21c063", from: "accent" },
     app: { label: "Tło aplikacji", hint: "Lista czatów i ustawienia", base: "#0b141a", max: 0.09 },
     bar: { label: "Górny i dolny pasek", hint: "Nagłówki i zakładki", base: "#0b141a", max: 0.09 },
     surface: { label: "Pola i panele", hint: "Wyszukiwarka i pole pisania", base: "#1f2c34", max: 0.09 },
@@ -84,8 +84,17 @@
     newchat: { label: "Nowy czat", at: "#wak-newchat-fab", size: 32, emoji: ["💬", "✏️", "➕", "🆕", "✨"] },
     chats: { label: "Zakładka Czaty", at: '#wak-bottom-nav [data-tab="chats"] .wbn-pill', size: 23, emoji: ["💬", "🏠", "📨", "🔥", "⭐"] },
     calls: { label: "Zakładka Połączenia", at: '#wak-bottom-nav [data-tab="calls"] .wbn-pill', size: 23, emoji: ["☎️", "🔔", "📲", "👋", "⭐"] },
-    me: { label: "Zakładka Ty", at: '#wak-bottom-nav [data-tab="profile"] .wbn-pill', size: 23, emoji: ["😎", "👤", "🐧", "👑", "⚙️"] }
+    me: { label: "Zakładka Ty", at: '#wak-bottom-nav [data-tab="profile"] .wbn-pill', size: 23, emoji: ["😎", "👤", "🐧", "👑", "⚙️"] },
+    listmore: { label: "Trzy kropki nad czatami", at: '[data-wak-th-i="listmore"]', emoji: ["⚙️", "🔧", "📋", "🍔", "⭐"] },
+    listnew: { label: "Nowy czat u góry", at: '[data-wak-th-i="listnew"]', emoji: ["💬", "✏️", "➕", "🆕", "✨"] },
+    // Ruchome ikony WAka. Kółko, kropka i licznik zostają, zmienia się sam obrazek.
+    ghost: { label: "Duszek (tryb ducha)", at: "#wak-ghost-btn", size: 28, float: true, emoji: ["🥷", "🕶️", "🙈", "💀", "🌙"] },
+    trash: { label: "Kosz (usunięte wiadomości)", at: "#wak-ad-fab", size: 26, float: true, emoji: ["♻️", "📦", "🗃️", "🧹", "👀"] },
+    console: { label: "Konsola", at: "#wak-con-btn", size: 20, float: true, emoji: ["🖥️", "🛠️", "🐞", "⚡", "📟"] },
+    hub: { label: "Pingwin (WAk Hub)", app: true, emoji: ["🐧", "🚀", "⭐", "🔥", "👑"] }
   };
+  /** Pingwina rysuje sama aplikacja, od wersji 1.1.18 przyjmuje własny obrazek. */
+  const hubReady = () => typeof window.WAk?.setHubIcon === "function";
   const ICON_KEYS = Object.keys(ICONS).map(k => "i_" + k);
   const IMAGE_ID = /^[a-z0-9]{8,24}$/;
   const DEFAULTS = Object.freeze({
@@ -526,7 +535,7 @@
     }
     if (t.icon) {
       // Kolor bywa ustawiony dopiero na samym rysunku ikony, więc obejmujemy też jej wnętrze.
-      const b = `${on} :is(#main header,#main footer,#side header) :is(button,[role="button"]):not(.wak-send-fab,#wak-newchat-fab,:has(span[title],img))`;
+      const b = `${on} :is(#main header,#main footer,#side header) :is(button,[role="button"]):not(.wak-send-fab,#wak-newchat-fab,[data-wak-th-i^="list"],:has(span[title],img))`;
       rules.push(`${b},${b} :is([data-icon],svg,svg *){color:${t.icon} !important}`, `${b} svg :is(path,circle,rect)[fill]:not([fill="none"]){fill:${t.icon} !important}`);
     }
 
@@ -545,10 +554,21 @@
     }
     if (fab) button(fab, ["#wak-newchat-fab", "#wak-calls-fab"]);
     if (top) button(top, ["[data-wak-th-top]"]);
+    // Nowszy WhatsApp rysuje te przyciski bez kółka, więc kolor dostaje sam rysunek.
+    for (const [slot, color] of [["listmore", t.icon], ["listnew", t.top || t.icon]]) {
+      const q = `${on} [data-wak-th-i="${slot}"][data-wak-th-plain]`;
+      if (color) rules.push(`${q},${q} :is([data-icon],span,svg,[data-wak-th-ink]){color:${color} !important}`, `${q} [data-wak-th-ink]{fill:${color} !important}`);
+    }
 
     for (const [name, info] of Object.entries(ICONS)) {
-      const url = iconUrl(t["i_" + name]);
+      const url = info.app ? "" : iconUrl(t["i_" + name]);
       if (!url) continue;
+      if (info.float) {
+        const q = `${on} ${info.at}`;
+        rules.push(`${q}{background-image:url("${url}") !important;background-size:${info.size}px ${info.size}px !important;background-position:center !important;background-repeat:no-repeat !important;font-size:0 !important}`);
+        if (name === "console") rules.push(`${q} > span:first-child{visibility:hidden !important;font-size:12px !important}`);
+        continue;
+      }
       // WAk pokazuje czasem Wyślij na przycisku mikrofonu, ten stan ma własny znacznik.
       const forced = '[data-wak-force-send="1"]', at = info.at || (name === "mic" ? `#main [data-wak-th-i="mic"]:not(${forced})` : `#main [data-wak-th-i="${name}"]`);
       const all = name === "send" ? [at, `#main [data-wak-th-i="mic"]${forced}`] : [at], size = info.size || 27;
@@ -582,8 +602,30 @@
     return rules.join("\n");
   }
 
+  let hubSent = null;
+  async function syncHub(theme) {
+    const value = theme.i_hub || "";
+    if (!hubReady() || value === hubSent) return;
+    const url = iconUrl(value);
+    if (value && !url) return; // obrazek jeszcze się wczytuje
+    hubSent = value;
+    let data = "";
+    if (value) {
+      try {
+        const img = new Image(), canvas = document.createElement("canvas");
+        img.src = url;
+        await img.decode();
+        canvas.width = canvas.height = 144;
+        canvas.getContext("2d").drawImage(img, 0, 0, 144, 144);
+        data = canvas.toDataURL("image/png");
+      } catch (_) { hubSent = null; return; }
+    }
+    if (hubSent === value) window.WAk.setHubIcon(data);
+  }
+
   let ownWall = false;
   function apply(theme) {
+    syncHub(theme);
     ownWall = images.has(theme.wall);
     const css = buildCss(theme);
     if (style.textContent !== css) style.textContent = css;
@@ -741,9 +783,28 @@
   new MutationObserver(() => {
     if (root.classList.contains("wak-th-on") && root.classList.contains("wak-mode-list")) markTop();
   }).observe(root, { attributes: true, attributeFilter: ["class"] });
+  const onScreen = q => Array.from(document.querySelectorAll(q)).some(el => el.offsetWidth);
+  function topSlot(btn) {
+    const drawing = Array.from(btn.querySelectorAll("[data-icon]"), e => e.getAttribute("data-icon")).join(" ") + " " + (btn.querySelector("svg title")?.textContent || "");
+    const all = `${btn.getAttribute("aria-label") || ""} ${btn.title || ""} ${btn.getAttribute("data-icon") || ""} ${drawing}`.toLowerCase();
+    if (/szukaj|search|filtr|filter/.test(all)) return "skip";
+    if (/nowy|nowa|\bnew\b|new-|compose|chat-plus|chat-add/.test(all)) return "listnew";
+    return /menu|więcej|more|opcje|options/.test(all) ? "listmore" : "";
+  }
+  /** Kolor dostają tylko jasne części rysunku. Ciemny plus na jasnym dymku ma zostać widoczny. */
+  function markInk(btn) {
+    if (btn.querySelector("[data-wak-th-ink]")) return;
+    const own = style.disabled;
+    style.disabled = true;
+    const light = Array.from(btn.querySelectorAll("svg :is(path,circle,rect,polygon)")).filter(el => {
+      const m = /^rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)/.exec(getComputedStyle(el).fill);
+      return m && (Number(m[1]) + Number(m[2]) + Number(m[3])) / 3 > 95;
+    });
+    style.disabled = own;
+    light.forEach(el => el.setAttribute("data-wak-th-ink", ""));
+  }
   function markTop(now) {
-    const old = document.querySelector("[data-wak-th-top]");
-    if (old && old.offsetWidth) return;
+    if (!now && onScreen('[data-wak-th-i="listnew"]') && onScreen('[data-wak-th-i="listmore"]')) return;
     if (!now && performance.now() - topAt < 500) {
       topTimer ||= setTimeout(() => { topTimer = 0; if (root.classList.contains("wak-th-on")) markTop(true); }, 520);
       return;
@@ -751,18 +812,43 @@
     topAt = performance.now();
     const app = document.getElementById("app");
     if (!app || (root.classList.contains("wak-v62") && !root.classList.contains("wak-mode-list"))) return;
-    for (const btn of app.querySelectorAll('button, [role="button"], a')) {
+    let circle = null;
+    const found = { listnew: null, listmore: null }, rest = [];
+    for (const btn of app.querySelectorAll('button, [role="button"], a, [tabindex]')) {
       if (btn.closest('#main, #pane-side, .wak-rail-col, [role="listitem"], [role="row"], [role="dialog"], .wak-hide-top-newchat')) continue;
       const b = btn.getBoundingClientRect();
-      if (b.top < 0 || b.bottom > 140 || b.width < 28 || b.width > 72 || b.left < innerWidth * 0.5 || !btn.querySelector("svg")) continue;
+      if (b.top < 0 || b.bottom > 140 || b.width < 20 || b.width > 72 || b.left < innerWidth * 0.5 || !btn.querySelector("svg, [data-icon]")) continue;
+      if (b.top + b.height / 2 < 72 && !btn.querySelector('button, [role="button"], a, [tabindex]')) {
+        const slot = topSlot(btn);
+        if (slot in found) found[slot] ||= btn; else if (!slot) rest.push(btn);
+      }
+      if (circle || b.width < 28) continue;
       for (const el of [btn, ...btn.querySelectorAll("div, span"), btn.parentElement]) {
         const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
         if (Math.abs(r.width - r.height) > 6 || r.width < 28 || r.width > 72 || !(alpha(cs.backgroundColor) > 0.5)) continue;
         if (parseFloat(cs.borderTopLeftRadius) < (cs.borderTopLeftRadius.endsWith("%") ? 40 : r.width * 0.4)) continue;
-        old?.removeAttribute("data-wak-th-top");
-        el.setAttribute("data-wak-th-top", "");
-        return;
+        circle = el;
+        break;
       }
+    }
+    // Bez nazwy decyduje miejsce: lewy to menu, prawy to nowy czat.
+    if (rest.length === 2 && !found.listnew && !found.listmore) {
+      rest.sort((x, y) => x.getBoundingClientRect().left - y.getBoundingClientRect().left);
+      [found.listmore, found.listnew] = rest;
+      rest.length = 0;
+    }
+    if (rest.length === 1 && !found.listnew !== !found.listmore) found[found.listnew ? "listmore" : "listnew"] = rest[0];
+    if (circle && !circle.hasAttribute("data-wak-th-top")) {
+      document.querySelector("[data-wak-th-top]")?.removeAttribute("data-wak-th-top");
+      circle.setAttribute("data-wak-th-top", "");
+    }
+    for (const [slot, btn] of Object.entries(found)) {
+      if (!btn) continue;
+      for (const el of document.querySelectorAll(`[data-wak-th-i="${slot}"]`)) if (el !== btn) { el.removeAttribute("data-wak-th-i"); el.removeAttribute("data-wak-th-plain"); }
+      const plain = !(circle && (circle.contains(btn) || btn.contains(circle)));
+      if (plain) markInk(btn);
+      if (btn.getAttribute("data-wak-th-i") !== slot) btn.setAttribute("data-wak-th-i", slot);
+      if (btn.hasAttribute("data-wak-th-plain") !== plain) btn.toggleAttribute("data-wak-th-plain", plain);
     }
   }
   let wallAt = 0, wallTimer = 0, wallOf = null;
@@ -799,7 +885,11 @@
     lines.push("wiersze: " + rows.length + " · oznaczone: " + (main?.querySelectorAll("[data-wak-th-b]").length || 0));
     if (main) {
       const kind = v => v === "none" ? "" : v.includes("url(") ? "obraz" : v.includes("gradient") ? "gradient" : "inne";
-      lines.push("górny przycisk: " + (document.querySelector("[data-wak-th-top]") ? "jest" : "brak"));
+      lines.push("góra listy: " + (Array.from(document.querySelectorAll('[data-wak-th-i^="list"]'), e => e.dataset.wakThI + (e.hasAttribute("data-wak-th-plain") ? "" : "/kółko")).join(",") || "brak"));
+      for (const pic of Array.from(document.querySelectorAll("#app svg")).filter(el => { const r = el.getBoundingClientRect(); return r.width && r.bottom < 72 && r.left > innerWidth * 0.5; }).slice(0, 5)) {
+        const box = pic.closest('button, [role="button"], a, [tabindex]') || pic.parentElement, r = box.getBoundingClientRect(), clean = v => (v || "").replace(/[^\w-]/g, "").slice(0, 30);
+        lines.push(` góra ${box.tagName.toLowerCase()}/${clean(box.getAttribute("role"))} ${Math.round(r.width)}x${Math.round(r.height)} x=${Math.round(r.left)} ${box.closest("header") ? "header" : "-"} ikona=${clean(pic.closest("[data-icon]")?.getAttribute("data-icon"))}|${clean(pic.querySelector("title")?.textContent)}`);
+      }
       lines.push("ikony: " + Array.from(main.querySelectorAll("[data-wak-th-i]"), e => e.dataset.wakThI).join(","));
       for (const el of [main, ...document.querySelectorAll("[data-wak-th-wall],[data-wak-th-photo],[data-wak-th-chat]")].slice(0, 12)) {
         const cs = getComputedStyle(el), r = el.getBoundingClientRect();
@@ -970,7 +1060,7 @@
     .line b{display:block;font-size:15.5px;font-weight:500}.line small{font-size:13px;opacity:.65}
     .count{background:var(--accent);color:var(--accent-t);border-radius:10px;min-width:20px;height:20px;font-size:12px;font-weight:700;display:grid;place-items:center;padding:0 6px}
     .round.new{background:var(--fab);color:var(--fab-t)}
-    .round.topnew{width:34px;height:34px;background:var(--top);color:var(--top-t)}.topnew svg{width:18px;height:18px}
+    .round.topnew{width:34px;height:34px;background:var(--top);color:var(--top-t)}.topnew svg{width:18px;height:18px}.round.topnew.plain{background-color:transparent;color:var(--plain)}.topnew.plain svg{width:22px;height:22px}
     .new{position:absolute;right:14px;bottom:10px;border-radius:15px}
     .nav{display:flex;background:var(--bar);padding:6px 0 7px;flex:none;border-top:1px solid rgba(255,255,255,.07)}
     .nav div{flex:1;display:grid;justify-items:center;font-size:11px;color:var(--icon)}
@@ -1088,9 +1178,10 @@
     back: "M19 12H5m6-6-6 6 6 6", video: "M3 7h11v10H3zM14 11l6-4v10l-6-4", phone: "M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z",
     more: "M12 5.5v.1M12 12v.1M12 18.5v.1", mic: "M12 4a2.5 2.5 0 0 0-2.5 2.5v5a2.5 2.5 0 0 0 5 0v-5A2.5 2.5 0 0 0 12 4zM6 11.5a6 6 0 0 0 12 0M12 17.5V21",
     play: "M8 5l11 7-11 7z", find: "M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12zm4.5 10.5L20 20", chat: "M4 5h16v11H9l-5 4z", user: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM5 20a7 7 0 0 1 14 0",
-    plus: "M12 5v14M5 12h14", smile: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM8.5 14.5a4.2 4.2 0 0 0 7 0M9 9.5v.1M15 9.5v.1", send: "M4 12l16-7-6 15-3-6.5zM11 13.5l4-4"
+    plus: "M12 5v14M5 12h14", newchat: "M4 5h16v12H8l-4 3zM12 8v6M9 11h6", ghost: "M5 20V11a7 7 0 0 1 14 0v9l-3-2-2 2-2-2-2 2-2-2zM9.5 10.5v.1M14.5 10.5v.1",
+    trash: "M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13", console: "M5 7l5 5-5 5M12 17h7", smile: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM8.5 14.5a4.2 4.2 0 0 0 7 0M9 9.5v.1M15 9.5v.1", send: "M4 12l16-7-6 15-3-6.5zM11 13.5l4-4"
   };
-  const GLYPH_OF = { back: "back", video: "video", call: "phone", more: "more", attach: "plus", emoji: "smile", mic: "mic", send: "send", newchat: "plus", chats: "chat", calls: "phone", me: "user" };
+  const GLYPH_OF = { back: "back", video: "video", call: "phone", more: "more", attach: "plus", emoji: "smile", mic: "mic", send: "send", newchat: "plus", chats: "chat", calls: "phone", me: "user", listmore: "more", listnew: "newchat", ghost: "ghost", trash: "trash", console: "console", hub: "user" };
   /** Ikona w podglądzie, którą można podmienić. */
   function iconPart(slot) {
     const svg = glyph(GLYPH_OF[slot], "ic", "i_" + slot + " icon");
@@ -1127,7 +1218,7 @@
         box("write", "chat", box("field", "surface", iconPart("attach"), iconPart("emoji"), make("span", {}, "Wpisz wiadomość")),
           make("div", { class: "round", "data-i": "mic", "data-k": "i_mic i_send send accent" }, glyph("mic")))),
       make("div", { "data-screen": "list" },
-        box("bar", "bar", box("who", "bar font", make("b", {}, "Czaty")), glyph("more", "ic", "icon"), box("round topnew", "top accent", glyph("plus"))),
+        box("bar", "bar", box("who", "bar font", make("b", {}, "Czaty")), iconPart("listmore"), make("div", { class: "round topnew", "data-i": "listnew", "data-k": "i_listnew top accent" }, glyph("newchat"))),
         box("find", "", box("field", "surface", glyph("find", "ic", "icon"), make("span", {}, "Wyszukaj"))),
         box("rows", "app", line("Ania", "Do zobaczenia jutro!", "2"), line("Bartek", "Wysłał zdjęcie"), line("Rodzina", "Mama: obiad o 14"), line("Celina", "Dzięki"), make("div", { class: "round new", "data-i": "newchat", "data-k": "i_newchat fab accent" }, glyph("plus"))),
         box("nav", "bar", nav("chats", "Czaty", true), nav("calls", "Połączenia"), nav("me", "Ty"))),
@@ -1157,7 +1248,7 @@
     if (!sample) return;
     const real = effective(draft), v = k => real[k] || seen[k] || (COLORS[k].from && draft[COLORS[k].from]) || (k === "bar" ? draft.app : "") || COLORS[k].base, wall = images.get(draft.wall);
     const soft = draft.accent ? mix(draft.accent, v("app"), 0.26) : "#103529";
-    const vars = { app: v("app"), bar: v("bar"), chat: v("chat"), surface: v("surface"), icon: v("icon"), accent: v("accent"), "accent-t": textOn(v("accent")),
+    const vars = { app: v("app"), bar: v("bar"), chat: v("chat"), surface: v("surface"), icon: v("icon"), accent: v("accent"), "accent-t": textOn(v("accent")), plain: draft.top || draft.icon || "#f1f5f7",
       ...Object.fromEntries(["send", "fab", "top"].flatMap(k => [[k, v(k)], [k + "-t", textOn(v(k))]])),
       soft, "soft-t": draft.accent ? mix(draft.accent, "#ffffff", 0.35) : "#d9fdd3", in: v("in"), "in-t": textOn(v("in")), out: v("out"), "out-t": textOn(v("out")),
       r: (draft.radius ?? 8) + "px", k: draft.scale / 100, pattern: draft.pattern && !wall ? 0.07 : 0,
@@ -1168,6 +1259,7 @@
         el.dataset.i = openIcon === "send" ? "send" : "mic";
         el.replaceChildren(glyph(el.dataset.i));
       }
+      if (el.matches(".topnew")) el.classList.toggle("plain", !!document.querySelector('[data-wak-th-i="listnew"][data-wak-th-plain]'));
       const url = iconUrl(draft["i_" + el.dataset.i]);
       el.classList.toggle("own", !!url);
       el.style.backgroundImage = url ? `url("${url}")` : "";
@@ -1379,7 +1471,8 @@
       draft.wall ? null : toggle("pattern", "Wzorek w tle rozmowy", draft.pattern ? "Włączony" : "Wyłączony", draft.pattern, () => preview({ pattern: !draft.pattern }))
     ].filter(Boolean),
     icons: () => [make("p", { class: "note" }, "Dotknij przycisku, który chcesz zmienić. Kolor zwykłych ikon ustawisz w zakładce Kolory."),
-      ...Object.keys(ICONS).flatMap(iconRow), make("p", { class: "note" }, "Ikonka się nie zmienia? Skopiuj raport i wyślij go do poprawki."), reportButton()],
+      ...Object.keys(ICONS).filter(k => !ICONS[k].app || hubReady()).flatMap(iconRow),
+      hubReady() ? null : make("p", { class: "note" }, "Pingwina zmienisz po zainstalowaniu WAk 1.1.18."), make("p", { class: "note" }, "Ikonka się nie zmienia? Skopiuj raport i wyślij go do poprawki."), reportButton()].filter(Boolean),
     bubbles: () => scope === "chat" ? ["out", "in"].flatMap(colorRow) : ["out", "in"].flatMap(colorRow).concat(
       make("h3", {}, "Zaokrąglenie dymków"),
       slider("Rogi", draft.radius ?? 8, 0, 24, 1, " px", v => preview({ radius: v })),

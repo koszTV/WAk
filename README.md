@@ -225,3 +225,10 @@ Reported by the owner: notifications arrive only while WAk is open. Cause: WebVi
 - **Texts:** media labels instead of thumbnail data, the sender in groups, no service entries, no empty text for a message that is still being decrypted, no duplicates from the browser and list fallbacks, and muted chats stay quiet there too.
 - **Dziennik nasłuchu** in the same panel lists pauses and restarts (times only, no names or texts).
 - `phone-test` (manual run of the workflow with the option enabled) checks this on Android emulators with the WhatsApp Web login page. An ordinary WebView stopped after 5 minutes, the WAk page kept running for the whole 7 minutes. No account is used, so delivery of real messages is not covered. Force stop in Android settings still turns everything off until WAk is opened.
+
+## WAk 1.1.18 — the top buttons and floating icons can be changed
+
+- WhatsApp now draws the menu and new-chat buttons above the chat list without a green circle, so the colour "Nowy czat u góry" found nothing to paint and the three dots were not on the list at all. They are recognised by name, by drawing and finally by place. Colours: **Ikony** and **Nowy czat u góry**; own pictures in the **Ikony** tab. Only the light part of a drawing is painted, so the plus stays visible.
+- Own pictures for the ghost, the bin and the console (scripts only) and for the penguin (needs this APK: `WAk.setHubIcon` accepts one small PNG, kept in the app's private folder). Moving the icons, the green dot and the counter are unchanged. With Theme Studio off the penguin returns.
+- Hub → Powiadomienia has a separate **Dziennik nasłuchu** button with a copy option.
+- Checked on a mock page only; the real place of the top buttons is confirmed by the technical report if they do not change.

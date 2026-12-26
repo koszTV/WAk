@@ -92,7 +92,7 @@ class MainActivity : AppCompatActivity() {
     private var notificationBridgeReady = false
     private var pendingNotificationChat: String? = null
 
-    private var hubButton: View? = null
+    private var hubButton: ImageButton? = null
     private val restoreHubButton = Runnable { setHubButtonCovered(false) }
     private val bgHandler = Handler(Looper.getMainLooper())
     private var isAppInBackground = false
@@ -225,6 +225,7 @@ class MainActivity : AppCompatActivity() {
         val wakFab = createFloatingButton()
         root.addView(wakFab)
         hubButton = wakFab
+        showHubIcon()
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             scriptStore.hubPosition()?.let { (x, y) ->
                 wakFab.x = x.coerceIn(0f, (root.width - wakFab.width).coerceAtLeast(0).toFloat())
@@ -546,6 +547,24 @@ class MainActivity : AppCompatActivity() {
         webView.evaluateJavascript(wrapped, null)
     }
 
+    private fun hubIconFile() = java.io.File(filesDir, "hub-icon.png")
+
+    private fun isSmallPicture(bytes: ByteArray): Boolean {
+        val size = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
+        return size.outWidth in 1..512 && size.outHeight in 1..512
+    }
+
+    /** The picture belongs to the look editor; with the editor off the penguin comes back. */
+    private fun showHubIcon() {
+        val button = hubButton ?: return
+        val editor = scriptStore.loadRemotePluginsCatalog().firstOrNull { it.file == "theme-studio.js" }
+        val allowed = !callCompatibilityRestricted && !scriptStore.isSafeMode() && (editor == null || scriptStore.isRemotePluginEnabled(editor))
+        val bytes = if (allowed) runCatching { hubIconFile().takeIf { it.length() in 1..300_000L }?.readBytes() }.getOrNull() else null
+        val picture = bytes?.takeIf { isSmallPicture(it) }?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
+        if (picture != null) button.setImageBitmap(picture) else button.setImageResource(R.drawable.ic_wak_fab)
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     private fun createFloatingButton(): ImageButton {
         val sizePx = dp(44)
@@ -853,11 +872,6 @@ class MainActivity : AppCompatActivity() {
                         "\nWykryte zdarzenia: " + data.optInt("candidates").coerceAtLeast(0))
             }
         }
-        val journal = BackgroundJournal.read(this)
-        content.addView(android.widget.TextView(this).apply {
-            text = "\nDziennik nasłuchu:\n" + (if (journal.isEmpty()) "brak przerw i restartów" else journal.reversed().joinToString("\n"))
-            textSize = 12f
-        })
         val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Powiadomienia")
             .setView(DialogContentScroll(this).apply { addView(content) })
@@ -869,6 +883,7 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener { dialog.dismiss(); run() }
             })
         }
+        action("Dziennik nasłuchu") { showBackgroundJournal() }
         if (KeepAliveService.backgroundEnabled(this)) {
             if (!unrestricted) action("Zezwól na pracę bez oszczędzania baterii") { askBatteryExemption() }
             action("Wyłącz pracę w tle") {
@@ -900,6 +915,20 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         }
         dialog.show()
+    }
+
+    private fun showBackgroundJournal() {
+        val lines = BackgroundJournal.read(this).reversed()
+        val text = if (lines.isEmpty()) "Brak przerw i restartów. Tak ma być." else lines.joinToString("\n")
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Dziennik nasłuchu")
+            .setMessage(text + "\n\n„Przerwa” znaczy, że telefon uśpił WAka na ten czas. „Wznawiam nasłuch” to zwykły start po aktualizacji albo restarcie.")
+            .setNegativeButton("Zamknij", null)
+            .setPositiveButton("Kopiuj") { _, _ ->
+                (getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager)
+                    ?.setPrimaryClip(android.content.ClipData.newPlainText("Dziennik nasłuchu", text))
+                Toast.makeText(this, "Skopiowano", Toast.LENGTH_SHORT).show()
+            }.show()
     }
 
     /** One question, once; later only from the Hub. */
@@ -1010,6 +1039,21 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun offerCalls() {
             runOnUiThread { offerCallMode() }
+        }
+
+        /** Theme Studio: own picture on the floating button, or an empty text for the penguin. */
+        @JavascriptInterface
+        fun setHubIcon(dataUrl: String?) {
+            val data = dataUrl.orEmpty()
+            val prefix = "data:image/png;base64,"
+            if (data.length > 400_000 || (data.isNotEmpty() && !data.startsWith(prefix))) return
+            val bytes = if (data.isEmpty()) null
+                else runCatching { android.util.Base64.decode(data.removePrefix(prefix), android.util.Base64.DEFAULT) }.getOrNull() ?: return
+            if (bytes != null && !isSmallPicture(bytes)) return
+            runOnUiThread {
+                runCatching { if (bytes == null) hubIconFile().delete() else hubIconFile().writeBytes(bytes) }
+                showHubIcon()
+            }
         }
 
         @JavascriptInterface

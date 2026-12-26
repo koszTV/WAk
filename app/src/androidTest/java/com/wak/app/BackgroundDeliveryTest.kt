@@ -128,6 +128,20 @@ class BackgroundDeliveryTest {
         log("RESULT closed 3 min: service kept listening and handed the page back")
     }
 
+    @Test fun ownPictureOnTheHubButton() {
+        val button = MainActivity::class.java.getDeclaredField("hubButton").apply { isAccessible = true }.get(activity) as android.widget.ImageButton
+        fun own(): Boolean { var result = false; main { result = button.drawable is android.graphics.drawable.BitmapDrawable }; return result }
+        assertFalse(own())
+        js(page(activity), "WAk.setHubIcon('data:text/html;base64,PGI+');WAk.setHubIcon('data:image/png;base64,AAAA')")
+        SystemClock.sleep(1500L)
+        assertFalse("not a picture", own())
+        js(page(activity), "(()=>{const c=document.createElement('canvas');c.width=c.height=144;c.getContext('2d').fillRect(9,9,99,99);WAk.setHubIcon(c.toDataURL('image/png'))})()")
+        until(10, "own picture") { own() }
+        js(page(activity), "WAk.setHubIcon('')")
+        until(10, "penguin back") { !own() }
+        log("RESULT hub button: own picture set and removed, other data refused")
+    }
+
     @Test fun lostPageProcessDoesNotCloseTheApp() {
         val monitor = instrumentation.addMonitor(MainActivity::class.java.name, null, false)
         main { page(activity).loadUrl("chrome://crash") }

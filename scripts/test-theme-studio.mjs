@@ -188,7 +188,31 @@ localStorage.setItem(KEY, '{"theme":{"out":"red;}body{display:none","app":"#ffff
     const smallFile = new File([await new Promise(ok => small.toBlob(ok))], 'i.png', { type: 'image/png' });
     open(); tap('[data-tab=icons]'); tap('[data-slot=newchat]'); give('[data-act=icon-file]', smallFile); await until(() => pic('#wak-newchat-fab').includes('blob:'), 'own icon on the bottom button');
     const seenIcon = new Image(); seenIcon.src = pic('#wak-newchat-fab').slice(5, -2); await seenIcon.decode(); const look = document.createElement('canvas').getContext('2d'); look.drawImage(seenIcon, 0, 0);
-    check(look.getImageData(12, 72, 1, 1).data[3] > 200 && look.getImageData(72, 10, 1, 1).data[3] === 0, 'empty margins not cropped'); tap('[data-act=cancel]'); greens.remove(); fabEl.remove(); act.className = ''; document.documentElement.classList.remove('wak-mode-list');
+    check(look.getImageData(12, 72, 1, 1).data[3] > 200 && look.getImageData(72, 10, 1, 1).data[3] === 0, 'empty margins not cropped'); tap('[data-act=cancel]'); greens.remove(); fabEl.remove(); act.className = '';
+
+    // Newer WhatsApp: both top buttons are plain white drawings without a circle (phone screenshot of 1.1.17).
+    const tops = document.createElement('div'); tops.id = 'tops'; tops.style.cssText = 'position:fixed;top:14px;right:10px;display:flex;gap:8px;color:#fff';
+    const plainBtn = (id, label, inner) => '<button id="' + id + '" aria-label="' + label + '" style="width:40px;height:40px;background:none;border:0;color:#fff"><span><svg width="24" height="24" viewBox="0 0 24 24">' + inner + '</svg></span></button>';
+    tops.innerHTML = plainBtn('tm', 'Menu', '<path id="tmi" fill="currentColor" d="M10 2h4v4h-4z"/>') + plainBtn('tn', 'Nowy czat', '<path id="tni" fill="currentColor" d="M1 1h20v20H1z"/><path id="tnp" fill="#0b141a" d="M8 8h6v6H8z"/>');
+    document.getElementById('app').prepend(tops);
+    const floats = ['wak-ghost-btn', 'wak-ad-fab', 'wak-con-btn'].map(id => { const b = document.createElement(id === 'wak-con-btn' ? 'div' : 'button'); b.id = id; b.style.cssText = 'position:fixed;left:5px;top:300px;width:42px;height:42px;font-size:20px'; b.innerHTML = '<span>x</span><i style="font-size:10px">9</i>'; document.body.append(b); return b; });
+    const hub = []; window.WAk.setHubIcon = v => hub.push(v);
+    await wait(700); open(); tap('[data-tab=colors]'); paintIt('icon', '#facc15'); await until(() => document.querySelector('#tn[data-wak-th-plain]'), 'plain top buttons not found');
+    check(css('#tmi', 'fill') === 'rgb(250, 204, 21)' && css('#tni', 'fill') === 'rgb(250, 204, 21)', 'icon colour on the top buttons');
+    paintIt('top', '#38bdf8'); check(css('#tni', 'fill') === 'rgb(56, 189, 248)' && css('#tmi', 'fill') === 'rgb(250, 204, 21)', 'own colour of the new chat button');
+    check(css('#tnp', 'fill') === 'rgb(11, 20, 26)' && css('#tn', 'backgroundColor') === 'rgba(0, 0, 0, 0)', 'the plus must stay visible');
+    tap('[data-tab=icons]'); const emo = (slot, sign) => { tap('[data-slot=' + slot + ']'); tap('[aria-label="Ikonka ' + sign + '"]'); };
+    emo('listmore', '⚙️'); emo('listnew', '✏️'); check(pic('#tm').startsWith('url(') && pic('#tn').startsWith('url(') && css('#tn > span', 'opacity') === '0', 'own icons on the top buttons');
+    emo('ghost', '🥷'); emo('trash', '📦'); emo('console', '⚡'); check(floats.every(b => pic('#' + b.id).startsWith('url(') && getComputedStyle(b).fontSize === '0px') && css('#wak-ad-fab i', 'fontSize') === '10px', 'own icons on the floating buttons');
+    emo('hub', '🚀'); await until(() => hub.at(-1)?.startsWith('data:image/png;base64,'), 'picture for the app button'); const sent = hub.length;
+    tap('[data-act=save]'); await wait(200); check(hub.length === sent, 'the same picture sent again');
+    open(); tap('[data-tab=themes]'); text('Jak w WhatsAppie'); tap('[data-act=save]'); await until(() => hub.at(-1) === '', 'penguin not restored');
+    check(pic('#tm') === 'none' && pic('#wak-ghost-btn') === 'none' && css('#tni', 'fill') === 'rgb(255, 255, 255)', 'top or floating buttons not restored');
+    // The same buttons without any name: the place decides.
+    tops.querySelectorAll('button').forEach(b => { b.removeAttribute('aria-label'); b.removeAttribute('data-wak-th-i'); b.removeAttribute('data-wak-th-plain'); }); await wait(600);
+    open(); tap('[data-tab=icons]'); emo('listmore', '⚙️'); await until(() => pic('#tm').startsWith('url('), 'unnamed menu button'); check(document.querySelector('#tn').dataset.wakThI === 'listnew', 'unnamed new chat button'); tap('[data-act=cancel]');
+    delete window.WAk.setHubIcon; open(); tap('[data-tab=icons]'); check(!ui().querySelector('[data-slot=hub]') && ui().textContent.includes('1.1.18'), 'app button offered in an older APK'); tap('[data-act=cancel]');
+    tops.remove(); floats.forEach(b => b.remove()); document.documentElement.classList.remove('wak-mode-list');
 
     // One conversation with its own look.
     let active = { id: { _serialized: '48123456789@c.us' }, formattedTitle: 'Ola' }; const all = [active, { id: { _serialized: '1-2@g.us' }, formattedTitle: 'Praca' }];
