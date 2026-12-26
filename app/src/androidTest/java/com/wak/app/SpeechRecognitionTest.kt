@@ -80,8 +80,9 @@ class SpeechRecognitionTest {
                 var state = ""
                 until(420, "text of voice$i: $state") {
                     state = text(js(page, "(() => { const r = document.getElementById('wak-voice-plus')?.shadowRoot; return r ? r.querySelector('[data-act=copy]').hidden + '|' + r.querySelector('.read').textContent : 'no bar'; })()"))
-                    state.startsWith("false|") || state.contains("Nie ")
+                    state.startsWith("false|") || state.contains("Nie ") || state.contains("pamięci")
                 }
+                assertTrue(state, state.startsWith("false|"))
                 val heard = text(js(page, "document.getElementById('wak-voice-plus').shadowRoot.querySelector('.read p').textContent"))
                 log("said : $said"); log("heard: $heard  (${(SystemClock.elapsedRealtime() - started) / 1000}s on the emulator)")
                 wrong += distance(words(said), words(heard)); count += words(said).size

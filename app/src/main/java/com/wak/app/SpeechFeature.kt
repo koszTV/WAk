@@ -47,28 +47,30 @@ internal class SpeechFeature(private val activity: MainActivity, private val web
         if (ready != null) { send("model", percent = 100); return }
         if (askAboutDownload()) return
         val mobile = activity.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered != false
+        val big = SpeechToText.bigEnough(app)
         ask(MaterialAlertDialogBuilder(activity)
             .setTitle("Tekst z głosówek")
             .setMessage("WAk zamieni głosówkę na tekst w samym telefonie. Nagranie nigdzie nie jest wysyłane.\n\nTrzeba raz pobrać plik rozpoznawania mowy z serwisu Hugging Face:\n\n" +
-                "• Dokładny, ${exact.megabytes} MB: myli około jednego słowa na dwanaście, ale liczy kilka razy dłużej.\n\n" +
+                (if (big) "• Dokładny, ${exact.megabytes} MB: myli około jednego słowa na dwanaście, ale liczy kilka razy dłużej.\n\n" else "") +
                 "• Szybki, ${fast.megabytes} MB: myli około jednego słowa na pięć." +
                 (if (mobile) "\n\nUwaga: używasz teraz internetu komórkowego. Lepiej włącz Wi-Fi." else ""))
             .setNeutralButton("Nie teraz", null)
             .setNegativeButton("Szybki") { _, _ -> download(fast) }
-            .setPositiveButton("Dokładny") { _, _ -> download(exact) })
+            .apply { if (big) setPositiveButton("Dokładny") { _, _ -> download(exact) } })
     }
 
     /** UI thread. Change or delete the file. */
     fun manage() {
         if (!usable() || askAboutDownload()) return
         val now = ready ?: return offer()
-        val other = if (now === exact) fast else exact
+        val other = if (now === exact) fast else exact.takeIf { SpeechToText.bigEnough(app) }
         ask(MaterialAlertDialogBuilder(activity)
             .setTitle("Rozpoznawanie mowy")
-            .setMessage("Masz plik: ${now.name}, ${now.megabytes} MB.\n\nMożesz pobrać drugi (${other.name}, ${other.megabytes} MB), wtedy obecny zostanie usunięty. Po usunięciu pliku głosówki działają dalej, tylko bez zamiany na tekst.")
+            .setMessage("Masz plik: ${now.name}, ${now.megabytes} MB.\n\n" +
+                (if (other != null) "Możesz pobrać drugi (${other.name}, ${other.megabytes} MB), wtedy obecny zostanie usunięty. " else "") + "Po usunięciu pliku głosówki działają dalej, tylko bez zamiany na tekst.")
             .setNeutralButton("Zamknij", null)
             .setNegativeButton("Usuń plik") { _, _ -> engine.stop(); listOf(fast, exact).forEach { it.remove() }; send("model", percent = -1); toast("Usunięto") }
-            .setPositiveButton("Pobierz: ${other.name}") { _, _ -> download(other) })
+            .apply { if (other != null) setPositiveButton("Pobierz: ${other.name}") { _, _ -> download(other) } })
     }
 
     private fun askAboutDownload(): Boolean {

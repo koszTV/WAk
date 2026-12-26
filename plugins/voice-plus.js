@@ -180,7 +180,7 @@
   // ------------------------------------------------------------- tekst z głosówki
   const texts = new Map(); // tylko w pamięci, do zamknięcia WAka
   let opened = "", job = "", waiting = "", loading = -1, since = 0;
-  const ERRORS = { long: "Ta głosówka jest za długa. Limit to 15 minut.", memory: "Za mało wolnej pamięci. Zamknij inne aplikacje i spróbuj ponownie.",
+  const ERRORS = { long: "Ta głosówka jest za długa. Limit to 15 minut.", memory: "Za mało wolnej pamięci. Zamknij inne aplikacje albo wybierz szybki plik w ustawieniach głosówek.",
     open: "Plik rozpoznawania nie działa. Usuń go w ustawieniach głosówek i pobierz ponownie.", source: "Nie udało się odczytać tej głosówki.", call: "Podczas rozmowy nie zamieniam na tekst." };
 
   // Strona może zwolnić adres nagrania zaraz po wczytaniu, więc kilka ostatnich zostaje pod ręką.

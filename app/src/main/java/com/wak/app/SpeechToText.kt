@@ -77,14 +77,19 @@ internal class SpeechToText(context: Context, private val model: () -> SpeechMod
 
     private fun free() { if (handle != 0L) SpeechNative.close(handle); handle = 0L; loaded = "" }
 
-    private fun roomInMemory(model: SpeechModel): Boolean {
-        val info = ActivityManager.MemoryInfo()
-        (app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
-        return !info.lowMemory && info.availMem > model.bytes * 3 / 2 + 300_000_000L
-    }
+    private fun roomInMemory(model: SpeechModel): Boolean = memory(app).let { !it.lowMemory && it.availMem > needed(model.bytes) }
 
     companion object {
         const val RATE = 16_000
+
+        private fun memory(context: Context) = ActivityManager.MemoryInfo().also {
+            (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it)
+        }
+        /** Free memory before a model is opened. With less, Android starts closing things, the WhatsApp page among them (seen on a 4 GB emulator). */
+        fun needed(bytes: Long) = bytes * 2 + 500_000_000L
+        /** The big model only for phones sold as 6 GB or more. */
+        fun bigEnough(total: Long) = total > 5_200_000_000L
+        fun bigEnough(context: Context) = bigEnough(memory(context).totalMem)
         const val MAX_SECONDS = 15 * 60
         private const val MAX_BYTES = MAX_SECONDS * RATE * 2
 

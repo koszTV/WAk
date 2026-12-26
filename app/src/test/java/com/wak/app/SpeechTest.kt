@@ -70,6 +70,12 @@ class SpeechTest {
         assertEquals("Zażół", SpeechToText.tidy(cut))
     }
 
+    @Test fun bigModelNeedsABigPhone() {
+        assertFalse(SpeechToText.bigEnough(3_900_000_000L))
+        assertTrue(SpeechToText.bigEnough(5_600_000_000L)) // what Android reports on a 6 GB phone
+        assertTrue(SpeechToText.needed(574_041_195L) in 1_500_000_000L..1_800_000_000L)
+    }
+
     @Test fun asManyThreadsAsGoodCores() {
         fun phone(vararg speeds: Int) = temp.newFolder().also { root ->
             speeds.forEachIndexed { i, v -> File(root, "cpu$i/cpufreq").apply { mkdirs() }.let { File(it, "cpuinfo_max_freq").writeText("$v\n") } }

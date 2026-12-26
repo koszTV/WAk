@@ -261,6 +261,7 @@ New optional add-on `voice-plus.js`, on by default; settings in WAk Hub under "U
 - "Tekst" on the Voice+ bar turns the message being played into text. The page decodes the recording to 16 kHz samples and hands them to the app; whisper.cpp (MIT, pinned commit, `app/src/main/cpp`) recognises them on the phone. Nothing is uploaded; samples and texts stay in memory and are gone when WAk closes.
 - The model is fetched once, only after a native question that names the size and warns about mobile data. Fixed revision, SHA-256 checked, broken downloads continue, kept out of backups, removable.
 - Two models, measured on 40 public Polish recordings (FLEURS) squeezed to 16 kbit/s Opus: "Szybki" (190 MB) 20 % wrong words, "Dokładny" (574 MB) 8 % and about four times slower.
+- The accurate model is offered only on phones with 6 GB of memory or more, and is not opened when little memory is free: on a 4 GB emulator it starved the WhatsApp page.
 - Options: text straight away for every voice message; other languages. Limit 15 minutes. View-once messages are never read; nothing runs during a call.
 - Release APKs contain arm64 only. x86_64 is built for the emulator tests, `SpeechRecognitionTest` goes the whole way from an Ogg/Opus recording in the page to the text.
 - Speed on the owner's phone is not measured yet; the bar shows how long each message took.
