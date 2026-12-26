@@ -12,7 +12,13 @@ ROOT, FROM = bench.ROOT, bench.HUB + "ggerganov/whisper.cpp/resolve/main/"
 tool, quantize, model = sys.argv[1:]
 
 path = ROOT / f"ggml-{model}.bin"
-if model.endswith("q4_0"):
+if model.endswith("-here"):  # rewritten the way the phone does it
+    source = ROOT / f"ggml-{model[:-5]}.bin"
+    urllib.request.urlretrieve(FROM + source.name, source)
+    began = time.time()
+    subprocess.run([tool, "--convert", source, path], check=True)
+    print(f"rewritten in {time.time() - began:.0f}s")
+elif model.endswith("q4_0"):
     full = ROOT / "full.bin"
     urllib.request.urlretrieve(FROM + f"ggml-{model[:-5]}.bin", full)
     subprocess.run([quantize, full, path, "q4_0"], check=True, capture_output=True)
@@ -22,9 +28,9 @@ else:
 print(path.name, path.stat().st_size, "bytes")
 hint = ROOT / "hint.txt"
 hint.write_text("")
-clips = bench.samples(16)
+clips = bench.samples(40)
 seconds = sum(d for *_, d in clips)
-for beam, window in ((5, 0), (2, 0), (1, 0), (1, 1200)):
+for beam, window in ((5, 0), (1, 0)):
     env = dict(os.environ, WAK_BEAM=str(beam), WAK_WINDOW=str(window))
     began = time.time()
     heard = subprocess.run([tool, path, hint, "4", *[w for w, *_ in clips]], capture_output=True, text=True, errors="replace", check=True, env=env).stdout.splitlines()

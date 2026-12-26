@@ -10,10 +10,10 @@ import java.io.File
 internal class PluginStorage(private val folder: File) {
     @Synchronized fun get(name: String): String {
         if (!NAME.matches(name)) return ""
-        val file = AtomicFile(File(folder, "$name.json"))
+        val target = File(folder, "$name.json")
         // An empty answer means "nothing yet". A file that cannot be read must not look like that.
-        if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) return ""
-        return runCatching { file.readFully().toString(Charsets.UTF_8) }.getOrDefault("unreadable")
+        if (!target.exists() && !File(target.path + ".bak").exists()) return ""
+        return runCatching { AtomicFile(target).readFully().toString(Charsets.UTF_8) }.getOrDefault("unreadable")
     }
 
     @Synchronized fun set(name: String, value: String): Boolean {
