@@ -5,7 +5,7 @@ set -u
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk || exit 1
 adb install -r -g app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk || exit 1
 adb logcat -c
-timeout 1500 adb logcat -v time -s WAkTest:I AndroidRuntime:E ActivityManager:W &
+timeout 1500 adb logcat -v time -s WAkTest:I AndroidRuntime:E &
 failed=0
 for name in minimisedPageKeepsRunning closedWindowKeepsListening lostPageProcessDoesNotCloseTheApp; do
   echo "=== $name"
