@@ -275,6 +275,7 @@
     },
     check,
     sensor: () => sensed,
+    calm: () => calm?.matches === true,
     state: () => ({ kind: config?.kind || null, running: !!frame, quality, low, loud })
   };
   Object.defineProperty(window, "__wakLive", { value: Object.freeze(api) });

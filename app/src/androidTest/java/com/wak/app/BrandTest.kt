@@ -114,6 +114,10 @@ class BrandTest {
 
     /** Animations behind the messages on a real WebView: they move, stay below the bubbles and rest in the list. */
     @Test fun liveWallpaperMoves() {
+        // The emulator runs without animations, and then the picture rightly stands still.
+        fun scale(v: String) { for (n in listOf("animator_duration_scale", "transition_animation_scale", "window_animation_scale")) instrumentation.uiAutomation.executeShellCommand("settings put global $n $v").close(); SystemClock.sleep(1500L) }
+        assertEquals("true", js("matchMedia('(prefers-reduced-motion: reduce)').matches"))
+        scale("1")
         val mock = """<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>body{margin:0}#app>div,.ws{display:flex;height:100vh;flex:1}.rail{width:64px}.col{height:100%;flex:0 0 40%}.r{flex:1}footer button{width:52px;height:52px}</style></head><body><div id="app"><div>
             <header class="rail"><button aria-label="Czaty" aria-selected="true"><span data-icon="chats"></span></button><button aria-label="Połączenia"><span data-icon="calls"></span></button><button aria-label="Ustawienia"><span data-icon="settings"></span></button></header><div class="ws"><div class="col"><div id="side"><header>WhatsApp</header><div id="pane-side"><div role="listitem">Ola</div></div></div></div>
             <template><div class="col r"><div id="main" style="display:flex;flex-direction:column;height:100%"><header style="height:60px"><div role="button"><span title="Ola">Ola</span></div></header><div role="application" style="flex:1"><div role="row"><div data-id="false_1@c.us_A">Hej</div></div></div>
@@ -126,6 +130,7 @@ class BrandTest {
         until(30, "mock chat") { js("document.documentElement.classList.contains('wak-mode-chat') && !!document.getElementById('main')") == "true" }
         log("device: battery ${js("typeof navigator.getBattery")} orientation ${js("'ondeviceorientation' in window")} ratio ${js("devicePixelRatio")} calm ${js("matchMedia('(prefers-reduced-motion: reduce)').matches")}")
         val editor = "document.getElementById('wak-theme-studio-host').shadowRoot"
+        until(20, "animations allowed") { js("__wakLive.calm()") == "false" }
         for (kind in listOf("rain", "snow", "stars", "aurora")) {
             js("__wakHubTools['live-wallpaper.js']()"); SystemClock.sleep(600L)
             js("$editor.querySelector('[data-live=$kind]').click()"); SystemClock.sleep(1200L)
@@ -142,6 +147,7 @@ class BrandTest {
         }
         js("__wakHandleBack()")
         until(15, "rests in the list") { js("__wakLive.state().running") == "false" }
+        scale("0")
         js("localStorage.removeItem('wak_theme_studio_v1');indexedDB.deleteDatabase('wak_theme_images')")
         log("RESULT live wallpaper: four effects move behind the messages and rest in the list")
     }

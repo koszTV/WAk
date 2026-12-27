@@ -19,6 +19,7 @@ let frames = 0; setInterval(() => { const now = [...queue.values()]; queue = new
 const battery = Object.assign(new EventTarget(), { level: 0.9, charging: false }); navigator.getBattery = async () => battery;
 let hidden = 'visible'; Object.defineProperty(document, 'visibilityState', { get: () => hidden });
 window.toasts = []; window.WAk = { toast: t => toasts.push(t), hubTools: () => true };
+const media = Object.assign(new EventTarget(), { matches: false }), realMedia = window.matchMedia.bind(window); window.matchMedia = q => q.includes('reduced-motion') ? media : realMedia(q);
 const chat = { id: { _serialized: '1@c.us' }, formattedTitle: 'Ola', msgs: { getModelsArray: () => [] } };
 window.require = n => { if (n === 'WAWebCollections') return { Chat: { getActive: () => chat, getModelsArray: () => [chat] }, Msg: { get: id => id === 'V' ? { waveform: new Uint8Array([0, 0, 0, 0, 100, 100, 100, 100]) } : null } }; throw Error('missing'); };
 const ink = host => { const c = host.shadowRoot.querySelector('canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 8) n++; return n; };
@@ -49,6 +50,9 @@ const print = host => host.shadowRoot.querySelector('canvas').toDataURL();
     ['weak battery', () => { battery.level = 0.15; battery.dispatchEvent(new Event('levelchange')); }, () => { battery.charging = true; battery.dispatchEvent(new Event('chargingchange')); }]]) {
     off(); await wait(100); check(!state().running, 'still drawing: ' + name); on(); await wait(100); check(state().running, 'does not come back: ' + name);
   }
+  // Android without animations: a still picture and an explanation
+  media.matches = true; media.dispatchEvent(new Event('change')); await wait(100); check(!state().running && ink(live()) > 40, 'moves although animations are off');
+  __wakHubTools['live-wallpaper.js'](); check(q('[data-calm]'), 'no explanation'); tap('[data-act=cancel]'); media.matches = false; media.dispatchEvent(new Event('change')); await wait(100); check(state().running, 'stays still');
   // the page builds the chat again
   const old = $('#main'), copy = old.cloneNode(true); copy.querySelector('#wak-live')?.remove(); old.replaceWith(copy); await wait(1700); check(live()?.parentElement === copy && document.querySelectorAll('#wak-live').length === 1, 'lost after a new chat');
   // follows the loudness of a voice message, taken from its graph

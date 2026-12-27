@@ -1755,6 +1755,7 @@
     return [title,
       make("div", { class: "chips" }, ...[[null, "Brak"], ...Object.entries(LIVE)].map(([key, name]) => make("button", { type: "button", "data-live": key || "none", "aria-pressed": String(draft.live === key),
         onclick: () => { preview({ live: key }); render(); } }, name))),
+      draft.live && window.__wakLive.calm() ? make("p", { class: "note", role: "status", "data-calm": "" }, "Telefon ma wyłączone animacje, więc obraz stoi. Włączysz je w ustawieniach Androida: Ułatwienia dostępu, „Usuń animacje”.") : null,
       draft.live ? slider("Moc", draft.livePower, 20, 100, 10, "%", v => preview({ livePower: v })) : null,
       all && draft.live ? toggle("live-voice", "Reaguje na głosówki", "Rusza się mocniej, gdy ktoś mówi. Działa z dodatkiem Voice+", draft.liveVoice, () => preview({ liveVoice: !draft.liveVoice })) : null,
       all && (draft.live || draft.wall) ? toggle("live-tilt", "Głębia przy przechylaniu", draft.wall ? "Zdjęcie i animacja przesuwają się, gdy ruszasz telefonem" : "Animacja przesuwa się, gdy ruszasz telefonem", draft.liveTilt, () => preview({ liveTilt: !draft.liveTilt })) : null,
