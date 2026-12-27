@@ -331,7 +331,7 @@ New optional add-on `voice-plus.js`, on by default; settings in WAk Hub under "U
 
 ### Live wallpapers (scripts only)
 
-- `live-wallpaper.js` draws rain, snow, stars or an aurora behind the messages; Theme Studio 2.1 holds the choice (tab Tapeta), also for one chat only. Nothing moves unless the user picks it. „Ruchome zdjęcie” makes the wallpaper photo float by itself; from the next APK it also follows the tilt of the phone (`WAk.tilt()`, sensor on only while the page draws). The editor preview needs no open chat.
+- `live-wallpaper.js` draws rain, snow, stars or an aurora behind the messages; Theme Studio 2.1 holds the choice (tab Tapeta), also for one chat only. Nothing moves unless the user picks it. „Ruchome zdjęcie” makes the wallpaper photo move gently by itself (slider „Siła ruchu”, 0–100 %); from the next APK it also follows the tilt of the phone (`WAk.tilt()`, sensor on only while the page draws). The editor preview needs no open chat.
 - At most 30 frames a second, only while the chat is on the screen; fewer points when the phone cannot keep up; hidden below 20 % battery (can be turned off); a still picture when Android is set to remove animations.
 - It follows a playing voice message by the graph that WhatsApp keeps with it (Voice+ 1.6 tells the position). The sound itself is not touched. Optional depth by the orientation sensor.
 - The canvas lives in a shadow root: some add-ons recognise the photo editor by a canvas in the page.

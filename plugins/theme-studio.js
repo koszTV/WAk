@@ -110,7 +110,7 @@
   const IMAGE_ID = /^[a-z0-9]{8,24}$/;
   const DEFAULTS = Object.freeze({
     ...Object.fromEntries(ICON_KEYS.map(k => [k, null])), lock: true, wall: null, dim: 20,
-    live: null, livePower: 60, liveVoice: true, liveTilt: false, liveSave: true,
+    live: null, livePower: 60, liveVoice: true, liveTilt: false, liveMove: 20, liveSave: true,
     accent: null, send: null, fab: null, top: null, app: null, bar: null, surface: null, chat: null, icon: null, out: null, in: null,
     pattern: true, radius: null, font: "default", scale: 100
   });
@@ -132,14 +132,14 @@
     return first.length <= 16 ? first : "";
   }
   /** Czy motyw WAka cokolwiek zmienia. Sama blokada bez motywu nie robi nic. */
-  const QUIET = new Set(["lock", "dim", "livePower", "liveVoice", "liveTilt", "liveSave"]); // same nic nie zmieniają na ekranie
+  const QUIET = new Set(["lock", "dim", "livePower", "liveVoice", "liveTilt", "liveMove", "liveSave"]); // same nic nie zmieniają na ekranie
   const themed = t => Object.keys(DEFAULTS).some(k => !QUIET.has(k) && t[k] !== DEFAULTS[k]);
   const locked = t => t.lock && themed(t);
   /** WhatsApp ma własne motywy czatu: zmieniają dymki i tapetę, także osobno dla rozmowy.
    *  Przy włączonej blokadzie każdą z tych rzeczy ustala WAk, więc oba motywy się nie mieszają. */
   const effective = t => locked(t) ? { ...t, in: t.in || COLORS.in.base, out: t.out || COLORS.out.base, chat: t.chat || t.app || COLORS.chat.base } : t;
   const LIVE = { rain: "Deszcz", snow: "Śnieg", stars: "Gwiazdy", aurora: "Zorza" };
-  const EXTRAS = ["lock", "wall", "dim", "live", "livePower", "liveVoice", "liveTilt", "liveSave", ...ICON_KEYS]; // gotowy motyw kolorów ich nie kasuje
+  const EXTRAS = ["lock", "wall", "dim", "live", "livePower", "liveVoice", "liveTilt", "liveMove", "liveSave", ...ICON_KEYS]; // gotowy motyw kolorów ich nie kasuje
   const extras = t => Object.fromEntries(EXTRAS.map(k => [k, t[k]]));
 
   /** Jedyna droga danych do CSS: przepuszcza tylko znane pola i formaty. */
@@ -157,6 +157,7 @@
     if (raw.pattern === false) out.pattern = false;
     if (raw.lock === false) out.lock = false;
     if (Object.hasOwn(LIVE, raw.live)) out.live = raw.live;
+    if (Number.isFinite(raw.liveMove)) out.liveMove = clamp(Math.round(raw.liveMove / 10) * 10, 0, 100);
     if (Number.isFinite(raw.livePower)) out.livePower = clamp(Math.round(raw.livePower / 10) * 10, 20, 100);
     if (raw.liveVoice === false) out.liveVoice = false;
     if (raw.liveTilt === true) out.liveTilt = true;
@@ -657,7 +658,7 @@
     const t = effective(theme), wall = images.get(t.wall);
     if (!moving(t)) return null;
     const k = wall && Math.max(screen0().w / wall.w, screen0().h / wall.h), more = wall && Math.max((screen0().w + 96) / wall.w, (screen0().h + 96) / wall.h); // ruchome zdjęcie ma zapas z każdej strony
-    return { kind: t.live, power: t.livePower, voice: t.liveVoice, tilt: t.liveTilt, save: t.liveSave, color: t.accent || "",
+    return { kind: t.live, power: t.livePower, voice: t.liveVoice, tilt: t.liveTilt, move: t.liveMove, save: t.liveSave, color: t.accent || "",
       photo: wall ? { url: wall.url, w: Math.ceil(wall.w * k), big: Math.ceil(wall.w * more), shade: `rgba(0,0,0,${t.dim / 100})` } : null };
   }
   window.addEventListener("wak-live-ready", () => apply(host ? draft : current()));
@@ -1476,7 +1477,7 @@
       make("div", { class: "tip", role: "status" }));
   }
   const NAMES = { ...Object.fromEntries(Object.entries(COLORS).map(([k, v]) => [k, v.label])), pattern: "Wzorek w tle", radius: "Zaokrąglenie dymków", font: "Czcionka", scale: "Rozmiar tekstu", lock: "Motyw WhatsAppa", wall: "Tapeta", dim: "Przyciemnienie tapety",
-    live: "Animacja w tle", livePower: "Moc animacji", liveVoice: "Reakcja na głosówki", liveTilt: "Ruch tapety", liveSave: "Oszczędzanie baterii",
+    live: "Animacja w tle", livePower: "Moc animacji", liveVoice: "Reakcja na głosówki", liveTilt: "Ruch tapety", liveMove: "Siła ruchu tapety", liveSave: "Oszczędzanie baterii",
     ...Object.fromEntries(Object.entries(ICONS).map(([k, v]) => ["i_" + k, v.label])) };
   const partsOf = key => Array.from(sample.querySelectorAll(`:scope > [data-screen="${screen}"] [data-k~="${key}"]`));
   let tipTimer = 0;
@@ -1760,7 +1761,8 @@
       draft.live ? slider("Moc", draft.livePower, 20, 100, 10, "%", v => preview({ livePower: v })) : null,
       all && draft.live ? toggle("live-voice", "Reaguje na głosówki", "Rusza się mocniej, gdy ktoś mówi. Działa z dodatkiem Voice+", draft.liveVoice, () => preview({ liveVoice: !draft.liveVoice })) : null,
       all && (draft.wall || draft.live && canTilt) ? toggle("live-tilt", draft.wall ? "Ruchome zdjęcie" : "Głębia przy przechylaniu",
-        !draft.wall ? "Animacja przesuwa się, gdy ruszasz telefonem" : canTilt ? "Tapeta powoli płynie i przesuwa się, gdy przechylasz telefon" : "Tapeta powoli płynie. Reakcja na przechylanie wymaga nowszej wersji aplikacji WAk", draft.liveTilt, () => preview({ liveTilt: !draft.liveTilt })) : null,
+        !draft.wall ? "Animacja przesuwa się, gdy ruszasz telefonem" : canTilt ? "Tapeta lekko się rusza i przesuwa, gdy przechylasz telefon" : "Tapeta lekko się rusza. Reakcja na przechylanie wymaga nowszej wersji aplikacji WAk", draft.liveTilt, () => preview({ liveTilt: !draft.liveTilt })) : null,
+      all && draft.wall && draft.liveTilt ? slider("Siła ruchu", draft.liveMove, 0, 100, 10, "%", v => preview({ liveMove: v })) : null,
       all && draft.live ? toggle("live-save", "Oszczędzaj baterię", "Poniżej 20% animacja znika, dopóki nie podłączysz ładowarki", draft.liveSave, () => preview({ liveSave: !draft.liveSave })) : null,
       draft.live || draft.liveTilt ? make("p", { class: "note" }, "Rusza się tylko w otwartej rozmowie. Zużywa trochę więcej baterii.") : null
     ].filter(Boolean);

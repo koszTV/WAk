@@ -182,18 +182,18 @@
     "optional": true,
     "enabled": true,
     "icon": "🎨",
-    "version": "2.2",
+    "version": "2.3",
     "uses": "Zapisuje w telefonie Twój wygląd, tapety i ikonki.",
-    "changes": "Ruchome zdjęcie w tle i działający podgląd animacji."
+    "changes": "Suwak „Siła ruchu” dla ruchomego zdjęcia w tle, od zera."
   },
   {
     "name": "Żywe tapety",
     "file": "live-wallpaper.js",
     "icon": "🌌",
-    "version": "1.1",
+    "version": "1.2",
     "description": "Deszcz, śnieg, gwiazdy albo zorza za wiadomościami. Wybierasz w Theme Studio, w zakładce Tapeta",
     "uses": "Tylko rysuje na ekranie. Sprawdza poziom baterii, przechylenie telefonu i czy gra głosówka.",
-    "changes": "Zdjęcie w tle samo powoli płynie. Podgląd działa też z listy czatów.",
+    "changes": "Zdjęcie w tle już nie jeździ po ekranie: rusza się lekko i dwa razy wolniej.",
     "tool": "Wybierz animację",
     "optional": true,
     "enabled": true

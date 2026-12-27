@@ -129,7 +129,7 @@
     shadow.append(photo, canvas);
     parent.append(host);
     const s = { w: 0, h: 0, list: [], t: 0, dt: 0, loud: 0, tilt: [0, 0], scale: 1 };
-    let kind = null, quality = 1;
+    let kind = null, quality = 1, move = 0.2;
     function size() {
       const w = host.offsetWidth, h = host.offsetHeight, fx = EFFECTS[kind];
       if (!w || !h || !fx) return false;
@@ -149,6 +149,7 @@
         if (cfg.kind !== kind) { kind = cfg.kind; s.list = []; s.bands = s.fall = null; s.next = undefined; s.h = 0; canvas.width = canvas.width; }
         const rgb = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/.exec(cfg.color || ""), color = rgb ? rgb.slice(1).map(v => parseInt(v, 16)) : null;
         if (String(color) !== String(s.color || null)) { s.color = color; s.bands = null; }
+        move = clamp(cfg.move ?? 20, 0, 100) / 100;
         canvas.style.opacity = String(clamp(cfg.power ?? 60, 20, 100) / 100);
         // Zdjęcie w tle rusza się tylko, gdy użytkownik tego chce; zwykle maluje je Theme Studio.
         const shown = cfg.tilt && cfg.photo?.url;
@@ -161,9 +162,9 @@
       frame(dt, loud, tilt) {
         s.dt = dt; s.t += dt; s.loud = loud; s.tilt = tilt;
         if (photo.style.display === "block") {
-          // Płynie samo; przechylenie i głosówka tylko dokładają swoje. Nigdy dalej niż PAD.
-          const x = Math.sin(s.t * 0.7) * 26 - tilt[0] * 0.9, y = Math.sin(s.t * 0.52 + 1) * 20 - tilt[1] * 0.9;
-          photo.style.transform = `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0) scale(${(1.035 - 0.035 * Math.cos(s.t * 0.4) + loud * 0.035).toFixed(4)})`;
+          // Porusza się samo tak mocno, jak ustawił użytkownik; przechylenie i głosówka dokładają swoje. Nigdy dalej niż PAD.
+          const m = move, x = Math.sin(s.t * 0.35) * 26 * m - tilt[0] * 0.9, y = Math.sin(s.t * 0.26) * 20 * m - tilt[1] * 0.9;
+          photo.style.transform = `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0) scale(${(1 + (m && 0.01 + m * 0.025) * (1 - Math.cos(s.t * 0.3)) + loud * 0.035).toFixed(4)})`;
         }
         if (!kind || !size()) return;
         c.setTransform(1, 0, 0, 1, 0, 0);

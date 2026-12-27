@@ -69,6 +69,8 @@ const print = host => host.shadowRoot.querySelector('canvas').toDataURL();
   // the photo moves by itself, never shows its edge, and the app may tell how the phone is tilted
   let asked = 0; const svg = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="800"><rect width="400" height="800" fill="red"/></svg>');
   __wakLive.set({ kind: null, tilt: true, photo: { url: svg, w: 500, big: 596, shade: 'rgba(0,0,0,.2)' } }); await wait(100);
+  const reach = async move => { __wakLive.set({ kind: null, tilt: true, move, photo: { url: svg, w: 500, big: 596, shade: 'rgba(0,0,0,.2)' } }); let top = 0; for (let i = 0; i < 26; i++) { await wait(250); const m = /translate3d[(](-?[0-9.]+)px, ?(-?[0-9.]+)px/.exec(live().shadowRoot.querySelector('div').style.transform); top = Math.max(top, Math.abs(m[1]), Math.abs(m[2])); } return top; };
+  const none = await reach(0), little = await reach(undefined), much = await reach(100); check(none === 0 && little > 2 && little < 6 && much > 18 && much <= 26, 'strength of the movement: ' + [none, little, much]);
   const photo = live().shadowRoot.querySelector('div'), edge = () => { const a = photo.getBoundingClientRect(), b = live().getBoundingClientRect(); return Math.max(a.left - b.left, a.top - b.top, b.right - a.right, b.bottom - a.bottom); };
   let far = -99, spots = new Set(); for (let i = 0; i < 60; i++) { await wait(100); far = Math.max(far, edge()); spots.add(photo.style.transform); }
   check(spots.size > 40, 'the photo stands still: ' + spots.size); check(far <= 0, 'edge of the photo visible: ' + far);
@@ -91,7 +93,7 @@ const dir = mkdtempSync(join(tmpdir(), 'wak-live-'));
 try {
   writeFileSync(join(dir, 'page.html'), html);
   const res = spawnSync(browser, ['--headless', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--disable-background-networking', '--no-first-run', '--window-size=500,860',
-    '--virtual-time-budget=90000', '--user-data-dir=' + join(dir, 'profile'), '--dump-dom', 'file://' + join(dir, 'page.html')], { encoding: 'utf8', timeout: 90000, maxBuffer: 8 * 1024 * 1024 });
+    '--virtual-time-budget=130000', '--user-data-dir=' + join(dir, 'profile'), '--dump-dom', 'file://' + join(dir, 'page.html')], { encoding: 'utf8', timeout: 150000, maxBuffer: 8 * 1024 * 1024 });
   const body = (/<body[^>]*>/.exec(res.stdout || '') || ['no page'])[0];
   assert.match(body, /data-result="pass"/, body);
   console.log('Live wallpaper: four effects behind the messages, rests out of sight and on a weak battery, follows voice messages, own look for one chat, clean cancel.');
