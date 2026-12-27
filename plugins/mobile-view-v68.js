@@ -1734,7 +1734,16 @@
  profile: () => Array.from(document.querySelectorAll(".wak-prof-stage")).some(el => el.getBoundingClientRect().width > 200 && el.querySelectorAll('button, [role="button"], [role="listitem"]').length > 3 && (el.textContent || "").length > 60)
  };
  function switchBottomTab(tabId) {
- const ready = TAB_READY[tabId];
+ let ready = TAB_READY[tabId];
+ if (tabId === "chats" && activeTab === "calls") {
+ // Lista czatów leży pod Połączeniami i wygląda na gotową, ale WhatsApp zaraz zbuduje ją od nowa.
+ // Czekamy, aż usunie ekran Połączeń. Gdyby go tylko ukrywał, wystarczy chwila.
+ const old = document.elementFromPoint(innerWidth * 0.3, 34)?.closest("header, h1, h2, span, div"), side = document.getElementById("side");
+ if (old && !old.closest("[id^='wak-']") && !old.querySelector("#side") && !(side && side.contains(old))) {
+ const listReady = ready, from = Date.now();
+ ready = () => (!old.isConnected || Date.now() - from > 280 && !old.getClientRects().length) && listReady();
+ }
+ }
  if (!ready || activeTab === tabId || tabTransition || (tabId === "chats" && ready()) ||
  typeof document.startViewTransition !== "function" || document.visibilityState !== "visible") {
  performTabSwitch(tabId);

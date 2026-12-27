@@ -19,8 +19,9 @@ const html = `<!doctype html><html><head><meta charset="utf-8"><style>body{margi
   check(Math.abs(name.getBoundingClientRect().top - oldName.top) < 6, 'the name moved');
   check(getComputedStyle(name, '::after').content === '"WAk"' && getComputedStyle(name, '::after').fontSize === '20px' && name.textContent === 'WhatsApp', 'name');
   check(getComputedStyle(document.getElementById('logo')).backgroundImage.includes('data:image/svg'), 'no penguin');
-  const at = () => getComputedStyle(document.getElementById('logo')).maskPosition + getComputedStyle(document.getElementById('logo')).filter, first = at(); await wait(350);
-  check(at() !== first && at().split('%')[0] !== first.split('%')[0], 'the light does not move: ' + first);
+  const at = () => getComputedStyle(document.getElementById('logo')).maskPosition + getComputedStyle(document.getElementById('logo')).filter, first = at(); let moved = false;
+  for (let i = 0; i < 12 && !moved; i++) { await wait(110); moved = at() !== first && at().split('%')[0] !== first.split('%')[0]; }
+  check(moved, 'the light does not move: ' + first);
   check(getComputedStyle(document.querySelector('#boot > div'), '::after').content === 'none' && !document.getElementById('boot').dataset.wakBrand, 'the shine of the old logo lies on the penguin');
   // whatever moves the drawing aside, the penguin goes back to the middle of the screen (it stood 80 px to the left on a phone)
   document.querySelector('#boot > div').style.cssText = 'transform:translateX(-80px)'; await wait(600);

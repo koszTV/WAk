@@ -802,12 +802,44 @@
    *  bo jego nazwa i położenie w stronie się zmieniają. */
   let topAt = -9999, topTimer = 0;
   // Powrót z rozmowy na listę to często tylko zmiana klasy, bez nowych elementów.
+  let screenClasses = "";
   new MutationObserver(() => {
     if (!root.classList.contains("wak-th-on")) return;
+    const now = ["wak-tab-calls", "wak-mode-list", "wak-mode-chat", "wak-drawer-open"].filter(c => root.classList.contains(c)).join();
+    if (now !== screenClasses) { screenClasses = now; heat(); return; }
     markCalls();
     if (root.classList.contains("wak-mode-list")) markTop();
     markDrawer();
   }).observe(root, { attributes: true, attributeFilter: ["class"] });
+
+  /** Zmiana ekranu: przez chwilę ikonki dostaje każda nowa część strony od razu, jeszcze przed narysowaniem klatki.
+   *  Poza tym czasem szukamy rzadko, żeby telefon nie pracował na próżno. */
+  const HOT = 1500;
+  let hotUntil = 0, hotFrame = 0, hotDirty = false, hotCount = 0;
+  const hot = () => performance.now() < hotUntil;
+  function markScreens() {
+    hotDirty = false;
+    markCalls(true);
+    markTop(true);
+    markDrawer(true);
+  }
+  function heat() {
+    hotUntil = performance.now() + HOT;
+    hotDirty = true;
+    hotCount = 0;
+    hotFrame ||= requestAnimationFrame(hotLoop);
+  }
+  function hotLoop() {
+    hotFrame = 0;
+    if (!root.classList.contains("wak-th-on")) return;
+    if (!hot()) { markScreens(); return; } // na koniec sprzątanie po poprzednim ekranie
+    // Układ telefonu bywa gotowy klatkę lub dwie po treści, a tego obserwator strony nie zgłasza.
+    if (hotDirty) { markScreens(); hotCount = 0; }
+    else if ((++hotCount < 14 || hotCount % 5 === 0) && !settled()) markScreens();
+    hotFrame = requestAnimationFrame(hotLoop);
+  }
+  const settled = () => root.classList.contains("wak-tab-calls") ? onScreen('[data-wak-th-calls][data-wak-th-i="callnew"]') : onScreen('[data-wak-th-i="listnew"]') && onScreen('[data-wak-th-i="listmore"]');
+  document.addEventListener("click", e => { if (root.classList.contains("wak-th-on") && e.target.closest?.("#wak-bottom-nav, #app") && !e.target.closest("#main, #pane-side")) heat(); }, true);
   /** Wysuwane ekrany („Nowy czat”, ustawienia): strzałka, klawiatura numeryczna i kółka w wierszach. */
   const ROWS = [[/^(nowa grupa|new group)$/i, "ngroup"], [/^(nowy kontakt|new contact)$/i, "ncontact"], [/^(nowa społeczność|new community)$/i, "nplace"]];
   const TAP = 'button, [role="button"], a, [tabindex]';
@@ -868,9 +900,9 @@
       }
     }
     for (const el of document.querySelectorAll('[data-wak-th-i^="d"], [data-wak-th-i^="n"]')) if (!found.has(el)) { el.removeAttribute("data-wak-th-i"); el.removeAttribute("data-wak-th-plain"); }
+    markInk(...Array.from(found).filter(([, slot]) => slot[0] === "d").map(([el]) => el));
     for (const [el, slot] of found) {
       const plain = slot[0] === "d";
-      if (plain) markInk(el);
       if (el.getAttribute("data-wak-th-i") !== slot) el.setAttribute("data-wak-th-i", slot);
       if (el.hasAttribute("data-wak-th-plain") !== plain) el.toggleAttribute("data-wak-th-plain", plain);
     }
@@ -884,11 +916,13 @@
     return /menu|więcej|more|opcje|options/.test(all) ? "listmore" : "";
   }
   /** Kolor dostają tylko jasne części rysunku. Ciemny plus na jasnym dymku ma zostać widoczny. */
-  function markInk(btn) {
-    if (btn.querySelector("[data-wak-th-ink]")) return;
+  function markInk(...btns) {
+    // Wszystkie naraz: każde wyłączenie arkusza to przeliczenie wyglądu całej strony.
+    const fresh = btns.filter(btn => !btn.querySelector("[data-wak-th-ink]") && btn.querySelector("svg"));
+    if (!fresh.length) return;
     const own = style.disabled;
     style.disabled = true;
-    const light = Array.from(btn.querySelectorAll("svg :is(path,circle,rect,polygon)")).filter(el => {
+    const light = fresh.flatMap(btn => Array.from(btn.querySelectorAll("svg :is(path,circle,rect,polygon)"))).filter(el => {
       const m = /^rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)/.exec(getComputedStyle(el).fill);
       return m && (Number(m[1]) + Number(m[2]) + Number(m[3])) / 3 > 95;
     });
@@ -911,6 +945,7 @@
       if (btn.closest('#main, #pane-side, .wak-rail-col, [role="listitem"], [role="row"], [role="dialog"], .wak-hide-top-newchat, [id^="wak-"]')) continue;
       const b = btn.getBoundingClientRect();
       if (b.top < 0 || b.bottom > 140 || b.width < 20 || b.width > 72 || b.left < innerWidth * 0.5 || !btn.querySelector("svg, [data-icon]")) continue;
+      if (hot() && btn.hasAttribute("data-wak-th-calls") && topNames.get(btn) === nameOf(btn)) continue; // znikający ekran Połączeń
       if (b.top + b.height / 2 < 72 && !btn.querySelector('button, [role="button"], a, [tabindex]')) {
         const slot = topSlot(btn);
         if (slot in found) found[slot] ||= btn; else if (!slot) rest.push(btn);
@@ -940,16 +975,21 @@
       for (const el of document.querySelectorAll(`[data-wak-th-i="${slot}"]`)) if (el !== btn) { el.removeAttribute("data-wak-th-i"); el.removeAttribute("data-wak-th-plain"); }
       const plain = !(circle && (circle.contains(btn) || btn.contains(circle)));
       if (plain) markInk(btn);
+      btn.removeAttribute("data-wak-th-calls");
+      topNames.set(btn, nameOf(btn));
       if (btn.getAttribute("data-wak-th-i") !== slot) btn.setAttribute("data-wak-th-i", slot);
       if (btn.hasAttribute("data-wak-th-plain") !== plain) btn.toggleAttribute("data-wak-th-plain", plain);
     }
   }
   /** Ekran Połączenia: trzy kropki, zielony przycisk i słuchawki z kamerkami przy osobach. */
   let callsAt = -9999, callsTimer = 0;
+  const topNames = new WeakMap(); // przyciski nad listą czatów i ich nazwy w chwili oznaczenia
+  const nameOf = btn => `${btn.getAttribute("aria-label") || ""} ${btn.title || ""} ${Array.from(btn.querySelectorAll("[data-icon]"), e => e.getAttribute("data-icon")).join(" ")} ${btn.querySelector("svg title")?.textContent || ""}`.toLowerCase();
   function markCalls(now) {
     const on = root.classList.contains("wak-tab-calls") && !root.classList.contains("wak-mode-chat"), app = document.getElementById("app");
     if (!on || !app) {
-      for (const el of document.querySelectorAll("[data-wak-th-calls]")) for (const a of ["data-wak-th-calls", "data-wak-th-i", "data-wak-th-plain"]) el.removeAttribute(a);
+      // Znikający ekran Połączeń zachowuje swoje ikonki do końca, inaczej na moment wracają zwykłe.
+      for (const el of document.querySelectorAll("[data-wak-th-calls]")) if (!hot() || !el.getClientRects().length) for (const a of ["data-wak-th-calls", "data-wak-th-i", "data-wak-th-plain"]) el.removeAttribute(a);
       return;
     }
     if (!now && performance.now() - callsAt < 300) {
@@ -972,26 +1012,33 @@
     }
     // Bez nazw decyduje miejsce: w wierszu osoby lewa jest kamera, prawa słuchawka.
     for (const pair of rows.values()) if (pair.length === 2) { pair.sort((a, b) => a[1] - b[1]); found.set(pair[0][0], "video"); found.set(pair[1][0], "call"); }
+    // Zakładka już zmieniona, a na ekranie dalej nagłówek Czatów: poczekaj na nowy ekran.
+    if (hot() && top.length && top.every(([b]) => /^list/.test(b.getAttribute("data-wak-th-i") || "") && topNames.get(b) === nameOf(b))) return;
     top.sort((a, b) => a[1] - b[1]);
-    const nameOf = btn => `${btn.getAttribute("aria-label") || ""} ${btn.title || ""} ${Array.from(btn.querySelectorAll("[data-icon]"), e => e.getAttribute("data-icon")).join(" ")} ${btn.querySelector("svg title")?.textContent || ""}`.toLowerCase();
     let menu = top.find(([b]) => /menu|więcej|more|opcje|options/.test(nameOf(b))), fresh = top.find(([b]) => /now[eya]|\bnew\b|new-|add|plus|start/.test(nameOf(b)) && !/menu/.test(nameOf(b)));
     if (top.length === 2) { menu ||= top.find(t => t !== fresh && t === top[0]); fresh ||= top.find(t => t !== menu && t === top[1]); }
     if (menu) found.set(menu[0], "more");
     if (fresh) found.set(fresh[0], "callnew");
     for (const el of document.querySelectorAll("[data-wak-th-calls]")) if (!found.has(el)) for (const a of ["data-wak-th-calls", "data-wak-th-i", "data-wak-th-plain"]) el.removeAttribute(a);
+    const drawn = new Map();
     for (const [el, slot] of found) {
       const round = [el, ...el.querySelectorAll("div, span"), el.parentElement].find(c => {
         const r = c.getBoundingClientRect(), cs = getComputedStyle(c);
         return Math.abs(r.width - r.height) <= 6 && r.width >= 28 && r.width <= 72 && alpha(cs.backgroundColor) > 0.5 && parseFloat(cs.borderTopLeftRadius) >= (cs.borderTopLeftRadius.endsWith("%") ? 40 : r.width * 0.4);
       });
-      const plain = !(slot === "callnew" && round);
-      if (plain) markInk(el); else if (!round.hasAttribute("data-wak-th-top")) round.setAttribute("data-wak-th-top", "");
+      drawn.set(el, slot === "callnew" && round || null);
+    }
+    markInk(...Array.from(drawn).filter(([, round]) => !round).map(([el]) => el));
+    for (const [el, slot] of found) {
+      const round = drawn.get(el), plain = !round;
+      if (round && !round.hasAttribute("data-wak-th-top")) round.setAttribute("data-wak-th-top", "");
       if (el.getAttribute("data-wak-th-i") !== slot) el.setAttribute("data-wak-th-i", slot);
       if (!el.hasAttribute("data-wak-th-calls")) el.setAttribute("data-wak-th-calls", "");
+      topNames.set(el, nameOf(el));
       if (el.hasAttribute("data-wak-th-plain") !== plain) el.toggleAttribute("data-wak-th-plain", plain);
     }
   }
-  window.addEventListener("wak-screen", () => { if (root.classList.contains("wak-th-on")) { markTop(true); mark(); } }); // ikonki od pierwszej klatki
+  window.addEventListener("wak-screen", () => { if (root.classList.contains("wak-th-on")) { markCalls(true); markTop(true); mark(); } }); // ikonki od pierwszej klatki
   let wallAt = 0, wallTimer = 0, wallOf = null;
   function scanWall(main, now) {
     clearTimeout(wallTimer);
@@ -1085,8 +1132,9 @@
       clearTimeout(followTimer);
       followTimer = setTimeout(follow, 250);
     }
-    if (markFrame) return;
     const on = root.classList.contains("wak-th-on");
+    if (on && hot() && records.some(r => r.addedNodes.length && r.target.closest?.("#app") && !r.target.closest("#main, #pane-side, [id^='wak-']"))) { markScreens(); hotCount = 0; } // przed klatką, nie po niej
+    if (markFrame) return;
     if (!on && (seen.out || lessons >= 30)) return;
     const main = document.getElementById("main");
     if (!(main || on) || !records.some(r => r.addedNodes.length)) return;

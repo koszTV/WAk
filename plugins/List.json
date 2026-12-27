@@ -177,9 +177,9 @@
     "optional": true,
     "enabled": true,
     "icon": "🎨",
-    "version": "1.8",
+    "version": "1.9",
     "uses": "Zapisuje w telefonie Twój wygląd, tapety i ikonki.",
-    "changes": "Można zmienić ikonkę szablonów."
+    "changes": "Ikonki zmieniają się od razu po przełączeniu Czatów i Połączeń."
   },
   {
     "name": "Voice+",

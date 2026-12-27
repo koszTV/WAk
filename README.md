@@ -317,3 +317,8 @@ New optional add-on `voice-plus.js`, on by default; settings in WAk Hub under "U
 - `view-once-open.js` 1.1: the newest hidden one-time code of a company gets "Pokaż kod w WhatsApp", which opens the same chat in the ordinary app. The code itself is never read.
 - `templates.js`: own texts (up to 60, kept in a file of the app) behind a button beside the microphone, visible only while the message box is empty. A tap types the text; the user sends it. It refuses when another chat was opened in the meantime.
 - `undo-send.js`: after "Send" the text stays in the box for 3, 5 or 10 seconds, then the ordinary button is pressed once. A small arrow beside "Send" (over the clock of WhatsApp, with a ring that runs out) or a change of the text stops it, a second tap sends at once, leaving the chat or the app sends it first. Only the same chat with the same text; text messages only.
+
+### Icons at once after a change of the screen (Theme Studio 1.9)
+
+- For 1.5 s after a tap or a change of the tab every new part of the page gets its icons before the frame is painted; otherwise the search stays rare. A disappearing screen keeps its icons.
+- Going back from Połączenia keeps the old picture until WhatsApp has rebuilt the list (at most 350 ms), so that no empty screen flashes. `scripts/test-icon-speed.mjs` checks every frame.
