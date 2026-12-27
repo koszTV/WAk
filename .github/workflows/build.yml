@@ -317,7 +317,8 @@ jobs:
   # The iPhone app: no signing keys here, everyone signs the file with his own Apple ID.
   ios:
     if: github.event_name == 'workflow_dispatch' && (inputs.ios || inputs.ios_release)
-    runs-on: macos-latest
+    # Apple silicon runners are often taken for hours; the app for phones is the same.
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - name: Checkout repository
