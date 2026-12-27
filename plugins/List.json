@@ -182,9 +182,21 @@
     "optional": true,
     "enabled": true,
     "icon": "🎨",
-    "version": "2.0",
+    "version": "2.1",
     "uses": "Zapisuje w telefonie Twój wygląd, tapety i ikonki.",
-    "changes": "Ikonki są od pierwszej chwili także przy wjeżdżaniu nowego ekranu."
+    "changes": "Animacje w tle rozmowy: zakładka Tapeta, z dodatkiem Żywe tapety."
+  },
+  {
+    "name": "Żywe tapety",
+    "file": "live-wallpaper.js",
+    "icon": "🌌",
+    "version": "1.0",
+    "description": "Deszcz, śnieg, gwiazdy albo zorza za wiadomościami. Wybierasz w Theme Studio, w zakładce Tapeta",
+    "uses": "Tylko rysuje na ekranie. Sprawdza poziom baterii, przechylenie telefonu i czy gra głosówka.",
+    "changes": "Pierwsza wersja.",
+    "tool": "Wybierz animację",
+    "optional": true,
+    "enabled": true
   },
   {
     "name": "Voice+",
@@ -194,9 +206,9 @@
     "optional": true,
     "enabled": true,
     "icon": "🎤",
-    "version": "1.5",
+    "version": "1.6",
     "uses": "Czyta głosówkę dopiero, gdy chcesz tekst. Nagranie i tekst nie opuszczają telefonu.",
-    "changes": "„Tekst” liczy kilka razy szybciej. Pasek czeka, aż telefon skończy, i nie zasłania ostatniej wiadomości."
+    "changes": "Żywe tapety mogą ruszać się w rytm głosówki."
   },
   {
     "name": "Notatki",

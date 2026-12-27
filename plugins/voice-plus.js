@@ -446,5 +446,7 @@
     }
   }
   addEventListener("resize", () => { if (host?.isConnected) place(); });
+  /** Dla żywych tapet: która głosówka gra i w którym miejscu. */
+  Object.defineProperty(window, "__wakVoiceNow", { configurable: true, value: () => cur ? { id: cur.row?.getAttribute("data-id") || "", at: cur.el.currentTime, length: length(cur.el), playing: !cur.el.paused && !cur.endedAt } : null });
   (window.__wakHubTools ||= {})[FILE] = () => { panel = true; closed = false; draw(); return true; };
 })();

@@ -13,9 +13,9 @@ adb shell settings put secure show_ime_with_hard_keyboard 1
 adb logcat -c
 timeout 2900 adb logcat -b all -v time -s WAkTest:I AndroidRuntime:E DEBUG:F libc:F chromium:E cr_AwContents:W OpenGLRenderer:F HWUI:F lowmemorykiller:I &
 failed=0
-for name in ${PHONE_ONLY:-splashShowsWak penguinAboveTheList cameraInACall buttonsOfNotifications storeOfAddons storeOfNotes speechBecomesText exactSpeechBecomesText keyboardStaysAfterSending ownPictureOnTheHubButton leavingAndReturningManyTimes minimisedPageKeepsRunning closedWindowKeepsListening lostPageProcessDoesNotCloseTheApp}; do
+for name in ${PHONE_ONLY:-splashShowsWak penguinAboveTheList liveWallpaperMoves cameraInACall buttonsOfNotifications storeOfAddons storeOfNotes speechBecomesText exactSpeechBecomesText keyboardStaysAfterSending ownPictureOnTheHubButton leavingAndReturningManyTimes minimisedPageKeepsRunning closedWindowKeepsListening lostPageProcessDoesNotCloseTheApp}; do
   echo "=== $name"
-  class=BackgroundDeliveryTest; case "$name" in *peechBecomesText) class=SpeechRecognitionTest;; storeOf*) class=StoreTest;; buttonsOf*) class=NotificationTest;; cameraIn*) class=CameraTest;; splash*|penguin*) class=BrandTest;; esac
+  class=BackgroundDeliveryTest; case "$name" in *peechBecomesText) class=SpeechRecognitionTest;; storeOf*) class=StoreTest;; buttonsOf*) class=NotificationTest;; cameraIn*) class=CameraTest;; splash*|penguin*|live*) class=BrandTest;; esac
   out="$(timeout 1300 adb shell am instrument -w -e class "com.wak.app.$class#$name" com.wak.app.test/androidx.test.runner.AndroidJUnitRunner 2>&1)"
   echo "$out" | head -30
   grep -q "OK (1 test)" <<<"$out" && echo "PASS $name" || { echo "FAIL $name"; failed=1; }

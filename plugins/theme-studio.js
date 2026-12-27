@@ -110,6 +110,7 @@
   const IMAGE_ID = /^[a-z0-9]{8,24}$/;
   const DEFAULTS = Object.freeze({
     ...Object.fromEntries(ICON_KEYS.map(k => [k, null])), lock: true, wall: null, dim: 20,
+    live: null, livePower: 60, liveVoice: true, liveTilt: false, liveSave: true,
     accent: null, send: null, fab: null, top: null, app: null, bar: null, surface: null, chat: null, icon: null, out: null, in: null,
     pattern: true, radius: null, font: "default", scale: 100
   });
@@ -131,12 +132,14 @@
     return first.length <= 16 ? first : "";
   }
   /** Czy motyw WAka cokolwiek zmienia. Sama blokada bez motywu nie robi nic. */
-  const themed = t => Object.keys(DEFAULTS).some(k => k !== "lock" && k !== "dim" && t[k] !== DEFAULTS[k]);
+  const QUIET = new Set(["lock", "dim", "livePower", "liveVoice", "liveTilt", "liveSave"]); // same nic nie zmieniają na ekranie
+  const themed = t => Object.keys(DEFAULTS).some(k => !QUIET.has(k) && t[k] !== DEFAULTS[k]);
   const locked = t => t.lock && themed(t);
   /** WhatsApp ma własne motywy czatu: zmieniają dymki i tapetę, także osobno dla rozmowy.
    *  Przy włączonej blokadzie każdą z tych rzeczy ustala WAk, więc oba motywy się nie mieszają. */
   const effective = t => locked(t) ? { ...t, in: t.in || COLORS.in.base, out: t.out || COLORS.out.base, chat: t.chat || t.app || COLORS.chat.base } : t;
-  const EXTRAS = ["lock", "wall", "dim", ...ICON_KEYS]; // gotowy motyw kolorów ich nie kasuje
+  const LIVE = { rain: "Deszcz", snow: "Śnieg", stars: "Gwiazdy", aurora: "Zorza" };
+  const EXTRAS = ["lock", "wall", "dim", "live", "livePower", "liveVoice", "liveTilt", "liveSave", ...ICON_KEYS]; // gotowy motyw kolorów ich nie kasuje
   const extras = t => Object.fromEntries(EXTRAS.map(k => [k, t[k]]));
 
   /** Jedyna droga danych do CSS: przepuszcza tylko znane pola i formaty. */
@@ -153,6 +156,11 @@
     }
     if (raw.pattern === false) out.pattern = false;
     if (raw.lock === false) out.lock = false;
+    if (Object.hasOwn(LIVE, raw.live)) out.live = raw.live;
+    if (Number.isFinite(raw.livePower)) out.livePower = clamp(Math.round(raw.livePower / 10) * 10, 20, 100);
+    if (raw.liveVoice === false) out.liveVoice = false;
+    if (raw.liveTilt === true) out.liveTilt = true;
+    if (raw.liveSave === false) out.liveSave = false;
     if (typeof raw.wall === "string" && IMAGE_ID.test(raw.wall)) out.wall = raw.wall;
     if (Number.isFinite(raw.dim)) out.dim = clamp(Math.round(raw.dim / 5) * 5, 0, 80);
     for (const key of ICON_KEYS) {
@@ -170,7 +178,7 @@
   const cleanName = v => String(v || "").replace(/\s+/g, " ").trim().slice(0, 24);
 
   // Rozmowa może mieć własne dymki i tło; reszta wyglądu jest wspólna.
-  const CHAT_KEYS = ["chat", "in", "out", "wall", "dim", "pattern"];
+  const CHAT_KEYS = ["chat", "in", "out", "wall", "dim", "pattern", "live", "livePower"];
   const CHAT_ID = /^[a-z0-9]{6,12}$/;
   const pick = (obj, keys) => Object.fromEntries(keys.filter(k => Object.hasOwn(obj, k)).map(k => [k, obj[k]]));
   const normalizeChat = raw => raw && typeof raw === "object" ? pick(normalize(raw), CHAT_KEYS.filter(k => Object.hasOwn(raw, k))) : {};
@@ -505,7 +513,7 @@
     `${on} [${attr}~="before"]::before,${on} [${attr}~="after"]::after{background-image:none !important;-webkit-mask-image:none !important;mask-image:none !important;background-color:transparent !important}`];
   const screen0 = () => ({ w: Math.max(innerWidth, 1), h: Math.max(innerHeight, innerWidth < innerHeight || innerWidth < 600 ? window.screen?.height || 0 : 0, 1) });
   function buildCss(raw) {
-    const t = effective(raw), wall = images.get(t.wall);
+    const t = effective(raw), wall = images.get(t.wall), live = moving(t);
     const vars = [], rules = [];
     const on = "html.wak-th-on";
     const put = (name, value) => vars.push(`${name}:${value} !important;`);
@@ -534,7 +542,9 @@
     // Nagłówek czatu bywa zagnieżdżony, a jego wnętrze ma czasem własne tło.
     if (t.bar || t.app) rules.push(`${on} :is(#main,#side) header{background-color:${t.bar || t.app} !important}`, `${on} :is(#main,#side) header > *{background-color:transparent !important}`);
     if (t.chat) rules.push(`${on} #main,${on} #main [data-wak-th-chat]{background-color:${t.chat} !important}`);
-    if (t.chat || wall) rules.push(...hideLayer(on, "data-wak-th-photo")); // kolorowa tapeta z motywu WhatsAppa
+    // Animacja leży pod wiadomościami, nad tłem rozmowy. Wszystko między nimi musi być przezroczyste.
+    if (live) rules.push(`${on} #main{position:relative;isolation:isolate}`, `${on} #main [data-wak-th-chat]{background-color:transparent !important}`);
+    if (t.chat || wall || live) rules.push(...hideLayer(on, "data-wak-th-photo")); // kolorowa tapeta z motywu WhatsAppa
     if (!t.pattern || wall) rules.push(...hideLayer(on, "data-wak-th-wall"));
     else if (locked(raw)) rules.push(`${on} [data-wak-th-wall~="hide"]{filter:grayscale(1) !important}`);
     if (wall) {
@@ -641,9 +651,21 @@
     if (hubSent === value) window.WAk.setHubIcon(data);
   }
 
+  // --------------------------------------------- żywa tapeta (rysuje ją osobny dodatek)
+  const moving = t => !!window.__wakLive && (!!t.live || !!(t.liveTilt && images.has(t.wall)));
+  function liveConfig(theme) {
+    const t = effective(theme), wall = images.get(t.wall);
+    if (!moving(t)) return null;
+    const k = wall && Math.max(screen0().w / wall.w, screen0().h / wall.h);
+    return { kind: t.live, power: t.livePower, voice: t.liveVoice, tilt: t.liveTilt, save: t.liveSave, color: t.accent || "",
+      photo: wall ? { url: wall.url, w: Math.ceil(wall.w * k), shade: `rgba(0,0,0,${t.dim / 100})` } : null };
+  }
+  window.addEventListener("wak-live-ready", () => apply(host ? draft : current()));
+
   let ownWall = false;
   function apply(theme) {
     syncHub(theme);
+    window.__wakLive?.set(liveConfig(theme));
     ownWall = images.has(theme.wall);
     const css = buildCss(theme);
     if (style.textContent !== css) style.textContent = css;
@@ -1075,6 +1097,7 @@
   function mark(force) {
     const main = document.getElementById("main");
     if (!(force === true || root.classList.contains("wak-th-on"))) return;
+    window.__wakLive?.check();
     markCalls(force === true);
     markTop(force === true);
     markDrawer(force === true);
@@ -1258,7 +1281,7 @@
     .face{width:38px;height:38px;border-radius:50%;background:#64748b;color:#fff;display:grid;place-items:center;font-weight:600;flex:none}
     .sample [data-screen=chat]{background:linear-gradient(var(--shade),var(--shade)),var(--wall) center top/cover no-repeat,var(--chat)}
     .own{background-position:center !important;background-size:25px !important;background-repeat:no-repeat !important}.own>*,svg.own *{visibility:hidden}
-    .talk{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;justify-content:flex-end;gap:5px;padding:8px 14px;overflow:hidden}
+    .talk{flex:1;min-height:0;position:relative;isolation:isolate;display:flex;flex-direction:column;justify-content:flex-end;gap:5px;padding:8px 14px;overflow:hidden}
     .talk::before{content:"";position:absolute;inset:0;opacity:var(--pattern);
       background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' fill='none' stroke='white' stroke-width='1.5'%3E%3Ccircle cx='14' cy='16' r='6'/%3E%3Cpath d='M40 10l8 8m0-8l-8 8M10 46h12M44 40l7 12H37z'/%3E%3C/svg%3E")}
     .msg{position:relative;max-width:82%;padding:7px 10px;border-radius:var(--r);font-size:calc(14.2px*var(--k))}
@@ -1356,6 +1379,7 @@
     incoming = null;
     draft = { ...current() };
     apply(draft);
+    window.__wakLive?.preview(null, null);
     host.remove();
     host = shadow = sample = sheet = null;
     unlockTimer = setTimeout(unlockInputs, 700); // dopiero po spóźnionym powrocie WhatsAppa do pola
@@ -1435,7 +1459,7 @@
       make("div", { "data-screen": "chat" },
         box("bar", "bar", iconPart("back"), face("P"), box("who", "bar font", make("b", { class: "title" }, "Przykładowy czat"), make("small", {}, "Tylko podgląd, nic nie wysyła")),
           iconPart("note"), iconPart("video"), iconPart("call"), iconPart("more")),
-        box("talk", "chat pattern wall dim", say("in tail", "Hej, jak wygląda nowy motyw?", "19:52"), say("out tail", "Zobacz sam 🙂", "19:53"),
+        box("talk", "chat pattern wall dim live livePower", say("in tail", "Hej, jak wygląda nowy motyw?", "19:52"), say("out tail", "Zobacz sam 🙂", "19:53"),
           box("msg in voice", "in radius", glyph("play"), make("i", { "data-k": "accent" }), "0:14"), say("out", "Tak będą wyglądać Twoje wiadomości, także te dłuższe.", "19:54")),
         box("write", "chat", box("field", "surface", iconPart("attach"), iconPart("emoji"), make("span", {}, "Wpisz wiadomość"), iconPart("tpl")),
           make("div", { class: "round", "data-i": "mic", "data-k": "i_mic i_send send accent" }, glyph("mic")))),
@@ -1451,6 +1475,7 @@
       make("div", { class: "tip", role: "status" }));
   }
   const NAMES = { ...Object.fromEntries(Object.entries(COLORS).map(([k, v]) => [k, v.label])), pattern: "Wzorek w tle", radius: "Zaokrąglenie dymków", font: "Czcionka", scale: "Rozmiar tekstu", lock: "Motyw WhatsAppa", wall: "Tapeta", dim: "Przyciemnienie tapety",
+    live: "Animacja w tle", livePower: "Moc animacji", liveVoice: "Reakcja na głosówki", liveTilt: "Głębia", liveSave: "Oszczędzanie baterii",
     ...Object.fromEntries(Object.entries(ICONS).map(([k, v]) => ["i_" + k, v.label])) };
   const partsOf = key => Array.from(sample.querySelectorAll(`:scope > [data-screen="${screen}"] [data-k~="${key}"]`));
   let tipTimer = 0;
@@ -1491,16 +1516,23 @@
       el.style.backgroundImage = url ? `url("${url}")` : "";
     }
     sample.querySelector(".title").textContent = scope === "chat" ? chatName : "Przykładowy czat";
+    peekLive();
     point(changed);
   }
+  /** Animacja w podglądzie, tylko gdy widać w nim rozmowę. */
+  const peekLive = () => {
+    const cfg = sample && screen === "chat" ? liveConfig(draft) : null;
+    window.__wakLive?.preview(cfg ? sample.querySelector(".talk") : null, cfg && { ...cfg, photo: null });
+  };
   function setScreen(next) {
     screen = next;
+    peekLive();
     sample.dataset.screen = next;
     sheet.querySelectorAll("[data-show]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.show === next)));
   }
   /** Dotknięcie elementu w podglądzie otwiera jego ustawienie. */
   function goTo(key) {
-    if (scope === "chat" && !["chat", "in", "out", "wall", "dim", "pattern", "radius"].includes(key)) { toast("To ustawienie jest wspólne dla wszystkich rozmów"); return; }
+    if (scope === "chat" && !["chat", "in", "out", "wall", "dim", "pattern", "radius", "live", "livePower"].includes(key)) { toast("To ustawienie jest wspólne dla wszystkich rozmów"); return; }
     low = false;
     tab = scope === "chat" && key === "chat" ? "wall" : key.startsWith("i_") ? "icons" : ["in", "out", "radius"].includes(key) ? "bubbles" : ["font", "scale"].includes(key) ? "text" : "colors";
     openColor = COLORS[key] ? key : "";
@@ -1694,6 +1726,7 @@
       ].filter(Boolean) : []),
       make("p", { class: "note" }, (scope === "chat" ? "Zdjęcie będzie tylko w tej rozmowie" : "Zdjęcie jest w tle każdej rozmowy") + " i zostaje w tym telefonie. Rozmówca go nie widzi."),
       ...(scope === "chat" ? colorRow("chat") : chatNow ? [] : [make("p", { class: "note" }, "Chcesz inne tło w jednej rozmowie? Wejdź w nią i otwórz edytor stamtąd.")]),
+      ...liveView(),
       draft.wall ? null : toggle("pattern", "Wzorek w tle rozmowy", draft.pattern ? "Włączony" : "Wyłączony", draft.pattern, () => preview({ pattern: !draft.pattern }))
     ].filter(Boolean),
     icons: () => [make("p", { class: "note" }, "Dotknij przycisku, który chcesz zmienić. Kolor zwykłych ikon ustawisz w zakładce Kolory."),
@@ -1714,6 +1747,21 @@
       slider("Rozmiar", draft.scale, 80, 150, 5, "%", v => preview({ scale: v }))
     ]
   };
+
+  function liveView() {
+    const title = make("h3", {}, "Animacja w tle");
+    if (!window.__wakLive) return [title, make("p", { class: "note" }, "Zainstaluj i włącz w Hubie dodatek „Żywe tapety”.")];
+    const all = scope === "all";
+    return [title,
+      make("div", { class: "chips" }, ...[[null, "Brak"], ...Object.entries(LIVE)].map(([key, name]) => make("button", { type: "button", "data-live": key || "none", "aria-pressed": String(draft.live === key),
+        onclick: () => { preview({ live: key }); render(); } }, name))),
+      draft.live ? slider("Moc", draft.livePower, 20, 100, 10, "%", v => preview({ livePower: v })) : null,
+      all && draft.live ? toggle("live-voice", "Reaguje na głosówki", "Rusza się mocniej, gdy ktoś mówi. Działa z dodatkiem Voice+", draft.liveVoice, () => preview({ liveVoice: !draft.liveVoice })) : null,
+      all && (draft.live || draft.wall) ? toggle("live-tilt", "Głębia przy przechylaniu", draft.wall ? "Zdjęcie i animacja przesuwają się, gdy ruszasz telefonem" : "Animacja przesuwa się, gdy ruszasz telefonem", draft.liveTilt, () => preview({ liveTilt: !draft.liveTilt })) : null,
+      all && draft.live ? toggle("live-save", "Oszczędzaj baterię", "Poniżej 20% animacja znika, dopóki nie podłączysz ładowarki", draft.liveSave, () => preview({ liveSave: !draft.liveSave })) : null,
+      draft.live || draft.liveTilt ? make("p", { class: "note" }, "Rusza się tylko w otwartej rozmowie. Zużywa trochę więcej baterii.") : null
+    ].filter(Boolean);
+  }
 
   function render() {
     if (!shadow) return;
@@ -1740,6 +1788,7 @@
   // ------------------------------------------------- wejście, Wstecz, start
   // Hub od 1.1.11 ma własny przycisk; w starszym APK edytor otwiera ruchoma ikona.
   (window.__wakHubTools ||= {})[FILE] = open;
+  Object.defineProperty(window, "__wakThemeWall", { configurable: true, value: () => { open(); if (!host) return; tab = "wall"; setScreen("chat"); render(); sheet.querySelector("[data-live]")?.scrollIntoView({ block: "center" }); } });
   function floatingButton() {
     let native = false;
     try { native = window.WAk?.hubTools?.() === true; } catch (_) {}
