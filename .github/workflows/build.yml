@@ -19,6 +19,10 @@ on:
         description: Po testach wydaj podpisane dodatki dla telefonów
         type: boolean
         default: false
+      publish_release:
+        description: Wystaw podpisany APK w zakładce Releases (raz dla każdej wersji)
+        type: boolean
+        default: false
       speed_bench:
         description: Zmierz szybkość rozpoznawania mowy na procesorze ARM
         type: boolean
@@ -137,6 +141,40 @@ jobs:
           printf '%s\n' "Podpisany spis dodatków WAka. Zapisuje go tylko automat po testach; telefon sprawdza podpis i sumy plików." > README.md
           git add -A && git commit -q -m "Dodatki z rewizji ${GITHUB_SHA::12}" && git push -q "$remote" HEAD:wak-packs
           echo "Published for ${GITHUB_SHA}"
+
+  # The signed APK for everybody, next to the source it was built from. A version is published once and never replaced.
+  publish-release:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_release && github.ref == 'refs/heads/feature/wak-hub-v1.1'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download the signed APK
+        uses: actions/download-artifact@v4
+        with:
+          name: WAk-apk
+          path: dist
+      - name: Verify and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WAK_SIGNING_CERT_SHA256: ${{ vars.WAK_SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          version="$(sed -nE 's/^[[:space:]]*versionName = "([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' app/build.gradle.kts)"
+          apk="dist/WAk-v${version}.apk"
+          test -n "$version" && test -f "$apk"
+          signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          "$signer" verify "$apk"
+          java --class-path "$(dirname "$signer")/lib/apksigner.jar" scripts/VerifyApkSigner.java "$apk" "$WAK_SIGNING_CERT_SHA256"
+          sum="$(sha256sum "$apk" | cut -d ' ' -f1)"
+          { cat docs/release-notes.md; printf '\nSHA-256 pliku: `%s`\n' "$sum"; } > notes.md
+          gh release create "v${version}" "$apk" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "WAk ${version}" --notes-file notes.md
+          echo "Released v${version} sha256=${sum}"
 
   # Optional: a real Android device image. No secrets and no signing here.
   phone-test:
