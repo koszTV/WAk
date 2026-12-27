@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Builds the iPhone app: "sim" for the simulator, "phone" for an unsigned .ipa that everyone signs with his own Apple ID.
+set -euo pipefail
+cd "$(dirname "$0")/../ios"
+command -v xcodegen >/dev/null || brew install xcodegen >/dev/null
+xcodegen generate --quiet
+if [ "$1" = sim ]; then
+  xcodebuild -project WAk.xcodeproj -scheme WAk -configuration Debug -sdk iphonesimulator -derivedDataPath build -quiet CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build
+else
+  xcodebuild -project WAk.xcodeproj -scheme WAk -configuration Release -sdk iphoneos -derivedDataPath build -quiet CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+  rm -rf Payload WAk-iOS.ipa && mkdir Payload && cp -R build/Build/Products/Release-iphoneos/WAk.app Payload/
+  test -f Payload/WAk.app/plugins/List.json && test -f Payload/WAk.app/js/shim.js
+  zip -qry WAk-iOS.ipa Payload && rm -rf Payload && ls -la WAk-iOS.ipa && shasum -a 256 WAk-iOS.ipa
+fi

@@ -1,0 +1,26 @@
+name: WAk
+options:
+  bundleIdPrefix: com.kosztv
+  deploymentTarget: { iOS: "16.4" }
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  WAk:
+    type: application
+    platform: iOS
+    sources:
+      - path: WAk
+        excludes: ["js/**"]
+      - { path: WAk/js, type: folder, buildPhase: resources }
+      - { path: ../plugins, type: folder, buildPhase: resources }
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kosztv.wak
+        INFOPLIST_FILE: WAk/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Automatic
