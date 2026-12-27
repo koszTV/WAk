@@ -10,10 +10,10 @@
   };
   // Pamięć strony znika po wylogowaniu z WhatsAppa, więc notatki i szablony mają drugą kopię w osobnej bazie.
   const files = new Map(), open = () => new Promise((ok, no) => { const r = indexedDB.open(DB, 1); r.onupgradeneeded = () => r.result.createObjectStore("files"); r.onsuccess = () => ok(r.result); r.onerror = r.onblocked = () => no(r.error); });
-  let db = null;
+  let db = null, film = null; // film: { blob, url }
   try {
     db = await Promise.race([open(), new Promise((_, no) => setTimeout(no, 4000))]);
-    await new Promise((ok, no) => { const r = db.transaction("files").objectStore("files").openCursor(); r.onsuccess = () => { const c = r.result; if (!c) return ok(); if (typeof c.value === "string") files.set(c.key, c.value); c.continue(); }; r.onerror = () => no(r.error); });
+    await new Promise((ok, no) => { const r = db.transaction("files").objectStore("files").openCursor(); r.onsuccess = () => { const c = r.result; if (!c) return ok(); if (typeof c.value === "string") files.set(c.key, c.value); else if (c.key === "film" && c.value instanceof Blob) film = { blob: c.value, url: URL.createObjectURL(c.value) }; c.continue(); }; r.onerror = () => no(r.error); });
   } catch (_) {}
   const local = name => { try { return localStorage.getItem(KEY + ":" + name); } catch (_) { return null; } };
   function storeGet(name) { return local(name) || files.get(name) || ""; }
@@ -38,12 +38,13 @@
   }
   if (!window.WAk) window.WAk = { toast, storeGet, storeSet, saveBase64File, setOverlayOpen() {} };
 
-  const cfg = { off: [], live: null, power: 60, voice: true, enter: true, pos: null };
+  const cfg = { off: [], live: null, power: 60, voice: true, enter: true, dim: 20, pos: null };
   try {
     const raw = JSON.parse(storeGet("settings") || "{}");
     if (Array.isArray(raw.off)) cfg.off = raw.off.filter(v => typeof v === "string").slice(0, 20);
     if (["rain", "snow", "stars", "aurora"].includes(raw.live)) cfg.live = raw.live;
     if (Number.isFinite(raw.power)) cfg.power = Math.min(100, Math.max(20, raw.power));
+    if (Number.isFinite(raw.dim)) cfg.dim = Math.min(80, Math.max(0, raw.dim));
     for (const k of ["voice", "enter"]) if (typeof raw[k] === "boolean") cfg[k] = raw[k];
     if (Number.isFinite(raw.pos?.x) && Number.isFinite(raw.pos?.y)) cfg.pos = { x: raw.pos.x, y: raw.pos.y };
   } catch (_) {}

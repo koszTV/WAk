@@ -1,11 +1,11 @@
-// WAk 1.1 dla Altusa: dodatki z https://github.com/koszTV/WAk
+// WAk 1.2 dla Altusa: dodatki z https://github.com/koszTV/WAk
 // Altus → Scripts → Scripts Manager → Add Script. Wklej całość, When to run: Document start.
 // Wszystko działa na tym komputerze. Skrypt niczego nie wysyła i sam się nie aktualizuje.
 (async () => {
   "use strict";
   if (location.hostname !== "web.whatsapp.com" || window.__wakAltus) return;
   window.__wakAltus = true;
-  const VERSION = "1.1";
+  const VERSION = "1.2";
   // ------------------------------------------------------------- wspólne dla dodatków na komputerze
   // Klawisze od pierwszej chwili: przy „Document start” żaden inny skrypt nie zdąży ich przechwycić.
   const desk = window.__wakDesktop = { cfg: null, keys: [], log: [], start: document.readyState };
@@ -18,10 +18,10 @@
   };
   // Pamięć strony znika po wylogowaniu z WhatsAppa, więc notatki i szablony mają drugą kopię w osobnej bazie.
   const files = new Map(), open = () => new Promise((ok, no) => { const r = indexedDB.open(DB, 1); r.onupgradeneeded = () => r.result.createObjectStore("files"); r.onsuccess = () => ok(r.result); r.onerror = r.onblocked = () => no(r.error); });
-  let db = null;
+  let db = null, film = null; // film: { blob, url }
   try {
     db = await Promise.race([open(), new Promise((_, no) => setTimeout(no, 4000))]);
-    await new Promise((ok, no) => { const r = db.transaction("files").objectStore("files").openCursor(); r.onsuccess = () => { const c = r.result; if (!c) return ok(); if (typeof c.value === "string") files.set(c.key, c.value); c.continue(); }; r.onerror = () => no(r.error); });
+    await new Promise((ok, no) => { const r = db.transaction("files").objectStore("files").openCursor(); r.onsuccess = () => { const c = r.result; if (!c) return ok(); if (typeof c.value === "string") files.set(c.key, c.value); else if (c.key === "film" && c.value instanceof Blob) film = { blob: c.value, url: URL.createObjectURL(c.value) }; c.continue(); }; r.onerror = () => no(r.error); });
   } catch (_) {}
   const local = name => { try { return localStorage.getItem(KEY + ":" + name); } catch (_) { return null; } };
   function storeGet(name) { return local(name) || files.get(name) || ""; }
@@ -46,12 +46,13 @@
   }
   if (!window.WAk) window.WAk = { toast, storeGet, storeSet, saveBase64File, setOverlayOpen() {} };
 
-  const cfg = { off: [], live: null, power: 60, voice: true, enter: true, pos: null };
+  const cfg = { off: [], live: null, power: 60, voice: true, enter: true, dim: 20, pos: null };
   try {
     const raw = JSON.parse(storeGet("settings") || "{}");
     if (Array.isArray(raw.off)) cfg.off = raw.off.filter(v => typeof v === "string").slice(0, 20);
     if (["rain", "snow", "stars", "aurora"].includes(raw.live)) cfg.live = raw.live;
     if (Number.isFinite(raw.power)) cfg.power = Math.min(100, Math.max(20, raw.power));
+    if (Number.isFinite(raw.dim)) cfg.dim = Math.min(80, Math.max(0, raw.dim));
     for (const k of ["voice", "enter"]) if (typeof raw[k] === "boolean") cfg[k] = raw[k];
     if (Number.isFinite(raw.pos?.x) && Number.isFinite(raw.pos?.y)) cfg.pos = { x: raw.pos.x, y: raw.pos.y };
   } catch (_) {}
@@ -2209,7 +2210,7 @@
   });
   // ===== live-wallpaper.js
   run("live", () => {
-/* Żywe tapety: deszcz, śnieg, gwiazdy i zorza za wiadomościami. Wybiera się je w Theme Studio, w zakładce Tapeta.
+/* Żywe tapety: deszcz, śnieg, gwiazdy, zorza i własny film za wiadomościami. Wybiera się je w Theme Studio, w zakładce Tapeta.
  * Rysuje tylko wtedy, gdy rozmowa jest na ekranie, najwyżej 30 razy na sekundę, i sam zwalnia, gdy telefon nie nadąża.
  * Nie czyta rozmów, nie dotyka dźwięku i niczego nie wysyła. */
 (() => {
@@ -2337,10 +2338,20 @@
     const photo = document.createElement("div"), canvas = document.createElement("canvas"), c = canvas.getContext("2d");
     photo.style.cssText = `position:absolute;inset:-${PAD}px;background-repeat:no-repeat;background-position:center top;will-change:transform;display:none`;
     canvas.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%";
+    // Film leży na swojej klatce, którą maluje Theme Studio, więc gdy nie gra, widać zdjęcie. Zawsze bez dźwięku.
+    const film = document.createElement("video"), shade = document.createElement("div");
+    film.muted = film.defaultMuted = film.loop = film.playsInline = true; film.disableRemotePlayback = true; film.preload = "auto"; film.volume = 0;
+    film.setAttribute("aria-hidden", "true");
+    shade.style.cssText = "position:absolute;inset:0;display:none";
+    let filmUrl = "", ready = false, bad = false;
+    const reveal = () => { film.style.opacity = shade.style.opacity = ready ? "1" : "0"; };
+    film.addEventListener("playing", () => { ready = true; reveal(); });
+    film.addEventListener("error", () => { if (!filmUrl) return; bad = true; ready = false; reveal(); });
+    photo.append(film, shade);
     shadow.append(photo, canvas);
     parent.append(host);
     const s = { w: 0, h: 0, list: [], t: 0, dt: 0, loud: 0, tilt: [0, 0], scale: 1 };
-    let kind = null, quality = 1, move = 0.2;
+    let kind = null, quality = 1, move = 0.2, tilting = false;
     function size() {
       const w = host.offsetWidth, h = host.offsetHeight, fx = EFFECTS[kind];
       if (!w || !h || !fx) return false;
@@ -2360,19 +2371,24 @@
         if (cfg.kind !== kind) { kind = cfg.kind; s.list = []; s.bands = s.fall = null; s.next = undefined; s.h = 0; canvas.width = canvas.width; }
         const rgb = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/.exec(cfg.color || ""), color = rgb ? rgb.slice(1).map(v => parseInt(v, 16)) : null;
         if (String(color) !== String(s.color || null)) { s.color = color; s.bands = null; }
-        move = clamp(cfg.move ?? 20, 0, 100) / 100;
+        move = clamp(cfg.move ?? 20, 0, 100) / 100; tilting = !!cfg.tilt;
+        if (!tilting) photo.style.transform = "none";
         canvas.style.opacity = String(clamp(cfg.power ?? 60, 20, 100) / 100);
         // Zdjęcie w tle rusza się tylko, gdy użytkownik tego chce; zwykle maluje je Theme Studio.
-        const shown = cfg.tilt && cfg.photo?.url;
+        const url = cfg.photo?.film || "", shown = !!url || cfg.tilt && cfg.photo?.url;
+        if (url !== filmUrl) { filmUrl = url; ready = bad = false; reveal(); if (url) film.src = url; else { film.pause(); film.removeAttribute("src"); film.load(); } }
+        photo.style.inset = url && !cfg.tilt ? "0" : `-${PAD}px`;
+        film.style.cssText = `display:${url ? "block" : "none"};opacity:${ready ? 1 : 0};transition:opacity .25s;position:absolute;top:0;` + (true ? "left:0;width:100%;height:100%;object-fit:cover;object-position:center" : `left:50%;transform:translateX(-50%);width:${(cfg.tilt ? cfg.photo?.big : cfg.photo?.w) || 0}px;max-width:none;height:auto`);
+        shade.style.display = url ? "block" : "none"; shade.style.background = cfg.photo?.shade || "none";
         photo.style.display = shown ? "block" : "none";
-        if (shown) { photo.style.backgroundImage = `linear-gradient(${cfg.photo.shade},${cfg.photo.shade}),url("${cfg.photo.url}")`; photo.style.backgroundSize = preview ? "auto,cover" : `auto,${cfg.photo.big || cfg.photo.w + PAD * 2}px auto`; }
+        if (shown && !url) { photo.style.backgroundImage = `linear-gradient(${cfg.photo.shade},${cfg.photo.shade}),url("${cfg.photo.url}")`; photo.style.backgroundSize = preview ? "auto,cover" : `auto,${cfg.photo.big || cfg.photo.w + PAD * 2}px auto`; }
         else photo.style.backgroundImage = "none";
         canvas.style.display = kind ? "block" : "none";
       },
       quality(q) { quality = q; },
       frame(dt, loud, tilt) {
         s.dt = dt; s.t += dt; s.loud = loud; s.tilt = tilt;
-        if (photo.style.display === "block") {
+        if (photo.style.display === "block" && tilting) {
           // Porusza się samo tak mocno, jak ustawił użytkownik; przechylenie i głosówka dokładają swoje. Nigdy dalej niż PAD.
           const m = move, x = Math.sin(s.t * 0.35) * 26 * m - tilt[0] * 1.4, y = Math.sin(s.t * 0.26) * 20 * m - tilt[1] * 1.4;
           photo.style.transform = `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0) scale(${(1 + (m && 0.01 + m * 0.025) * (1 - Math.cos(s.t * 0.3)) + loud * 0.035).toFixed(4)})`;
@@ -2383,7 +2399,10 @@
         c.setTransform(s.scale, 0, 0, s.scale, 0, 0);
         EFFECTS[kind].draw(c, s);
       },
-      remove() { host.remove(); }
+      /** Dekoder filmu pracuje tylko wtedy, gdy film widać. */
+      play(on) { if (!filmUrl || bad) return; if (on) { if (film.paused) film.play()?.catch?.(() => {}); } else if (!film.paused) film.pause(); },
+      film: () => !!filmUrl && !film.paused && ready,
+      remove() { film.pause(); film.removeAttribute("src"); film.load(); host.remove(); }
     };
   }
 
@@ -2446,7 +2465,9 @@
 
   // ------------------------------------------------------------- pętla
   let config = null, main = null, shown = null, frame = 0, last = 0, loud = 0, slow = 0, fast = 0, quality = 1, gap = 32;
-  const wanted = cfg => !!cfg && (KINDS.includes(cfg.kind) || !!(cfg.tilt && cfg.photo?.url));
+  const drawn = cfg => !!cfg && (KINDS.includes(cfg.kind) || !!(cfg.tilt && cfg.photo?.url)); // trzeba rysować klatka po klatce
+  const wanted = cfg => drawn(cfg) || !!cfg?.photo?.film;
+  const inCall = () => { try { return window.__wakCallAudioTraceV1?.().inCall === true; } catch (_) { return false; } };
   const chatVisible = () => document.visibilityState !== "hidden" && !!main && main.offsetWidth >= 100 && (!root.classList.contains("wak-v62") || root.classList.contains("wak-mode-chat"));
   const resting = () => low && config?.save !== false;
   /** Sprawdza, czy warstwa ma być i czy ma się ruszać. Tanie, więc można wołać często. */
@@ -2458,18 +2479,22 @@
     if (!shown) { shown = layer(main, false); shown.set(config); shown.quality(quality); }
     // Przy słabej baterii animacja znika, zdjęcie w tle zostaje.
     shown.host.style.visibility = resting() ? "hidden" : "visible";
-    if ((chatVisible() && !resting()) || peek) go(); else halt();
+    if ((chatVisible() && !resting() && !inCall()) || peek) go(); else halt();
   }
-  function halt() { if (frame) cancelAnimationFrame(frame); frame = 0; last = 0; sense(false); }
+  function halt() { stopFrames(); shown?.play(false); peek?.view.play(false); }
+  function stopFrames() { if (frame) cancelAnimationFrame(frame); frame = 0; last = 0; sense(false); }
   function go() {
     const cfg = peek?.config || config;
     if (calm?.matches) { halt(); const view = peek?.view || shown; if (view && !view.still) { view.frame(0.016, 0, [0, 0]); view.still = true; } return; } // „Usuń animacje” w Androidzie
+    if (peek) shown?.play(false); // rozmowa pod edytorem stoi
+    (peek?.view || shown)?.play(true);
+    if (!drawn(cfg)) { stopFrames(); return; }
     sense(!!cfg?.tilt);
     frame ||= requestAnimationFrame(loop);
   }
   function loop(at) {
     frame = 0;
-    if (!peek && (!shown?.host.isConnected || !chatVisible() || resting())) { check(); return; }
+    if (!peek && (!shown?.host.isConnected || !chatVisible() || resting() || inCall())) { check(); return; }
     frame = requestAnimationFrame(loop);
     if (last && at - last < gap - 4) return;
     const dt = last ? Math.min(0.08, (at - last) / 1000) : 0.016, late = last && at - last > gap * 2.2;
@@ -2506,7 +2531,9 @@
     /** Czy telefon może podawać przechylenie. */
     canTilt: () => sensed || native(),
     calm: () => calm?.matches === true,
-    state: () => ({ kind: config?.kind || null, running: !!frame, quality, low, loud })
+    /** Ta wersja umie film: photo.film to adres pliku. */
+    films: true,
+    state: () => ({ kind: config?.kind || null, running: !!frame, quality, low, loud, film: !!(peek?.view || shown)?.film() })
   };
   Object.defineProperty(window, "__wakLive", { value: Object.freeze(api) });
   new MutationObserver(check).observe(root, { attributes: true, attributeFilter: ["class"] });
@@ -2538,7 +2565,7 @@
   /** Tło, gradient, zdjęcie i rozmycie z wnętrza rozmowy przechodzą pod animację. Wyglądają tak samo, tylko nic już nie zasłaniają. */
   function clearWay() {
     const main = document.getElementById("main");
-    if (!cfg.live || !main) { putBack(); return; }
+    if (!cfg.live && !film || !main) { putBack(); return; }
     if (under && under.parentElement !== main) putBack();
     const box = main.getBoundingClientRect(), ROW = '[role="row"], [data-id]';
     if (box.width < 100) return;
@@ -2580,9 +2607,33 @@
     moved = []; under?.remove(); under = null;
   }
   function applyLive() {
-    document.documentElement.classList.toggle("wak-altus-live", !!cfg.live && !!window.__wakLive);
+    document.documentElement.classList.toggle("wak-altus-live", !!(cfg.live || film) && !!window.__wakLive);
     clearWay();
-    window.__wakLive?.set(cfg.live ? { kind: cfg.live, power: cfg.power, voice: cfg.voice, save: true } : null);
+    window.__wakLive?.set(cfg.live || film ? { kind: cfg.live, power: cfg.power, voice: cfg.voice, save: true, photo: film && { film: film.url, shade: `rgba(0,0,0,${cfg.dim / 100})` } } : null);
+  }
+  /** Film zostaje na tym komputerze, w pamięci Altusa. */
+  function pickFilm() {
+    const input = make("input", { type: "file", accept: "video/*", style: "position:fixed;left:-99px;top:0;width:1px;height:1px;opacity:0" });
+    input.addEventListener("cancel", () => input.remove());
+    input.addEventListener("change", async () => {
+      const file = input.files?.[0];
+      input.remove();
+      if (!file) return;
+      if (file.size > 300e6) { toast("Ten film jest za duży. Wybierz krótszy, do 300 MB"); return; }
+      const blob = file.slice(0, file.size, file.type || "video/mp4"), url = URL.createObjectURL(blob), probe = make("video", { preload: "auto" });
+      probe.muted = true; probe.src = url;
+      try { await new Promise((ok, no) => { probe.onloadeddata = () => probe.videoWidth ? ok() : no(); probe.onerror = no; setTimeout(no, 20000); }); }
+      catch (_) { URL.revokeObjectURL(url); toast("Altus nie umie odtworzyć tego filmu. Spróbuj MP4 albo WebM"); return; }
+      finally { probe.removeAttribute("src"); probe.load(); }
+      await keepFilm({ blob, url });
+    });
+    shadow.append(input); input.click();
+  }
+  async function keepFilm(next) {
+    const old = film; film = next; applyLive(); draw();
+    if (old) URL.revokeObjectURL(old.url);
+    try { await new Promise((ok, no) => { const t = db.transaction("files", "readwrite"), s = t.objectStore("files"); if (next) s.put(next.blob, "film"); else s.delete("film"); t.oncomplete = ok; t.onerror = t.onabort = no; }); }
+    catch (_) { if (next) toast("Film działa, ale nie zapisał się. Po odświeżeniu wybierz go ponownie"); }
   }
   if (window.__wakLive) { applyLive(); setInterval(clearWay, 1500); }
 
@@ -2593,7 +2644,7 @@
     ["templates", "⚡", "Szablony", "Gotowe teksty przy polu wiadomości", () => window.__wakHubTools?.["templates.js"]?.()],
     ["notes", "📝", "Notatki", "Ikonka kartki u góry rozmowy", () => window.__wakHubTools?.["chat-notes.js"]?.()],
     ["voice", "🎤", "Voice+", "Prędkość i przewijanie głosówek", () => window.__wakHubTools?.["voice-plus.js"]?.()],
-    ["live", "🌌", "Żywe tapety", "Deszcz, śnieg, gwiazdy albo zorza", null]
+    ["live", "🌌", "Żywe tapety", "Deszcz, śnieg, gwiazdy, zorza albo własny film", null]
   ];
   const KINDS = [["", "Brak"], ["rain", "Deszcz"], ["snow", "Śnieg"], ["stars", "Gwiazdy"], ["aurora", "Zorza"]];
   const CSS = `*{box-sizing:border-box}:host{all:initial;font-family:system-ui,"Noto Sans",sans-serif}[hidden]{display:none !important}
@@ -2615,7 +2666,7 @@
     try { const c = live.shadowRoot.querySelector("canvas"), d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; ink = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 8) ink++; } catch (_) {}
     return JSON.stringify({ v: VERSION, chrome: (/Chrome\/([\d.]+)/.exec(navigator.userAgent) || [])[1], altus: (/Altus\/([\d.]+)/i.exec(navigator.userAgent) || [])[1], start: desk.start, off: cfg.off, broken: [...broken], enter: cfg.enter, keys: desk.log,
       footer: Array.from(document.querySelectorAll('#main footer button, #main footer [role="button"]')).slice(0, 12).map(b => [b.id, short(b.getAttribute("aria-label")).slice(0, 30), Array.from(b.querySelectorAll("[data-icon]"), i => i.getAttribute("data-icon")).join(), b.offsetWidth].join("|")),
-      live: { kind: cfg.live, calm: window.__wakLive?.calm(), state: window.__wakLive?.state(), hidden: document.visibilityState, ink, moved: moved.length, layer: live && about(live), chain: live && [main, ...Array.from(main.children).slice(0, 8)].map(about) },
+      live: { kind: cfg.live, film: !!film, calm: window.__wakLive?.calm(), state: window.__wakLive?.state(), hidden: document.visibilityState, ink, moved: moved.length, layer: live && about(live), chain: live && [main, ...Array.from(main.children).slice(0, 8)].map(about) },
       over: box && document.elementsFromPoint(box.left + box.width / 2, box.top + box.height / 2).slice(0, 14).map(about) }, null, 1);
   }
   const host = make("div", { id: "wak-altus" }), shadow = host.attachShadow({ mode: "open" }), sheet = make("style");
@@ -2639,7 +2690,9 @@
       return [row, make("div", { class: "more" }, make("div", { class: "chips" }, ...KINDS.map(([kind, title]) => make("button", { type: "button", "data-live": kind || "none", "aria-pressed": String((cfg.live || "") === kind), onclick: () => { cfg.live = kind || null; keep(); applyLive(); draw(); } }, title))),
         cfg.live ? make("label", {}, make("span", {}, "Moc"), make("input", { type: "range", min: 20, max: 100, step: 10, value: cfg.power, oninput: e => { cfg.power = Number(e.target.value); keep(); applyLive(); } })) : null,
         cfg.live ? make("label", {}, make("span", {}, "Reaguje na głosówki"), make("input", { type: "checkbox", ...(cfg.voice ? { checked: "" } : {}), onchange: e => { cfg.voice = e.target.checked; keep(); applyLive(); } })) : null,
-        cfg.live && calm ? make("p", { class: "foot" }, "System ma wyłączone animacje, więc obraz stoi.") : null)];
+        make("div", { class: "chips", style: "margin-top:8px" }, make("button", { type: "button", "data-act": "film", onclick: pickFilm }, film ? "Zmień film" : "Własny film…"), film ? make("button", { type: "button", "data-act": "film-off", onclick: () => keepFilm(null) }, "Usuń film") : null),
+        film ? make("label", {}, make("span", {}, "Ciemniej"), make("input", { type: "range", min: 0, max: 80, step: 5, value: cfg.dim, oninput: e => { cfg.dim = Number(e.target.value); keep(); applyLive(); } })) : null,
+        (cfg.live || film) && calm ? make("p", { class: "foot" }, "System ma wyłączone animacje, więc obraz stoi.") : null)];
     });
     const top = card.scrollTop;
     card.replaceChildren(make("header", {}, make("h2", {}, "Dodatki WAk"), make("button", { type: "button", class: "x", "aria-label": "Zamknij", onclick: close }, "✕")), ...rows,

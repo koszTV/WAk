@@ -261,7 +261,7 @@
 
   // ------------------------------------------- własne obrazy (tylko w telefonie)
   // Osobna baza, żeby zdjęcia nie zajmowały miejsca, z którego korzysta WhatsApp.
-  const images = new Map(); // id -> { url, w, h }
+  const images = new Map(); // id -> { url, w, h, film }, film to adres filmu, a url to jego klatka
   let dbReady = null;
   const db = () => dbReady ||= new Promise((ok, fail) => {
     const req = indexedDB.open("wak_theme_images", 1);
@@ -304,7 +304,7 @@
       URL.revokeObjectURL(url);
       url = await new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = fail; r.readAsDataURL(item.blob); });
     }
-    images.set(id, { url, w: item.w, h: item.h });
+    images.set(id, { url, w: item.w, h: item.h, film: item.film instanceof Blob ? URL.createObjectURL(item.film) : "" });
   }
   async function loadImages() {
     if (!hadState) { // pierwszy zapis zniknął, a drugi został
@@ -328,6 +328,7 @@
       if (used.has(id)) continue;
       images.delete(id);
       if (item.url.startsWith("blob:")) URL.revokeObjectURL(item.url);
+      if (item.film) URL.revokeObjectURL(item.film);
       try { await table("readwrite", st => st.delete(id)); } catch (_) {}
     }
   }
@@ -363,13 +364,41 @@
       }
       const blob = await new Promise(ok => canvas.toBlob(ok, icon ? "image/png" : "image/webp", 0.86));
       if (!blob) throw new Error("obraz");
-      const known = new Set([MIRROR, ...images.keys(), ...allThemes().flatMap(usedImages)]);
-      for (const old of await table("readonly", st => st.getAllKeys())) if (!known.has(old)) await table("readwrite", st => st.delete(old)); // po przerwanej edycji
-      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8).padEnd(6, "0"), item = { blob, w: canvas.width, h: canvas.height };
-      await table("readwrite", st => st.put(item, id));
-      await remember(id, item);
-      return id;
+      return await keepImage({ blob, w: canvas.width, h: canvas.height });
     } finally { URL.revokeObjectURL(src); }
+  }
+  async function keepImage(item) {
+    const known = new Set([MIRROR, ...images.keys(), ...allThemes().flatMap(usedImages)]);
+    for (const old of await table("readonly", st => st.getAllKeys())) if (!known.has(old)) await table("readwrite", st => st.delete(old)); // po przerwanej edycji
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8).padEnd(6, "0");
+    await table("readwrite", st => st.put(item, id));
+    await remember(id, item);
+    return id;
+  }
+  /** Film zostaje taki, jaki jest. Do tego jedna klatka jako zwykłe zdjęcie: widać ją, gdy film nie gra. */
+  const FILM_MAX = 150e6;
+  const say = text => Object.assign(new Error(text), { say: text }); // błąd z gotowym zdaniem dla użytkownika
+  async function importFilm(file) {
+    if (!file || !/^video\//.test(file.type || "video/")) throw say("To nie jest film");
+    if (file.size > FILM_MAX) throw say("Ten film jest za duży. Wybierz krótszy, do 150 MB");
+    const src = URL.createObjectURL(file), film = document.createElement("video");
+    film.muted = film.defaultMuted = film.playsInline = true; film.preload = "auto"; film.src = src;
+    const until = (name, ms) => new Promise((ok, no) => { const stop = setTimeout(() => no(say("Telefon nie umie odtworzyć tego filmu. Spróbuj innego, najlepiej MP4")), ms); film.addEventListener(name, () => { clearTimeout(stop); ok(); }, { once: true }); film.addEventListener("error", () => { clearTimeout(stop); no(say("Telefon nie umie odtworzyć tego filmu. Spróbuj innego, najlepiej MP4")); }, { once: true }); });
+    try {
+      if (film.readyState < 2) await until("loadeddata", 20000);
+      const w = film.videoWidth, h = film.videoHeight;
+      if (!w || !h) throw say("W tym pliku nie ma obrazu");
+      if (film.duration > 0.4) { const there = until("seeked", 8000); film.currentTime = 0.1; await there.catch(() => {}); } // pierwsza klatka bywa czarna
+      const k = Math.min(1, Math.max(1200 / w, 2400 / h), 4096 / Math.max(w, h)), canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(w * k)); canvas.height = Math.max(1, Math.round(h * k));
+      canvas.getContext("2d").drawImage(film, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise(ok => canvas.toBlob(ok, "image/webp", 0.86));
+      if (!blob) throw say("Nie udało się wczytać filmu");
+      const id = await keepImage({ blob, w: canvas.width, h: canvas.height, film: file.slice(0, file.size, file.type || "video/mp4") });
+      if (w * h > 1920 * 1440) toast("To film w wysokiej rozdzielczości. Zużyje więcej baterii");
+      return id;
+    } catch (e) { throw e?.name === "QuotaExceededError" ? say("Za mało miejsca w telefonie na ten film") : e; }
+    finally { film.removeAttribute("src"); film.load(); URL.revokeObjectURL(src); }
   }
   // ------------------------------------------- kopia wyglądu w pliku
   const POSITIONS = [POS_KEY, "wak_ghost_mode_pos_v1", "wak_antidelete_fab_pos_v1"]; // miejsca ruchomych ikon
@@ -412,6 +441,8 @@
   }
   async function useBackup(copy) {
     for (const [id, item] of copy.pics) {
+      const mine = await table("readonly", st => st.get(id)).catch(() => null);
+      if (mine?.film instanceof Blob) item.film = mine.film; // kopia ma tylko klatkę; film z telefonu zostaje
       await table("readwrite", st => st.put(item, id));
       await remember(id, item);
     }
@@ -653,13 +684,14 @@
   }
 
   // --------------------------------------------- żywa tapeta (rysuje ją osobny dodatek)
-  const moving = t => !!window.__wakLive && (!!t.live || !!(t.liveTilt && images.has(t.wall)));
+  const filmOf = t => window.__wakLive?.films ? images.get(t.wall)?.film || "" : "";
+  const moving = t => !!window.__wakLive && (!!t.live || !!(t.liveTilt && images.has(t.wall)) || !!filmOf(t));
   function liveConfig(theme) {
     const t = effective(theme), wall = images.get(t.wall);
     if (!moving(t)) return null;
     const k = wall && Math.max(screen0().w / wall.w, screen0().h / wall.h), more = wall && Math.max((screen0().w + 96) / wall.w, (screen0().h + 96) / wall.h); // ruchome zdjęcie ma zapas z każdej strony
-    return { kind: t.live, power: t.livePower, voice: t.liveVoice, tilt: t.liveTilt, move: t.liveMove, save: t.liveSave, color: t.accent || "",
-      photo: wall ? { url: wall.url, w: Math.ceil(wall.w * k), big: Math.ceil(wall.w * more), shade: `rgba(0,0,0,${t.dim / 100})` } : null };
+    return { kind: t.live, power: t.livePower, voice: t.liveVoice, tilt: t.liveTilt, move: filmOf(t) ? 0 : t.liveMove, save: t.liveSave, color: t.accent || "",
+      photo: wall ? { url: wall.url, w: Math.ceil(wall.w * k), big: Math.ceil(wall.w * more), film: filmOf(t), shade: `rgba(0,0,0,${t.dim / 100})` } : null };
   }
   window.addEventListener("wak-live-ready", () => apply(host ? draft : current()));
 
@@ -1603,6 +1635,11 @@
     const id = await importImage(file, icon);
     if (host) done(id); else dropUnused();
   }, "Nie udało się wczytać tego obrazu. Wybierz zdjęcie JPG lub PNG");
+  const pickFilm = done => pickFile("video/*", async file => {
+    toast("Wczytuję film…");
+    const id = await importFilm(file);
+    if (host) done(id); else dropUnused();
+  }, "Nie udało się wczytać tego filmu");
   /** Systemowe okno wyboru; wybrany plik nie opuszcza telefonu. */
   function pickFile(accept, use, problem) {
     if (busy) return;
@@ -1615,7 +1652,7 @@
       try {
         await use(file);
         render();
-      } catch (_) { toast(problem); } finally { busy = false; }
+      } catch (e) { toast(e?.say || problem); } finally { busy = false; }
     });
     input.addEventListener("cancel", () => input.remove());
     shadow.append(input);
@@ -1720,13 +1757,15 @@
     },
     colors: () => ["accent", "send", "fab", "top", "circle", "app", "bar", "surface", "chat", "icon"].flatMap(colorRow),
     wall: () => [
-      make("button", { type: "button", class: "wide", "data-act": "wall-file", onclick: () => pickImage(false, id => preview({ wall: id })) }, draft.wall ? "Zmień zdjęcie" : "Wybierz zdjęcie z galerii"),
+      make("div", { class: "pair" }, make("button", { type: "button", class: "wide", "data-act": "wall-file", onclick: () => pickImage(false, id => preview({ wall: id })) }, "Zdjęcie z galerii"),
+        window.__wakLive?.films ? make("button", { type: "button", class: "wide", "data-act": "wall-film", onclick: () => pickFilm(id => preview({ wall: id })) }, "Film z galerii") : null),
       ...(draft.wall ? [
+        filmOf(draft) ? make("p", { class: "note", "data-film": "" }, "Film gra bez dźwięku, w kółko i tylko w otwartej rozmowie. Krótki zużywa mniej baterii. W kopii wyglądu zapisze się z niego samo zdjęcie.") : null,
         images.has(draft.wall) ? null : make("p", { class: "note" }, "Nie ma już tego zdjęcia w pamięci. Wybierz je jeszcze raz."),
         slider("Ciemniej", draft.dim, 0, 80, 5, "%", v => preview({ dim: v })),
         make("button", { type: "button", class: "ghost", style: "width:100%;margin:4px 0 8px", "data-act": "wall-off", onclick: () => { preview({ wall: null }); render(); } }, "Usuń tapetę")
       ].filter(Boolean) : []),
-      make("p", { class: "note" }, (scope === "chat" ? "Zdjęcie będzie tylko w tej rozmowie" : "Zdjęcie jest w tle każdej rozmowy") + " i zostaje w tym telefonie. Rozmówca go nie widzi."),
+      make("p", { class: "note" }, (scope === "chat" ? "Tapeta będzie tylko w tej rozmowie" : "Tapeta jest w tle każdej rozmowy") + " i zostaje w tym telefonie. Rozmówca go nie widzi."),
       ...(scope === "chat" ? colorRow("chat") : chatNow ? [] : [make("p", { class: "note" }, "Chcesz inne tło w jednej rozmowie? Wejdź w nią i otwórz edytor stamtąd.")]),
       ...liveView(),
       draft.wall ? null : toggle("pattern", "Wzorek w tle rozmowy", draft.pattern ? "Włączony" : "Wyłączony", draft.pattern, () => preview({ pattern: !draft.pattern }))
@@ -1753,18 +1792,18 @@
   function liveView() {
     const title = make("h3", {}, "Animacja w tle");
     if (!window.__wakLive) return [title, make("p", { class: "note" }, "Zainstaluj i włącz w Hubie dodatek „Żywe tapety”.")];
-    const all = scope === "all", canTilt = !!window.__wakLive.canTilt?.();
+    const all = scope === "all", film = !!filmOf(draft), canTilt = !!window.__wakLive.canTilt?.();
     return [title,
       make("div", { class: "chips five" }, ...[[null, "Brak"], ...Object.entries(LIVE)].map(([key, name]) => make("button", { type: "button", "data-live": key || "none", "aria-pressed": String(draft.live === key),
         onclick: () => { preview({ live: key }); render(); } }, name))),
-      draft.live && window.__wakLive.calm() ? make("p", { class: "note", role: "status", "data-calm": "" }, "Telefon ma wyłączone animacje, więc obraz stoi. Włączysz je w ustawieniach Androida: Ułatwienia dostępu, „Usuń animacje”.") : null,
+      (draft.live || film) && window.__wakLive.calm() ? make("p", { class: "note", role: "status", "data-calm": "" }, "Telefon ma wyłączone animacje, więc obraz stoi. Włączysz je w ustawieniach Androida: Ułatwienia dostępu, „Usuń animacje”.") : null,
       draft.live ? slider("Moc", draft.livePower, 20, 100, 10, "%", v => preview({ livePower: v })) : null,
       all && draft.live ? toggle("live-voice", "Reaguje na głosówki", "Rusza się mocniej, gdy ktoś mówi. Działa z dodatkiem Voice+", draft.liveVoice, () => preview({ liveVoice: !draft.liveVoice })) : null,
-      all && (draft.wall || draft.live && canTilt) ? toggle("live-tilt", draft.wall ? "Ruchome zdjęcie" : "Głębia przy przechylaniu",
-        !draft.wall ? "Animacja przesuwa się, gdy ruszasz telefonem" : canTilt ? "Tapeta lekko się rusza i przesuwa, gdy przechylasz telefon" : "Tapeta lekko się rusza. Reakcja na przechylanie wymaga nowszej wersji aplikacji WAk", draft.liveTilt, () => preview({ liveTilt: !draft.liveTilt })) : null,
-      all && draft.wall && draft.liveTilt ? slider("Siła ruchu", draft.liveMove, 0, 100, 10, "%", v => preview({ liveMove: v })) : null,
-      all && draft.live ? toggle("live-save", "Oszczędzaj baterię", "Poniżej 20% animacja znika, dopóki nie podłączysz ładowarki", draft.liveSave, () => preview({ liveSave: !draft.liveSave })) : null,
-      draft.live || draft.liveTilt ? make("p", { class: "note" }, "Rusza się tylko w otwartej rozmowie. Zużywa trochę więcej baterii.") : null
+      all && (draft.wall && !film || (draft.live || film) && canTilt) ? toggle("live-tilt", draft.wall && !film ? "Ruchome zdjęcie" : "Głębia przy przechylaniu",
+        film ? "Film przesuwa się, gdy ruszasz telefonem" : !draft.wall ? "Animacja przesuwa się, gdy ruszasz telefonem" : canTilt ? "Tapeta lekko się rusza i przesuwa, gdy przechylasz telefon" : "Tapeta lekko się rusza. Reakcja na przechylanie wymaga nowszej wersji aplikacji WAk", draft.liveTilt, () => preview({ liveTilt: !draft.liveTilt })) : null,
+      all && draft.wall && !film && draft.liveTilt ? slider("Siła ruchu", draft.liveMove, 0, 100, 10, "%", v => preview({ liveMove: v })) : null,
+      all && (draft.live || film) ? toggle("live-save", "Oszczędzaj baterię", film ? "Poniżej 20% zamiast filmu widać zdjęcie, dopóki nie podłączysz ładowarki" : "Poniżej 20% animacja znika, dopóki nie podłączysz ładowarki", draft.liveSave, () => preview({ liveSave: !draft.liveSave })) : null,
+      draft.live || draft.liveTilt && !film ? make("p", { class: "note" }, "Rusza się tylko w otwartej rozmowie. Zużywa trochę więcej baterii.") : null
     ].filter(Boolean);
   }
 

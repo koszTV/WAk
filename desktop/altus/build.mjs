@@ -2,7 +2,7 @@
 // Puts chosen add-ons of WAk into one script for Altus (Scripts Manager). The add-ons themselves stay as they are for the phone;
 // every change needed on a computer is listed here and must match exactly, so a later edit of an add-on cannot be lost silently.
 import { readFileSync, writeFileSync } from 'node:fs';
-export const VERSION = '1.1';
+export const VERSION = '1.2';
 const here = f => readFileSync(new URL(f, import.meta.url), 'utf8'), plugin = f => here('../../plugins/' + f);
 function change(file, text, list) {
   for (const [from, to, count = 1] of list) {
@@ -28,6 +28,7 @@ const PARTS = [
     ['ui.speech = make("div", {}, ', 'ui.speech = make("div", { hidden: "" }, '],
     ['  function place() {\n', '  function place() {\n    const chat = document.getElementById("main")?.getBoundingClientRect(); // na komputerze obok jest lista rozmów\n    if (chat?.width > 100) { ui.box.style.left = chat.left + 8 + "px"; ui.box.style.right = innerWidth - chat.right + 8 + "px"; }\n']]],
   ['live', 'live-wallpaper.js', [['preview ? 0.25 : 0.4, 1.6)', 'preview ? 0.25 : 0.4, 4)'],
+    ['(preview ? "left:0;width:100%;height:100%;object-fit:cover;object-position:center top"', '(true ? "left:0;width:100%;height:100%;object-fit:cover;object-position:center"'], // okno na komputerze zmienia rozmiar
     // Cudze style w Altusie potrafią przestawić każdy element rozmowy.
     ['`position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none;contain:strict`', '`display:block !important;position:absolute !important;inset:0 !important;width:auto !important;height:auto !important;z-index:-1 !important;opacity:1 !important;filter:none !important;transform:none !important;overflow:hidden;pointer-events:none;contain:strict`']]]
 ];
