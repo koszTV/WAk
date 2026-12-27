@@ -54,7 +54,7 @@ internal class SpeechFeature(private val activity: MainActivity, private val web
         ask(MaterialAlertDialogBuilder(activity)
             .setTitle("Tekst z głosówek")
             .setMessage("WAk zamieni głosówkę na tekst w samym telefonie. Nagranie nigdzie nie jest wysyłane.\n\nTrzeba raz pobrać plik rozpoznawania mowy z serwisu Hugging Face:\n\n" +
-                (if (big) "• Dokładny, ${exact.megabytes} MB: myli około jednego słowa na dwanaście, ale liczy kilka razy dłużej.\n\n" else "") +
+                (if (big) "• Dokładny, ${exact.megabytes} MB: myli około jednego słowa na dziesięć, ale liczy około trzy razy dłużej.\n\n" else "") +
                 "• Szybki, ${fast.megabytes} MB: myli około jednego słowa na pięć." +
                 (if (mobile) "\n\nUwaga: używasz teraz internetu komórkowego. Lepiej włącz Wi-Fi." else ""))
             .setNeutralButton("Nie teraz", null)

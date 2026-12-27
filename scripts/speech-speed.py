@@ -12,11 +12,11 @@ ROOT, FROM = bench.ROOT, bench.HUB + "ggerganov/whisper.cpp/resolve/main/"
 tool, quantize, model = sys.argv[1:]
 
 path = ROOT / f"ggml-{model}.bin"
-if model.endswith(("-here", "-here4")):  # rewritten the way the phone does it
+if model.endswith("-here"):  # rewritten the way the phone does it
     source = ROOT / f"ggml-{model[:model.rindex('-')]}.bin"
     urllib.request.urlretrieve(FROM + source.name, source)
     began = time.time()
-    subprocess.run([tool, "--convert", source, path], check=True, env=dict(os.environ, **({"WAK_SMALL": "1"} if model.endswith("4") else {})))
+    subprocess.run([tool, "--convert", source, path], check=True)
     print(f"rewritten in {time.time() - began:.0f}s")
 elif model.endswith("q4_0"):
     full = ROOT / "full.bin"

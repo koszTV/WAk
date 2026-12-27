@@ -237,7 +237,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: [large-v3-turbo-q5_0-here, large-v3-turbo-q5_0-here4, small-q5_1-here]
+        model: [large-v3-turbo-q5_0, large-v3-turbo-q5_0-here, small-q5_1, small-q5_1-here]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

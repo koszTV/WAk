@@ -1,6 +1,7 @@
 // The published speech models are packed in a way for which processors of phones have no quick instructions.
 // This rewrites the same weights: 5 bits "q5_0" -> 4 bits "q4_0", 6 bits "q5_1" -> 8 bits "q8_0".
-// Measured on an ARM server: about four and two and a half times faster, no more wrong words (scripts/speech-speed.py).
+// Measured on an ARM server (scripts/speech-speed.py), a 9 s message: accurate 25.9 s -> 7.9 s with 8.3 -> 9.5 % wrong words,
+// fast 6.4 s -> 2.7 s with 19.3 -> 18.5 %. 8 bits for the accurate one: 8.8 s and 8.5 %, but 0.4 GB more memory.
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -12,7 +13,7 @@
 #include <vector>
 #include "ggml.h"
 
-inline bool convert_model(const char *from, const char *to, const std::function<bool(int)> &go_on, bool small = false) {
+inline bool convert_model(const char *from, const char *to, const std::function<bool(int)> &go_on) {
     using File = std::unique_ptr<FILE, int (*)(FILE *)>;
     File in(fopen(from, "rb"), fclose), out(fopen(to, "wb"), fclose);
     if (!in || !out) return false;
@@ -29,7 +30,7 @@ inline bool convert_model(const char *from, const char *to, const std::function<
     if (!take(head, sizeof head) || (uint32_t) head[0] != 0x67676d6c) return false;
     ggml_type old_type, new_type;
     switch (head[11] % 1000) {
-        case 8: old_type = GGML_TYPE_Q5_0; new_type = small ? GGML_TYPE_Q4_0 : GGML_TYPE_Q8_0; head[11] = head[11] / 1000 * 1000 + (small ? 2 : 7); break;
+        case 8: old_type = GGML_TYPE_Q5_0; new_type = GGML_TYPE_Q4_0; head[11] = head[11] / 1000 * 1000 + 2; break;
         case 9: old_type = GGML_TYPE_Q5_1; new_type = GGML_TYPE_Q8_0; head[11] = head[11] / 1000 * 1000 + 7; break;
         default: return false;
     }
@@ -63,7 +64,8 @@ inline bool convert_model(const char *from, const char *to, const std::function<
                 buffer.resize(old_row * n); plain.resize(width * n); packed.resize(new_row * n);
                 if (!take(buffer.data(), buffer.size())) break;
                 for (int64_t r = 0; r < n; r++) traits->to_float(buffer.data() + r * old_row, plain.data() + r * width, width);
-                if (new_type == GGML_TYPE_Q4_0) for (size_t b = 0; b < plain.size(); b += 32) { // every other value lies exactly between two steps
+                if (new_type == GGML_TYPE_Q4_0) for (size_t b = 0; b < plain.size(); b += 32) { // every other value lies exactly between two steps;
+                    // always rounding those the same way turned the text into nonsense, so chance decides
                     float top = 0;
                     for (int i = 0; i < 32; i++) top = std::max(top, std::fabs(plain[b + i]));
                     for (int i = 0; i < 32; i++) { dice = dice * 1664525u + 1013904223u; plain[b + i] += (dice >> 31 ? 1e-3f : -1e-3f) * top; }
