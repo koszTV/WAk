@@ -1,4 +1,4 @@
-/* "Otwórz w WhatsApp" przy jednorazowych wiadomościach.
+/* "Otwórz w WhatsApp" przy jednorazowych wiadomościach i jednorazowych kodach od firm.
  * WhatsApp nie udostępnia ich na połączonych urządzeniach. Dodatek tylko
  * rozpoznaje taki dymek i przenosi do czatu w zwykłej aplikacji. Nie odczytuje,
  * nie pobiera ani nie zapisuje treści i nie zmienia stanu wiadomości. */
@@ -87,6 +87,14 @@
       /jednoraz|wyświetl\S* (?:tylko )?raz/i.test(label) && /telefon/i.test(label);
   }
 
+  /** Komunikat WhatsAppa zamiast kodu od firmy. W zwykłym tekście „Dowiedz się więcej” nie jest odnośnikiem. */
+  function isHiddenCode(row) {
+    const label = (row.textContent || "").slice(0, 500);
+    if (!/jednorazow\S* (?:kod|hasł)|one-time (?:passcode|password|code)/i.test(label) || !/główn\S* urządzeni|główn\S* telefon|primary (?:device|phone)/i.test(label)) return false;
+    return !row.querySelector("[data-pre-plain-text]") ||
+      Array.from(row.querySelectorAll('a, [role="button"], [role="link"]')).some(el => /^(dowiedz się więcej|learn more)$/i.test(el.textContent.trim()));
+  }
+
   const digits = id => /^([1-9]\d{5,19})@(?:c\.us|s\.whatsapp\.net)$/.exec(text(id))?.[1] || "";
   function phoneFor(dataId, msg) {
     const { chats } = stores();
@@ -109,11 +117,11 @@
     location.assign(phone ? "https://wa.me/" + phone : "whatsapp://send");
   }
 
-  function makeButton(dataId) {
+  function makeButton(dataId, label) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = BTN_CLASS;
-    button.textContent = "Otwórz w WhatsApp";
+    button.textContent = label;
     button.dataset.wakVoFor = dataId;
     // Dotknięcie przycisku nie może uruchomić gestów ani otwarcia dymka.
     for (const name of ["pointerdown", "mousedown", "touchstart"])
@@ -126,20 +134,28 @@
     return button;
   }
 
+  function put(row, wanted, label) {
+    if (!row) return;
+    const dataId = row.getAttribute("data-id") || "", current = row.querySelector("." + BTN_CLASS);
+    if (current && wanted && current.dataset.wakVoFor === dataId && current.textContent === label) return;
+    current?.remove();
+    if (wanted) (row.querySelector(".message-in") || row).appendChild(makeButton(dataId, label));
+  }
+
   function scan() {
     const main = document.getElementById("main");
     if (!main) return;
     const find = finder();
+    let code = null; // kod szybko wygasa, więc przycisk jest tylko przy ostatnim
     for (const row of main.querySelectorAll("div[data-id]")) {
       if (row.parentElement?.closest("#main div[data-id]")) continue;
       const dataId = row.getAttribute("data-id") || "";
-      const current = row.querySelector("." + BTN_CLASS);
       const msg = find(dataId);
-      const wanted = !!dataId && !outgoing(row, dataId, msg) && isViewOnce(row, msg);
-      if (current && wanted && current.dataset.wakVoFor === dataId) continue;
-      current?.remove();
-      if (wanted) (row.querySelector(".message-in") || row).appendChild(makeButton(dataId));
+      const mine = !dataId || outgoing(row, dataId, msg);
+      if (!mine && isHiddenCode(row)) { put(code, false); code = row; continue; }
+      put(row, !mine && isViewOnce(row, msg), "Otwórz w WhatsApp");
     }
+    put(code, true, "Pokaż kod w WhatsApp");
   }
 
   let timer = null;

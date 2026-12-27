@@ -115,13 +115,14 @@
     "uses": "Tylko ukrywa elementy na ekranie."
   },
   {
-    "name": "Jednorazowe: otwórz w WhatsApp",
+    "name": "Jednorazowe i kody: otwórz w WhatsApp",
     "file": "view-once-open.js",
-    "description": "Dodaje przy jednorazowej wiadomości przycisk przenoszący do zwykłego WhatsAppa",
+    "description": "Przy jednorazowej wiadomości i przy ostatnim kodzie od firmy dodaje przycisk do zwykłego WhatsAppa",
     "optional": true,
     "enabled": true,
     "icon": "1️⃣",
-    "version": "1.0",
+    "version": "1.1",
+    "changes": "Nowy przycisk „Pokaż kod w WhatsApp”.",
     "uses": "Sprawdza rodzaj wiadomości i numer rozmowy, żeby otworzyć ją w zwykłym WhatsAppie."
   },
   {
@@ -176,9 +177,9 @@
     "optional": true,
     "enabled": true,
     "icon": "🎨",
-    "version": "1.7",
+    "version": "1.8",
     "uses": "Zapisuje w telefonie Twój wygląd, tapety i ikonki.",
-    "changes": "Ikonki nie migają przy zmianie ekranu."
+    "changes": "Można zmienić ikonkę szablonów."
   },
   {
     "name": "Voice+",
@@ -201,6 +202,30 @@
     "uses": "Zapisuje w telefonie treść notatek oraz numer i nazwę rozmowy. Wiadomości nie czyta.",
     "changes": "Kartka widoczna od razu po otwarciu czatu.",
     "tool": "Wszystkie notatki",
+    "optional": true,
+    "enabled": true
+  },
+  {
+    "name": "Szablony",
+    "file": "templates.js",
+    "icon": "⚡",
+    "version": "1.0",
+    "description": "Własne gotowe teksty pod przyciskiem przy mikrofonie. Tekst wpada w pole, a wysyłasz sam",
+    "uses": "Zapisuje w telefonie treść Twoich szablonów. Sam niczego nie wysyła.",
+    "changes": "Pierwsza wersja.",
+    "tool": "Moje szablony",
+    "optional": true,
+    "enabled": true
+  },
+  {
+    "name": "Cofnij wysłanie",
+    "file": "undo-send.js",
+    "icon": "↩️",
+    "version": "1.0",
+    "description": "Po „Wyślij” masz 5 sekund na „Cofnij”, zanim wiadomość w ogóle wyjdzie. Drugie dotknięcie wysyła od razu",
+    "uses": "Opóźnia tylko Twoje dotknięcie „Wyślij”. Treści nie zapisuje, a sam niczego nie dopisuje ani nie powtarza.",
+    "changes": "Pierwsza wersja.",
+    "tool": "Czas na cofnięcie",
     "optional": true,
     "enabled": true
   },

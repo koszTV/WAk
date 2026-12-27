@@ -311,3 +311,9 @@ New optional add-on `voice-plus.js`, on by default; settings in WAk Hub under "U
 - Names: an official company by its name, any other self-chosen name together with the number. Text of buttons, lists and interactive messages is shown.
 - Hub → Powiadomienia shows for the last message without text its type, whether the chat belongs to a company and whether WhatsApp puts that chat on the list. No content, name or number.
 - Changing the bottom tab never waits for the screen animation longer than 0.2 s.
+
+### Codes, templates and calling a message back (scripts only)
+
+- `view-once-open.js` 1.1: the newest hidden one-time code of a company gets "Pokaż kod w WhatsApp", which opens the same chat in the ordinary app. The code itself is never read.
+- `templates.js`: own texts (up to 60, kept in a file of the app) behind a button beside the microphone, visible only while the message box is empty. A tap types the text; the user sends it. It refuses when another chat was opened in the meantime.
+- `undo-send.js`: after "Send" the text stays in the box for 3, 5 or 10 seconds, then the ordinary button is pressed once. "Cofnij" or a change of the text stops it, a second tap sends at once, leaving the chat or the app sends it first. Only the same chat with the same text; text messages only.

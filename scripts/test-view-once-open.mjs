@@ -64,6 +64,18 @@ const button = id => main.querySelector('[data-id$="' + id + '"] .wak-vo-open');
     await wait(450); check(!button('FLAG'), 'stale button');
     check(main.querySelectorAll('.wak-vo-open').length === 5, 'duplicates');
     active = null; button('LID').click(); check(visited.at(-1) === 'whatsapp://send', 'unknown number must not be guessed');
+    // One-time code of a company: the notice of WhatsApp, not the code. Only the newest one gets the button.
+    const F = '18668392077@c.us', notice = 'Wysłaliśmy jednorazowy kod dostępu. Ze względów bezpieczeństwa możesz go zobaczyć tylko na głównym urządzeniu, na którym korzystasz z WhatsAppa. ';
+    const more = '<a role="button">Dowiedz się więcej</a>';
+    main.innerHTML = row('false_' + F + '_C1', notice + more) + row('false_' + F + '_C2', '<div data-pre-plain-text="[1]">' + notice + more + '</div>') +
+      row('false_' + F + '_FAKE', '<div data-pre-plain-text="[1]">' + notice + 'Dowiedz się więcej</div>') + row('true_' + F + '_OUT', notice + more, 'message-out') + row('false_' + F + '_TALK', '<div data-pre-plain-text="[1]">Podaj mi jednorazowy kod z telefonu</div>');
+    await wait(450);
+    check(main.querySelectorAll('.wak-vo-open').length === 1 && button('C2'), 'only the newest hidden code: ' + [...main.querySelectorAll('.wak-vo-open')].map(b => b.dataset.wakVoFor));
+    check(button('C2').textContent === 'Pokaż kod w WhatsApp', 'label of the code button');
+    button('C2').click(); check(visited.at(-1) === 'https://wa.me/18668392077', visited.at(-1));
+    main.insertAdjacentHTML('beforeend', row('false_' + F + '_C3', 'You received a one-time passcode. For added security, you can only see it on your primary device for WhatsApp. <a>Learn more</a>'));
+    await wait(450); check(button('C3') && !button('C2'), 'the button moves to the new code');
+    const kept = button('C3'); main.append(document.createElement('i')); await wait(450); check(button('C3') === kept, 'the button is rebuilt for nothing');
     check(!errors.length, errors.join());
     document.body.setAttribute('data-result', 'pass');
   } catch (e) { document.body.setAttribute('data-result', 'fail'); document.body.append(e.message); }
@@ -77,9 +89,9 @@ try {
   const browser = candidates.find(c => spawnSync(c, ['--version'], { stdio: 'ignore' }).status === 0);
   assert.ok(browser, 'Install Chromium or set CHROMIUM_BIN');
   const res = spawnSync(browser, ['--headless', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--disable-background-networking',
-    '--no-first-run', '--virtual-time-budget=5000', '--user-data-dir=' + join(dir, 'profile'), '--dump-dom', 'file://' + file],
+    '--no-first-run', '--virtual-time-budget=9000', '--user-data-dir=' + join(dir, 'profile'), '--dump-dom', 'file://' + file],
     { encoding: 'utf8', timeout: 30000, maxBuffer: 2 * 1024 * 1024 });
   assert.equal(res.status, 0, res.error?.message || res.stderr);
   assert.match(res.stdout, /<body[^>]*data-result="pass"/, res.stdout.slice(-900));
-  console.log('View-once shortcut: received only, exact chat, groups not guessed, no content access, no duplicates.');
+  console.log('View-once shortcut: received only, exact chat, groups not guessed, no content access, no duplicates; hidden company codes: only the newest one.');
 } finally { rmSync(dir, { recursive: true, force: true }); }

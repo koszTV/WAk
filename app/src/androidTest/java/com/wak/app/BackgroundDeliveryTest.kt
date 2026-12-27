@@ -180,8 +180,24 @@ class BackgroundDeliveryTest {
         repeat(3) { round ->
             val typed = text()
             assertTrue("nothing typed", typed.isNotEmpty())
+            fun out() = js(page(activity), "sent.length")!!.toInt()
+            val before = out()
             tapElement("#send")
-            val low = lowest(1800L)
+            // "Cofnij wysłanie": the message waits; the second one is called back first, the others leave after a second tap.
+            val waiting = lowest(1200L)
+            assertEquals("sent without waiting", before, out())
+            assertEquals("text gone while waiting", typed, text())
+            assertTrue("no bar to call it back", js(page(activity), "!!document.getElementById('wak-undo-send')") == "true")
+            if (round == 1) {
+                js(page(activity), "document.getElementById('wak-undo-send').shadowRoot.querySelector('[data-act=undo]').click()")
+                SystemClock.sleep(6500L)
+                assertEquals("sent after calling back", before, out())
+                assertEquals("text lost after calling back", typed, text())
+                tapElement("#send")
+                until(12, "sent after the countdown") { out() == before + 1 }
+            } else tapElement("#send")
+            val low = minOf(waiting, lowest(1800L))
+            assertEquals("sent once", before + 1, out())
             log("send ${round + 1}: '$typed', sent ${js(page(activity), "JSON.stringify(sent)")}, box now '${text()}', keyboard lowest $low")
             assertTrue("keyboard closed after sending", low > 200)
             assertEquals("left-over text", "", text())
