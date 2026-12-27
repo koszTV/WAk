@@ -221,10 +221,10 @@
     "name": "Cofnij wysłanie",
     "file": "undo-send.js",
     "icon": "↩️",
-    "version": "1.0",
-    "description": "Po „Wyślij” masz 5 sekund na „Cofnij”, zanim wiadomość w ogóle wyjdzie. Drugie dotknięcie wysyła od razu",
+    "version": "1.1",
+    "description": "Po „Wyślij” masz 5 sekund na cofnięcie strzałką ↩, zanim wiadomość w ogóle wyjdzie. Drugie dotknięcie wysyła od razu",
     "uses": "Opóźnia tylko Twoje dotknięcie „Wyślij”. Treści nie zapisuje, a sam niczego nie dopisuje ani nie powtarza.",
-    "changes": "Pierwsza wersja.",
+    "changes": "Zamiast paska mała strzałka obok „Wyślij”. Nie zasłania rozmowy.",
     "tool": "Czas na cofnięcie",
     "optional": true,
     "enabled": true

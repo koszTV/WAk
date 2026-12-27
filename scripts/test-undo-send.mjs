@@ -28,14 +28,18 @@ const expect = (list, why) => check(JSON.stringify(sent) === JSON.stringify(list
 (async () => { try {
   open('Ola'); (0, eval)(${code});
   // ordinary message: after five seconds, once
-  write('Hej'); send().click(); await wait(300); expect([], 'sent at once'); check(bar() && /Za 5 s/.test(bar().textContent), 'no bar');
-  const place = bar().querySelector('.bar').getBoundingClientRect(); check(place.bottom <= document.querySelector('footer').getBoundingClientRect().top && place.left >= 0 && place.right <= innerWidth, 'bar covers the box');
-  await wait(4200); expect([], 'too early'); await wait(900); expect(['Ola:Hej'], 'not sent'); check(!bar(), 'bar left'); await wait(6000); expect(['Ola:Hej'], 'sent again');
+  write('Hej'); send().click(); await wait(300); expect([], 'sent at once'); check(bar(), 'no arrow');
+  const at = () => bar().querySelector('.undo').getBoundingClientRect(), s0 = send().getBoundingClientRect(), foot = document.querySelector('footer').getBoundingClientRect();
+  check(at().right <= s0.left && s0.left - at().right < 6 && at().top >= foot.top - 2 && at().bottom <= foot.bottom + 2, 'arrow outside the message bar: ' + JSON.stringify([at(), s0, foot]));
+  const turn = () => Number(bar().querySelector('.ring').getAttribute('stroke-dashoffset')), was = turn(); await wait(500); check(turn() > was + 5, 'the ring does not move');
+  // over the clock of WhatsApp, which stands between the text and Send
+  const timer = document.createElement('button'); timer.style.cssText = 'width:40px;height:40px;margin:0 8px'; send().before(timer); await wait(200); const c = timer.getBoundingClientRect(); check(Math.abs(at().left + 20 - c.left - 20) <= 1, 'not over the clock'); timer.remove();
+  await wait(3500); expect([], 'too early'); await wait(900); expect(['Ola:Hej'], 'not sent'); check(!bar(), 'bar left'); await wait(6000); expect(['Ola:Hej'], 'sent again');
   // undo keeps the text and nothing goes out later
   sent = []; write('Źle'); send().click(); await wait(1000); act('undo'); await wait(7000); expect([], 'undone, yet sent'); check(box().innerText === 'Źle' && !bar(), 'text lost');
   // second tap = now; a trembling finger is not a second tap
   send().click(); await wait(100); send().click(); await wait(100); expect([], 'double tap'); await wait(500); send().click(); expect(['Ola:Źle'], 'second tap'); await wait(6000); expect(['Ola:Źle'], 'twice');
-  sent = []; write('Teraz'); send().click(); await wait(300); act('now'); expect(['Ola:Teraz'], 'button now');
+  sent = []; write('Teraz'); send().click(); await wait(600); send().click(); expect(['Ola:Teraz'], 'second tap at once');
   // a correction stops it; the same text does not
   sent = []; write('Litrówka'); send().click(); await wait(500); box().dispatchEvent(new Event('input', { bubbles: true })); check(bar(), 'stopped without a change'); write('Literówka'); await wait(6000); expect([], 'sent while editing'); check(/zmieniasz tekst/.test(toasts.at(-1)), 'told');
   write('<img alt="😀">'); send().click(); await wait(500); write('<img alt="😡">'); await wait(6000); expect([], 'another emoji sent');
