@@ -128,9 +128,20 @@
     "name": "Małe wpisy o rozmowach",
     "file": "compact-calls.js",
     "icon": "📞",
-    "version": "1.0",
+    "version": "1.1",
     "description": "Wpisy o rozmowach głosowych i wideo w czacie są małe jak w zwykłym WhatsAppie",
     "uses": "Zmienia tylko wielkość wpisu na ekranie. Niczego nie zapisuje.",
+    "changes": "Wpisy są małe od razu po otwarciu czatu, bez migania.",
+    "optional": true,
+    "enabled": true
+  },
+  {
+    "name": "Płynne przejścia",
+    "file": "smooth.js",
+    "icon": "✨",
+    "version": "1.0",
+    "description": "Czat wjeżdża z prawej i odjeżdża jak w zwykłym WhatsAppie, a dotknięta rozmowa od razu się podświetla",
+    "uses": "Zmienia tylko sposób pokazywania ekranów. Niczego nie zapisuje.",
     "changes": "Pierwsza wersja.",
     "optional": true,
     "enabled": true
@@ -139,10 +150,10 @@
     "name": "Pingwin nad listą czatów",
     "file": "hub-button.js",
     "icon": "🐧",
-    "version": "1.0",
+    "version": "1.1",
     "description": "Hub otwierasz zwykłym przyciskiem obok trzech kropek, a pływający pingwin znika",
     "uses": "Dodaje jeden przycisk na liście czatów. Po wyłączeniu wraca pływający pingwin.",
-    "changes": "Pierwsza wersja.",
+    "changes": "Przycisk widoczny od pierwszej chwili.",
     "optional": true,
     "enabled": true
   },
@@ -150,10 +161,10 @@
     "name": "WAk zamiast WhatsApp",
     "file": "wak-brand.js",
     "icon": "🐧",
-    "version": "1.1",
+    "version": "1.2",
     "description": "Na ekranie ładowania świecący pingwin zamiast logo WhatsAppa, a zamiast nazwy „WAk”",
     "uses": "Bierze obrazek pingwina z Theme Studio i trzyma jego kopię w telefonie. Zmienia tylko wygląd.",
-    "changes": "Pingwin na ekranie ładowania stoi na środku.",
+    "changes": "Zniknął szary pas na brzuchu pingwina.",
     "optional": true,
     "enabled": true
   },
@@ -165,9 +176,9 @@
     "optional": true,
     "enabled": true,
     "icon": "🎨",
-    "version": "1.6",
+    "version": "1.7",
     "uses": "Zapisuje w telefonie Twój wygląd, tapety i ikonki.",
-    "changes": "Ikonki z ekranu Połączenia, wspólne z tymi z czatu. Notatnik i pingwin widać w podglądzie."
+    "changes": "Ikonki nie migają przy zmianie ekranu."
   },
   {
     "name": "Voice+",
@@ -185,10 +196,10 @@
     "name": "Notatki",
     "file": "chat-notes.js",
     "icon": "📝",
-    "version": "1.1",
+    "version": "1.2",
     "description": "Prywatna notatka przy każdej rozmowie i lista wszystkich notatek z wyszukiwarką",
     "uses": "Zapisuje w telefonie treść notatek oraz numer i nazwę rozmowy. Wiadomości nie czyta.",
-    "changes": "Notatka otwiera się od razu po zmianie rozmowy.",
+    "changes": "Kartka widoczna od razu po otwarciu czatu.",
     "tool": "Wszystkie notatki",
     "optional": true,
     "enabled": true

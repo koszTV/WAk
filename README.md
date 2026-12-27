@@ -268,6 +268,10 @@ The back arrow, the number pad and the circles **Nowa grupa / Nowy kontakt / Now
 
 **Replying** (`msg-actions.js`). WAk waits up to 0.9 s for the quote before it tries the menu, and gives the cursor back when the page takes it away in the first 1.4 s, so the keyboard opens once.
 
+**Smooth screens** (`smooth.js`). Opening a chat slides it in from the right and leaving slides it out, drawn by the View Transitions API from pictures of the screen, so a busy page does not stutter it. `mobile-view` decides when the screen changes and asks `window.__wakSmooth.run`; when that is missing or refuses, the screen changes at once as before. A `wak-screen` event lets add-ons finish the new screen before it is seen.
+
+**Work at rest.** The layout, media, video and rail scripts search the page at the first change and then at most every 120-150 ms (every frame only while an editor or the emoji panel is open), and rest when nothing changes. New scripts should do the same: no full search per mutation.
+
 **Quicker text.** The published speech files have no quick instructions on ARM. After the download the phone rewrites them once (`convert.h`, q5_0 to q4_0, q5_1 to q8_0) and deletes the original; files already on the phone are rewritten at the next use, without a new download. If that fails, the original is used. Measured on an ARM server with `scripts/speech-speed.py`, a 9 s message: "Dokładny" 25.9 s before, 7.9 s after, wrong words 8.3 % and 9.5 %; "Szybki" 6.4 s and 2.7 s, 19.3 % and 18.5 %. The first try rounded ties always the same way and produced nonsense; the emulator test compares the text with what was said, so it would catch that again.
 
 ## WAk 1.2.1 — notifications like in WhatsApp

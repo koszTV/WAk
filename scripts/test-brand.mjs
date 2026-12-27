@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 // The loading screen built like the real one (read on an emulator): the drawing is 250x52, the mark only its left 52x52.
 const code = readFileSync(new URL('../plugins/wak-brand.js', import.meta.url), 'utf8').replaceAll('</script', '<\\/script');
-const html = `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;background:#000;color:#fff;font:20px serif}#boot{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}.t{margin-top:20px}</style></head><body>
+const html = `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;background:#000;color:#fff;font:20px serif}#boot{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}.t{margin-top:20px}#boot>div:first-child::after{content:"";position:absolute;left:0;top:0;width:250px;height:52px;background:linear-gradient(90deg,rgba(0,0,0,.5),rgba(80,80,80,.5))}</style></head><body>
 <div id="app"></div><div id="boot"><div style="transform:translate(calc(50% - 52px / 2))"><span><svg id="logo" width="250" height="52"><path d="M26 0A26 26 0 1 0 26 52A26 26 0 1 0 26 0" fill="currentColor"/></svg></span></div><div class="t" id="name">WhatsApp</div><progress value="0" max="100"></progress><div><span><svg id="lock" width="17" height="17"><path d="M0 0h17v17H0z"/></svg></span>Pełne szyfrowanie</div></div>
 <script>const old = document.querySelector('#logo path').getBoundingClientRect(), oldName = document.getElementById('name').getBoundingClientRect();</script>
 <script>try{${code}}catch(e){window.failed=e.message}</script><script>
@@ -21,6 +21,7 @@ const html = `<!doctype html><html><head><meta charset="utf-8"><style>body{margi
   check(getComputedStyle(document.getElementById('logo')).backgroundImage.includes('data:image/svg'), 'no penguin');
   const at = () => getComputedStyle(document.getElementById('logo')).maskPosition + getComputedStyle(document.getElementById('logo')).filter, first = at(); await wait(350);
   check(at() !== first && at().split('%')[0] !== first.split('%')[0], 'the light does not move: ' + first);
+  check(getComputedStyle(document.querySelector('#boot > div'), '::after').content === 'none' && !document.getElementById('boot').dataset.wakBrand, 'the shine of the old logo lies on the penguin');
   // whatever moves the drawing aside, the penguin goes back to the middle of the screen (it stood 80 px to the left on a phone)
   document.querySelector('#boot > div').style.cssText = 'transform:translateX(-80px)'; await wait(600);
   const c = document.getElementById('logo').getBoundingClientRect(); check(Math.abs(c.left + c.width / 2 - innerWidth / 2) <= 1.5, 'penguin not in the middle: ' + (c.left + c.width / 2) + '/' + innerWidth / 2);

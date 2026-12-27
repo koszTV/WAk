@@ -1548,8 +1548,26 @@
  userClickChatUntil = 0;
  exitCooldownUntil = Date.now() + 1200;
  lastChatName = getChatName(document.getElementById("main"));
+ if (slideTo("out", "list")) return;
  setMode("list");
  syncLayout();
+ }
+
+ /** Zmiana ekranu z ruchem jak w zwykłym WhatsAppie (dodatek „Płynne przejścia”). false: zmień od razu, bez ruchu. */
+ let flipPending = 0, tapTurn = 0;
+ function slideTo(kind, next) {
+ if (Date.now() < flipPending) return true;
+ const change = () => { flipPending = 0; if (next === "chat" && !document.getElementById("main")) return; setMode(next); syncLayout(); };
+ flipPending = Date.now() + 700;
+ try { if (window.__wakSmooth?.run(kind, change)) return true; } catch (_) {}
+ flipPending = 0;
+ return false;
+ }
+ /** Dotknięta rozmowa jest już na stronie: pokaż ją od razu, bez czekania na następne układanie ekranu. */
+ function openTappedChat() {
+ if (mode !== "list" || Date.now() < flipPending || Date.now() < exitCooldownUntil) return;
+ const main = document.getElementById("main"), name = getChatName(main);
+ if (name && (name !== lastChatName || !hadMain)) syncLayout();
  }
 
  function findRailEl(app, side, main) {
@@ -1705,15 +1723,19 @@
  updateCallsFabIcon();
  }
 
- // WhatsApp przez chwilę nie ma na ekranie ani ustawień, ani listy czatów. Przeglądarka
- // trzyma wtedy obraz poprzedniego ekranu, dopóki lista nie jest gotowa (najwyżej 350 ms).
+ // WhatsApp przez chwilę nie ma na ekranie ani starego, ani nowego widoku. Przeglądarka trzyma
+ // wtedy obraz poprzedniego ekranu, dopóki nowy nie jest gotowy (najwyżej 350 lub 600 ms).
  let tabTransition = null;
- function chatListReady() {
+ const TAB_READY = {
+ chats: () => {
  const side = document.getElementById("side");
  return !!side && side.getBoundingClientRect().width > 200 && !!document.querySelector("#pane-side > *");
- }
+ },
+ profile: () => Array.from(document.querySelectorAll(".wak-prof-stage")).some(el => el.getBoundingClientRect().width > 200 && el.querySelectorAll('button, [role="button"], [role="listitem"]').length > 3 && (el.textContent || "").length > 60)
+ };
  function switchBottomTab(tabId) {
- if (tabId !== "chats" || activeTab === "chats" || tabTransition || chatListReady() ||
+ const ready = TAB_READY[tabId];
+ if (!ready || activeTab === tabId || tabTransition || (tabId === "chats" && ready()) ||
  typeof document.startViewTransition !== "function" || document.visibilityState !== "visible") {
  performTabSwitch(tabId);
  return;
@@ -1722,11 +1744,14 @@
  const change = async () => {
  switched = true;
  performTabSwitch(tabId);
- const until = Date.now() + 350;
- while (!chatListReady() && Date.now() < until) {
- await new Promise(resolve => setTimeout(resolve, 16));
+ const until = Date.now() + (tabId === "chats" ? 350 : 600);
+ while (!ready() && Date.now() < until) {
+ await new Promise(resolve => setTimeout(resolve, tabId === "chats" ? 16 : 40));
  syncLayout();
+ // Klatki stoją, więc dodatki czekające na klatkę muszą dostać sygnał wprost.
+ window.dispatchEvent(new Event("wak-screen"));
  }
+ window.dispatchEvent(new Event("wak-screen"));
  };
  try {
  const transition = document.startViewTransition(change);
@@ -2368,6 +2393,8 @@
 
  function isRealEmojiPanel(el) {
    if (!el || !el.isConnected) return false;
+   // Najtańszy z warunków poniżej idzie pierwszy: tak odpada prawie każda zmiana na stronie.
+   if (el !== activeEmojiEl && el.querySelectorAll('button, [role="button"], [role="tab"], img').length < 4) return false;
    if (el.getAttribute("data-wak-emoji-closing") === "1") return false;
    if (el.id === "main" || el.id === "app" || el.id === "side") return false;
    if (el.querySelector("#main, #side")) return false;
@@ -4177,7 +4204,11 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
    document.documentElement.classList.toggle("wak-kbd-open", shrunk || isTyping);
  }
 
+ let layoutStale = true, lastLayoutAt = 0;
  function syncLayout() {
+ if (Date.now() < flipPending) return; // za chwilę zrobi to samo płynne przejście
+ layoutStale = false;
+ lastLayoutAt = performance.now();
  ensureChromeMounted();
  syncOverlayState();
  updateKeyboardState();
@@ -4263,6 +4294,7 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
  if (freshlyMounted || userClickedAndReady) {
  userClickChatUntil = 0;
  lastChatName = curName;
+ if (slideTo("in", "chat")) return;
  setMode("chat");
  }
  }
@@ -4302,6 +4334,7 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
  curWinner = mainCol;
  }
  enforceSingleColumnForChat(app, side, main);
+ polishChatHeaderAndFooter(main); // dopiero teraz nagłówek ma swoją szerokość
  polishChatMessages(main);
  syncBottomNavUI();
  fitModalsAndMenus();
@@ -4566,15 +4599,22 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
          return;
        }
        userClickChatUntil = Date.now() + 2000;
-       setTimeout(() => {
+       exitCooldownUntil = 0; // świadome dotknięcie; blokada jest tylko na samoczynny powrót do czatu
+       const wanted = (row.querySelector("span[title]")?.getAttribute("title") || "").trim(), tapAt = Date.now(), tap = ++tapTurn;
+       const show = () => {
+         if (tap !== tapTurn || mode !== "list") return;
+         const m = document.getElementById("main"), name = getChatName(m);
+         // W tle zostaje poprzednia rozmowa: nie pokazuj jej, zanim strona nie wczyta dotkniętej.
+         if (m && name && wanted && name !== wanted && name === lastChatName && Date.now() - tapAt < 900) { setTimeout(show, 30); return; }
          syncLayout();
-         const m = document.getElementById("main");
-         if (m && Date.now() > exitCooldownUntil && !curRightCol) {
-           lastChatName = getChatName(m);
+         if (m && mode === "list" && Date.now() >= flipPending && Date.now() > exitCooldownUntil && !curRightCol) {
+           lastChatName = name;
+           if (slideTo("in", "chat")) return;
            setMode("chat");
            syncLayout();
          }
-       }, 110);
+       };
+       setTimeout(show, 110);
      }
      return;
    }
@@ -4955,7 +4995,7 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
    syncTimer = setTimeout(() => {
      syncTimer = 0;
      syncLayout();
-   }, 85);
+   }, 120);
  };
 
  // Natychmiastowe złapanie panelu emotek, przełączenia na Naklejki oraz menu spinacza przed malowaniem (zero błysku!)
@@ -5011,9 +5051,11 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
        }
      }
    }
+   layoutStale = true;
    hideNewPlaceholders();
    syncMediaSendEditor();
    scheduleSync();
+   if (Date.now() < userClickChatUntil) openTappedChat();
  });
 
  window.__wakDiag = () => {
@@ -5045,7 +5087,9 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
  }
  // Menu wiadomości i panel emotek zgłaszają się klasą na <html>.
  new MutationObserver(syncOverlayState).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
- setInterval(syncLayout, 800);
+ for (const n of ["touchend", "click", "focusin", "resize"]) window.addEventListener(n, () => { layoutStale = true; }, { capture: true, passive: true });
+ // Otwarte okno potrzebuje powtarzanego sygnału dla pływającego pingwina.
+ setInterval(() => { if (layoutStale || performance.now() - lastLayoutAt > 2300 || document.documentElement.classList.contains("wak-overlay-open")) syncLayout(); }, 800);
  syncViewportHeight();
  syncLayout();
 

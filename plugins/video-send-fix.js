@@ -608,6 +608,19 @@
     return null;
   }
 
+  /** Szuka napisu na stronie, omijając całe gałęzie z listą czatów i wiadomościami (to większość strony). */
+  function findText(skip, hit) {
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: n => n.nodeType === 3 ? NodeFilter.FILTER_ACCEPT : skip(n) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP
+    });
+    for (let n; (n = walk.nextNode());) {
+      if (n.data.length < 12 || n.data.length > 200) continue;
+      const found = hit(n.data.trim().toLowerCase(), n.parentElement);
+      if (found) return found;
+    }
+    return null;
+  }
+
   function findEditorAnchor() {
     const videos = document.querySelectorAll("video");
     for (const vid of videos) {
@@ -629,15 +642,10 @@
       return { anchor: btn, kind: "tool" };
     }
 
-    const spans = document.querySelectorAll("span, div");
-    for (const el of spans) {
-      if (el.childElementCount > 2 || isInIgnoredZone(el)) continue;
-      const t = (el.textContent || "").trim().toLowerCase();
-      if (t === "brak dostępnego podglądu" || t === "no preview available") {
-        if (getComputedStyle(el).display !== "none") return { anchor: el, kind: "doc" };
-      }
-    }
-    return null;
+    return findText(
+      n => n.matches('header, nav, #side, #pane-side, .message-in, .message-out, [data-pre-plain-text], [data-testid="conversation-panel-messages"], #wak-con-panel, script, style, svg'),
+      (t, el) => (t === "brak dostępnego podglądu" || t === "no preview available") && !isInIgnoredZone(el) && getComputedStyle(el).display !== "none" ? { anchor: el, kind: "doc" } : null
+    );
   }
 
   function isRealSmallCloseBtn(b) {
@@ -1056,7 +1064,20 @@
     });
   }
 
+  let lastSyncAt = 0, laterSync = 0, domChanged = true;
+  const busyNow = () => !!activeEditor || Date.now() < expectingPickerUntil || modalWasOpen;
+  /** Zmiany na stronie: pierwsza od razu, następne zbiorczo; film lub płótno zawsze natychmiast. */
+  function syncAfterChange(mutations) {
+    domChanged = true;
+    const rest = 150 - (performance.now() - lastSyncAt);
+    const media = () => mutations.some(m => Array.from(m.addedNodes).some(n => n.nodeType === 1 && (n.matches("video, canvas") || n.querySelector("video, canvas"))));
+    if (rest <= 0 || busyNow() || media()) scheduleSync();
+    else laterSync ||= setTimeout(() => { laterSync = 0; scheduleSync(); }, rest);
+  }
+
   function syncVideoEditor() {
+    lastSyncAt = performance.now();
+    domChanged = false;
     neutralizeConflictingCss();
     syncVhVars();
     syncModalGuard();
@@ -1347,9 +1368,9 @@
     return info;
   };
 
-  const observer = new MutationObserver(() => {
+  const observer = new MutationObserver(mutations => {
     syncModalGuard();
-    scheduleSync();
+    syncAfterChange(mutations);
   });
 
   function start() {
@@ -1361,7 +1382,8 @@
     syncVhVars();
     hookBack();
     observer.observe(document.body, { childList: true, subtree: true });
-    setInterval(syncVideoEditor, 350);
+    for (const n of ["touchend", "click", "focusin"]) window.addEventListener(n, () => { domChanged = true; }, { capture: true, passive: true });
+    setInterval(() => { if (domChanged || performance.now() - lastSyncAt > 2100 || busyNow()) syncVideoEditor(); }, 350);
     syncVideoEditor();
     console.log("[WAk Video Send Fix v10] Aktywny!");
   }

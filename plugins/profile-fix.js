@@ -1862,7 +1862,7 @@
       runWindowStart = now;
       runCountInWindow = 0;
     }
-    if (++runCountInWindow > 14) {
+    if (++runCountInWindow > 24) {
       if (!throttleTimer) {
         throttleTimer = setTimeout(() => {
           throttleTimer = 0;
@@ -2170,6 +2170,8 @@
     observer.observe(document.body, { childList: true, subtree: true });
   }
 
+  // Mobile view trzyma obraz poprzedniego ekranu, aż ten będzie gotowy. Klatki wtedy stoją, więc układaj na sygnał.
+  window.addEventListener("wak-screen", fixProfileLayout);
   const iv = setInterval(fixProfileLayout, 350);
   fixProfileLayout();
 
@@ -2187,6 +2189,7 @@
     document.removeEventListener("focusin", onFocusIn, true);
     document.removeEventListener("click", onDocClick, true);
     window.removeEventListener("resize", scheduleSync);
+    window.removeEventListener("wak-screen", fixProfileLayout);
     if (window.visualViewport) window.visualViewport.removeEventListener("resize", scheduleSync);
     clearAll();
     subBackBtn.remove();

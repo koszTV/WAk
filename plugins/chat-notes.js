@@ -298,6 +298,7 @@
   new MutationObserver(list => {
     if (!list.every(m => m.target.nodeType === 1 && (m.target.closest(`#${BTN}, [id^="wak-"]`) || m.target.closest('[role="row"]')))) later();
   }).observe(document.documentElement, { childList: true, subtree: true });
+  window.addEventListener("wak-screen", () => button()); // kartka jest od pierwszej klatki czatu
   setInterval(() => { button(); hookBack(); }, 2000);
   document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
   addEventListener("pagehide", flush);

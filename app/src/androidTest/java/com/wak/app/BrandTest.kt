@@ -68,6 +68,10 @@ class BrandTest {
         val html = js("window.__splash.html")!!
         log("splash at ${js("window.__splash.at")} length ${html.length} marks ${js("[...document.querySelectorAll('[data-wak-brand]')].map(e => e.tagName + ':' + e.dataset.wakBrand).join()")}")
         chunks("SPLASH", org.json.JSONTokener(html).nextValue().toString().take(24000))
+        // How the page itself paints the place of the logo (a grey band 52 px high was left on a phone).
+        log("CSS " + js("""(() => { const t = document.createElement('template'); t.innerHTML = window.__splash.html; const cls = new Set([...t.content.querySelectorAll('[class]')].flatMap(e => [...e.classList])); const out = [];
+            const walk = (rules, at) => { for (const r of rules) { if (r.selectorText && [...cls].some(c => r.selectorText.includes('.' + c))) out.push(at + r.cssText); else if (r.cssRules && r.type !== 7) walk(r.cssRules, at + (r.conditionText || '') + ' '); else if (r.type === 7 && out.some(o => o.includes(r.name))) out.push(r.cssText); } };
+            for (const s of document.styleSheets) try { walk(s.cssRules, ''); } catch (e) {} return out.join('\n').slice(0, 3500); })()"""))
         assertTrue("no loading screen seen", html.length > 100)
         // Freeze that very screen: the page may have moved on to the QR code.
         js("(() => { document.querySelectorAll('body > div').forEach(d => { if (!String(d.id).startsWith('wak')) d.remove(); }); const t = document.createElement('template'); t.innerHTML = window.__splash.html; t.content.firstElementChild.id = 'frozen_startup'; t.content.firstElementChild.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center'; document.body.prepend(t.content); window.__wakBrandV1.scan(); })()")

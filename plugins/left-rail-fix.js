@@ -336,7 +336,18 @@
     return fixedCount;
   }
 
+  let lastSyncAt = 0, laterSync = 0, changed = true;
+  /** Pierwsza zmiana od razu, następne zbiorczo. */
+  function syncAfterChange() {
+    changed = true;
+    const rest = 120 - (performance.now() - lastSyncAt);
+    if (rest <= 0) scheduleSync();
+    else laterSync ||= setTimeout(() => { laterSync = 0; scheduleSync(); }, rest);
+  }
+
   function syncLeftRailFix() {
+    lastSyncAt = performance.now();
+    changed = false;
     const cl = document.documentElement.classList;
     if (cl.contains("wak-vsf-open") || cl.contains("wak-mode-login")) return;
 
@@ -381,9 +392,7 @@
     return info;
   };
 
-  const observer = new MutationObserver(() => {
-    scheduleSync();
-  });
+  const observer = new MutationObserver(syncAfterChange);
 
   window.addEventListener("resize", scheduleSync, { passive: true });
   window.addEventListener("click", () => {
@@ -401,7 +410,7 @@
       attributes: true,
       attributeFilter: ["class", "style"]
     });
-    setInterval(syncLeftRailFix, 500);
+    setInterval(() => { if (changed || performance.now() - lastSyncAt > 2500) syncLeftRailFix(); }, 500);
     syncLeftRailFix();
     console.log("[WAk Left Rail Fix v1] Aktywny!");
   }

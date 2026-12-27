@@ -713,7 +713,12 @@
       activeSuggestEl = null;
     }
 
-    const candidates = document.querySelectorAll('div, section, [role="dialog"], [role="application"]');
+    // Najpierw tani test samych napisów, dopiero potem dokładne sprawdzenie ich otoczenia.
+    const candidates = [];
+    findText(n => n.matches('#side, #main, #wak-con-panel, script, style, svg'), (t, el) => {
+      if (/więcej wynik|more results|partner/.test(t)) for (let i = 0; i < 4 && el && el !== document.body; i++, el = el.parentElement) if (el.matches('div, section, [role="dialog"], [role="application"]')) candidates.push(el);
+      return null;
+    });
     let foundRoot = null;
     for (const el of candidates) {
       if (
@@ -840,6 +845,19 @@
     return hasPreviewMediaOrTools(el) || hasPreviewSendOrCaption(el);
   }
 
+  /** Szuka napisu na stronie, omijając całe gałęzie z listą czatów i wiadomościami (to większość strony). */
+  function findText(skip, hit) {
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: n => n.nodeType === 3 ? NodeFilter.FILTER_ACCEPT : skip(n) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP
+    });
+    for (let n; (n = walk.nextNode());) {
+      if (n.data.length < 12 || n.data.length > 200) continue;
+      const found = hit(n.data.trim().toLowerCase(), n.parentElement);
+      if (found) return found;
+    }
+    return null;
+  }
+
   function findPreviewAnchor() {
     // 1. Po przycisku Wyślij spoza #main footer (NIE odrzucaj jeśli v6.8 tymczasowo ustawił opacity:0/visibility:hidden!)
     const sendCandidates = document.querySelectorAll(
@@ -882,16 +900,10 @@
     }
 
     // 4. Tekst "Brak dostępnego podglądu"
-    const allSpans = document.querySelectorAll("span, div");
-    for (const el of allSpans) {
-      if (el.childElementCount > 2) continue;
-      if (el.closest("#side") || el.closest("#wak-con-panel") || isElementPartOfChatMessages(el)) continue;
-      const t = (el.textContent || "").trim().toLowerCase();
-      if (t === "brak dostępnego podglądu" || t === "no preview available") {
-        if (getComputedStyle(el).display !== "none") return { anchor: el, hasSend: false };
-      }
-    }
-    return null;
+    return findText(
+      n => n.matches('#side, #wak-con-panel, script, style, svg, .message-in, .message-out') || (n.parentElement?.id === "main" && n.tagName !== "FOOTER"),
+      (t, el) => (t === "brak dostępnego podglądu" || t === "no preview available") && getComputedStyle(el).display !== "none" ? { anchor: el, hasSend: false } : null
+    );
   }
 
   // Zwraca NAJCIŚNIEJSZY (najniższy!) kontener zawierający kompletny edytor (podgląd/narzędzia + Wyślij/podpis)
@@ -1691,7 +1703,21 @@
     }
   }
 
+  let lastScanAt = 0, laterScan = 0, domChanged = true;
+  /** Otwarty panel, edytor albo wyszukiwanie: wtedy liczy się każda klatka. */
+  const busyNow = () => !!activeEditorEl || !!activeSuggestEl || searchHandoffInFlight || isSearchingNow() || Date.now() < emojiPrepinUntil ||
+    document.documentElement.classList.contains("wak-emoji-open") || !!getActiveEmojiPanel();
+  /** Zmiany na stronie: pierwsza od razu, następne zbiorczo. Pełne szukanie w każdej klatce zacinało telefon. */
+  function scanAfterChange() {
+    domChanged = true;
+    const rest = 150 - (performance.now() - lastScanAt);
+    if (rest <= 0 || busyNow()) scheduleScan();
+    else laterScan ||= setTimeout(() => { laterScan = 0; scheduleScan(); }, rest);
+  }
+
   function runScan() {
+    lastScanAt = performance.now();
+    domChanged = false;
     neutralizeConflictingV68Css();
     ensureBridgeMounted();
     syncVhVar();
@@ -2097,7 +2123,7 @@
       });
     }
 
-    scheduleScan();
+    scanAfterChange();
   });
 
   window.__wakFixDiag = () => {
@@ -2153,7 +2179,8 @@
     syncVhVar();
     hookBackButton();
     observer.observe(document.body, { childList: true, subtree: true });
-    setInterval(runScan, 400);
+    for (const n of ["touchend", "click", "focusin"]) window.addEventListener(n, () => { domChanged = true; }, { capture: true, passive: true });
+    setInterval(() => { if (domChanged || performance.now() - lastScanAt > 2400 || busyNow()) runScan(); }, 400);
     runScan();
     console.log("[WAk Media & Emoji Fix v9] Aktywny!");
   }

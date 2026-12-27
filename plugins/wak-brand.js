@@ -23,6 +23,8 @@
     @keyframes wak-brand-shine{from{-webkit-mask-position:100% 0;mask-position:100% 0}to{-webkit-mask-position:0 0;mask-position:0 0}}
     @keyframes wak-brand-glow{0%,100%{filter:brightness(1.35) drop-shadow(0 0 3px rgba(34,197,94,.6)) drop-shadow(0 0 8px rgba(14,165,233,.5))}50%{filter:brightness(1.8) drop-shadow(0 0 5px rgba(34,197,94,.95)) drop-shadow(0 0 13px rgba(14,165,233,.9))}}
     @media (prefers-reduced-motion:reduce){svg[${ATTR}="logo"]{animation:none !important;-webkit-mask:none !important;mask:none !important;filter:brightness(1.2) drop-shadow(0 0 6px rgba(34,197,94,.7)) drop-shadow(0 0 14px rgba(14,165,233,.6))}}
+    [${ATTR}="room"]{background:none !important;-webkit-mask:none !important;mask:none !important;filter:none !important;overflow:visible !important}
+    [${ATTR}="room"]::before,[${ATTR}="room"]::after{content:none !important;display:none !important}
     svg[${ATTR}="word"]{background-color:var(--wak-brand-color,currentColor) !important;-webkit-mask:${word} var(--wak-brand-at,0 50%)/var(--wak-brand-size,auto 60%) no-repeat !important;mask:${word} var(--wak-brand-at,0 50%)/var(--wak-brand-size,auto 60%) no-repeat !important}
     [${ATTR}="text"]{font-size:0 !important}
     [${ATTR}="text"]::after{content:"WAk";font-size:var(--wak-brand-text,22px)}`;
@@ -122,6 +124,8 @@
         logo.style.setProperty("--wak-brand-room", ((r.height - 132) / 2).toFixed(1) + "px " + ((r.width - 132) / 2).toFixed(1) + "px");
         logo.setAttribute(ATTR, "logo");
       }
+      // Połysk starego logo to osobna warstwa w jego pojemniku (pas wysoki na 52 px): zostawał na brzuchu pingwina.
+      for (let up = logo.parentElement; up && up !== document.body && !up.contains(el); up = up.parentElement) if (!up.hasAttribute(ATTR)) up.setAttribute(ATTR, "room");
       // Środek wyznacza ekran, nie wyliczenia: strona sama przesuwa ten rysunek na kilka sposobów.
       const shift = parseFloat(logo.style.getPropertyValue("--wak-brand-x")) || 0, now = rect(logo), x = Math.round((innerWidth / 2 - (now.left + now.width / 2) + shift) * 2) / 2;
       if (Math.abs(x - shift) >= 1) logo.style.setProperty("--wak-brand-x", x + "px");
@@ -159,6 +163,7 @@
   let queued = 0, last = 0;
   const later = () => { queued ||= setTimeout(() => { queued = 0; last = performance.now(); scan(); }, document.getElementById("side") ? Math.max(60, 500 - (performance.now() - last)) : 16); };
   new MutationObserver(list => { if (list.some(m => m.addedNodes.length && !m.target.closest?.('#main, #pane-side'))) later(); }).observe(root, { childList: true, subtree: true });
+  window.addEventListener("wak-screen", scan);
   const early = setInterval(() => { if (document.getElementById("side")) clearInterval(early); else scan(); }, 200); // ekran ładowania bywa układany od nowa
   setInterval(() => { scan(); loadPicture(); }, 2500); // kolor nazwy i pingwin po zmianie motywu
   loadPicture();

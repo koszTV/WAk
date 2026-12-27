@@ -85,6 +85,7 @@
   const later = () => { queued ||= setTimeout(() => { queued = 0; scan(); }, 120); };
   new MutationObserver(list => { if (list.some(m => m.addedNodes.length && !m.target.closest?.("#main, #pane-side"))) later(); }).observe(root, { childList: true, subtree: true });
   new MutationObserver(later).observe(root, { attributes: true, attributeFilter: ["class"] });
+  window.addEventListener("wak-screen", scan);
   document.addEventListener("visibilitychange", signal);
   setInterval(() => { scan(); signal(); }, 1000);
   Object.defineProperty(window, "__wakHubInList", { value: active });

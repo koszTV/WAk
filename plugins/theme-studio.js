@@ -990,6 +990,7 @@
       if (el.hasAttribute("data-wak-th-plain") !== plain) el.toggleAttribute("data-wak-th-plain", plain);
     }
   }
+  window.addEventListener("wak-screen", () => { if (root.classList.contains("wak-th-on")) { markTop(true); mark(); } }); // ikonki od pierwszej klatki
   let wallAt = 0, wallTimer = 0, wallOf = null;
   function scanWall(main, now) {
     clearTimeout(wallTimer);

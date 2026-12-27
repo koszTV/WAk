@@ -133,9 +133,15 @@
       try { shrink(row); } catch (_) { refused.add(row); }
     }
   }
-  let queued = 0;
-  const later = () => { queued ||= setTimeout(() => { queued = 0; scan(); }, 60); };
-  new MutationObserver(list => { if (list.some(m => m.addedNodes.length)) later(); }).observe(document.documentElement, { childList: true, subtree: true });
+  let queued = 0, last = -999;
+  // Pierwsza zmiana jest poprawiana jeszcze przed narysowaniem, inaczej duży wpis mignie po otwarciu czatu.
+  const now = () => { last = performance.now(); scan(); };
+  const later = () => { if (performance.now() - last > 120) now(); else queued ||= setTimeout(() => { queued = 0; now(); }, 60); };
+  const CALL = /rozmowa (?:głosowa|wideo)|połączenie|\bcall\b/i;
+  new MutationObserver(list => {
+    if (list.some(m => Array.from(m.addedNodes).some(n => n.nodeType === 1 && (n.id === "main" || (m.target.closest?.("#main") && CALL.test(n.textContent)))))) later();
+  }).observe(document.documentElement, { childList: true, subtree: true });
+  window.addEventListener("wak-screen", now);
   setInterval(scan, 1500); // rozmowa bywa ułożona dopiero po pokazaniu
   scan();
 })();
