@@ -108,7 +108,7 @@ class StoreTest {
         picture("nowe")
         tapOn("Przykład", "Zainstaluj")
         until(10, "installed") { field<PluginPack>(hub, "pack").entries.any { it.file == "demo.js" } }
-        assertEquals("only the chosen one", "1.5", field<PluginPack>(hub, "pack").entries.first { it.file == "voice-plus.js" }.version)
+        assertEquals("only the chosen one", pack.entries.first { it.file == "voice-plus.js" }.version, field<PluginPack>(hub, "pack").entries.first { it.file == "voice-plus.js" }.version)
         assertTrue("reload offered", texts().any { it.startsWith("Zastosuj zmiany") })
 
         // remove and put back; the switch is remembered, data stay
