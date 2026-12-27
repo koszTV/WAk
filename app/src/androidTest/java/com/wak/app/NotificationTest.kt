@@ -114,7 +114,12 @@ class NotificationTest {
         SystemClock.sleep(2000L)
         fun find(): AccessibilityNodeInfo? = nodes().firstOrNull { it.text?.toString() == "Wycisz" }?.let { n -> generateSequence(n) { it.parent }.firstOrNull { it.isClickable } }
         val end = SystemClock.elapsedRealtime() + 12_000L
-        while (find() == null && SystemClock.elapsedRealtime() < end) SystemClock.sleep(400L)
+        while (find() == null && SystemClock.elapsedRealtime() < end) {
+            // folded under a message of the system: unfold it first
+            val expand = AccessibilityNodeInfo.AccessibilityAction.ACTION_EXPAND.id
+            nodes().firstOrNull { it.text?.contains("Kto jedzie jutro?") == true }?.let { n -> generateSequence(n) { it.parent }.firstOrNull { v -> v.actionList.any { it.id == expand } } }?.performAction(expand)
+            SystemClock.sleep(1000L)
+        }
         val mute = find()
         assertNotNull("no button in the panel: " + nodes().mapNotNull { it.text?.toString() }.joinToString(" | ").take(700), mute)
         mute!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
