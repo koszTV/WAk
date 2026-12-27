@@ -4,6 +4,8 @@ Najnowszy WAk: nieoficjalna aplikacja na Androida, która otwiera WhatsApp Web i
 - WAk Hub z dodatkami, które włączasz i wyłączasz osobno. Skrypty aktualizują się w samej aplikacji, bez nowego APK.
 - Powiadomienia ze zdjęciem oraz przyciskami „Odpowiedz”, „Przeczytane” i „Wycisz”.
 - Voice+: przewijanie i prędkość głosówek oraz zamiana mowy na tekst w telefonie, bez wysyłania nagrań.
+- Żywe tapety: deszcz, śnieg, gwiazdy albo zorza za wiadomościami. Twoje zdjęcie w tle może się lekko ruszać i od wersji 1.3.0 reaguje na przechylanie telefonu.
+- Szablony wiadomości i cofnięcie wysłania w ciągu kilku sekund.
 - Notatki do czatów, własne motywy i ikonki, płynne przejścia, mniejsze wpisy o połączeniach.
 - Wiadomości od firm pokazują nazwę firmy. Jednorazowe kody WhatsApp pokazuje tylko na głównym telefonie, więc w WAku ich nie widać.
 

@@ -19,7 +19,13 @@ for name in ${PHONE_ONLY:-splashShowsWak penguinAboveTheList liveWallpaperMoves 
   # Read by the WebView only when the app starts.
   [[ "$name" == live* ]] && motion=1 || motion=0
   adb shell settings put global animator_duration_scale $motion
+  # Live wallpapers follow the tilt: the emulator is turned from side to side meanwhile.
+  tilting=""
+  if [[ "$name" == live* ]]; then
+    ( while :; do adb emu sensor set acceleration 0:8.5:4.9; sleep 4; adb emu sensor set acceleration -4.9:7:4.9; sleep 4; done ) >/tmp/tilt.log 2>&1 & tilting=$!
+  fi
   out="$(timeout 1300 adb shell am instrument -w -e class "com.wak.app.$class#$name" com.wak.app.test/androidx.test.runner.AndroidJUnitRunner 2>&1)"
+  [ -n "$tilting" ] && { kill "$tilting" 2>/dev/null; tail -2 /tmp/tilt.log; }
   echo "$out" | head -30
   grep -q "OK (1 test)" <<<"$out" && echo "PASS $name" || { echo "FAIL $name"; failed=1; }
   grep -q "Process crashed" <<<"$out" && adb logcat -d -b all -v time -s ActivityManager:I | grep -i "kill\|died" | tail -8

@@ -274,6 +274,10 @@ The back arrow, the number pad and the circles **Nowa grupa / Nowy kontakt / Now
 
 **Quicker text.** The published speech files have no quick instructions on ARM. After the download the phone rewrites them once (`convert.h`, q5_0 to q4_0, q5_1 to q8_0) and deletes the original; files already on the phone are rewritten at the next use, without a new download. If that fails, the original is used. Measured on an ARM server with `scripts/speech-speed.py`, a 9 s message: "Dokładny" 25.9 s before, 7.9 s after, wrong words 8.3 % and 9.5 %; "Szybki" 6.4 s and 2.7 s, 19.3 % and 18.5 %. The first try rounded ties always the same way and produced nonsense; the emulator test compares the text with what was said, so it would catch that again.
 
+## WAk 1.3.0 — wallpapers that follow the phone
+
+- The only native change since 1.2.1 is `TiltSensor`: `WAk.tilt()` answers with the tilt from the gravity sensor, because the real WhatsApp page did not receive `deviceorientation` on a phone. No permission is needed, nothing is stored or sent, and the sensor runs only while a wallpaper is drawn.
+
 ## WAk 1.2.1 — notifications like in WhatsApp
 
 - Profile picture of the person or group, and in groups also who wrote. The page fetches it the way WhatsApp Web does; when it is refused, the app downloads the same address, only from `*.whatsapp.net`. Kept on the phone under digests (`AvatarStore`).

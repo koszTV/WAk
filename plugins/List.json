@@ -190,10 +190,10 @@
     "name": "Żywe tapety",
     "file": "live-wallpaper.js",
     "icon": "🌌",
-    "version": "1.2",
+    "version": "1.3",
     "description": "Deszcz, śnieg, gwiazdy albo zorza za wiadomościami. Wybierasz w Theme Studio, w zakładce Tapeta",
     "uses": "Tylko rysuje na ekranie. Sprawdza poziom baterii, przechylenie telefonu i czy gra głosówka.",
-    "changes": "Zdjęcie w tle już nie jeździ po ekranie: rusza się lekko i dwa razy wolniej.",
+    "changes": "Z WAkiem 1.3.0 tapeta reaguje na przechylanie telefonu.",
     "tool": "Wybierz animację",
     "optional": true,
     "enabled": true

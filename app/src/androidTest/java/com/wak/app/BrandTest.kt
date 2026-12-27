@@ -152,6 +152,17 @@ class BrandTest {
         val spot = "document.getElementById('wak-live').shadowRoot.querySelector('div').style.transform"
         val first = js(spot); picture("live-photo"); SystemClock.sleep(2500L); assertNotEquals("the photo stands still", first, js(spot)); picture("live-photo2")
         log("tilt from the app ${js("WAk.tilt()")}, from the page ${js("(()=>{window.__o=0;addEventListener('deviceorientation',()=>__o++)})()").let { SystemClock.sleep(1500L); js("__o") }}, photo $first -> ${js(spot)}")
+        // phone-test.sh keeps tilting the emulator from side to side; without own movement only that moves the photo.
+        js("(()=>{const c=document.createElement('canvas');c.width=400;c.height=900;c.getContext('2d').fillRect(0,0,400,900);__wakLive.set({kind:null,tilt:true,move:0,photo:{url:c.toDataURL(),w:420,big:500,shade:'rgba(0,0,0,0)'}})})()")
+        val sides = mutableListOf<Double>(); val moves = mutableListOf<Double>()
+        repeat(120) {
+            js("WAk.tilt()")!!.trim('"').substringBefore(',').toDoubleOrNull()?.let(sides::add)
+            Regex("translate3d\\(([-0-9.]+)px").find(js(spot).orEmpty())?.groupValues?.get(1)?.toDoubleOrNull()?.let(moves::add)
+            SystemClock.sleep(200L)
+        }
+        log("tilt ${sides.minOrNull()}..${sides.maxOrNull()} degrees, photo ${moves.minOrNull()}..${moves.maxOrNull()} px")
+        assertTrue("the emulator was not tilted", sides.max() - sides.min() > 20)
+        assertTrue("the photo ignores the tilt", moves.max() - moves.min() > 10)
         js("__wakHandleBack()")
         until(15, "sensor off in the list") { !tilt.running }
         until(15, "rests in the list") { js("__wakLive.state().running") == "false" }

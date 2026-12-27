@@ -36,7 +36,7 @@ internal class TiltSensor(context: Context) : SensorEventListener {
 
     private fun start() {
         if (running || !allowed || sensor == null) return
-        running = manager?.registerListener(this, sensor, SensorManager.SENSOR_DELAY_UI) == true
+        running = manager?.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME) == true
         if (running) handler.postDelayed(watch, IDLE_MS)
     }
 

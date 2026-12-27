@@ -76,6 +76,10 @@ const print = host => host.shadowRoot.querySelector('canvas').toDataURL();
   check(spots.size > 40, 'the photo stands still: ' + spots.size); check(far <= 0, 'edge of the photo visible: ' + far);
   window.WAk.tilt = () => { asked++; return asked % 400 < 200 ? '55.0,70.0' : '-55.0,-70.0'; }; far = -99;
   for (let i = 0; i < 150; i++) { await wait(100); far = Math.max(far, edge()); } check(asked > 100 && far <= 0, 'tilt from the app: ' + asked + ' ' + far);
+  // held almost upright, and upside down above the head: every small tilt still counts, without a jump at the end of the scale
+  const shift = async (a, b, axis) => { __wakLive.set(null); await wait(50); let now = a; window.WAk.tilt = () => { asked++; return now; }; __wakLive.set({ kind: null, tilt: true, move: 0, photo: { url: svg, w: 500, big: 596, shade: 'rgba(0,0,0,.2)' } }); await wait(300); now = b; await wait(500); return Number(/translate3d[(](-?[0-9.]+)px, ?(-?[0-9.]+)px/.exec(live().shadowRoot.querySelector('div').style.transform)[axis]); };
+  const up = await shift('0.0,82.0', '0.0,92.0', 2), over = await shift('0.0,176.0', '0.0,-174.0', 2), side = await shift('0.0,60.0', '10.0,60.0', 1);
+  check([up, over, side].every(v => v < -6 && v > -14), 'tilt of 10 degrees: ' + [up, over, side]);
   root.classList.replace('wak-mode-chat', 'wak-mode-list'); await wait(100); const then = asked; await wait(500); check(asked === then, 'asks about the tilt although nobody looks'); root.classList.replace('wak-mode-list', 'wak-mode-chat');
   delete window.WAk.tilt; __wakLive.set(null); await wait(50); check(!live(), 'photo stays');
   // every effect draws; own look for one chat; a preset keeps it; stored values are checked

@@ -163,7 +163,7 @@
         s.dt = dt; s.t += dt; s.loud = loud; s.tilt = tilt;
         if (photo.style.display === "block") {
           // Porusza się samo tak mocno, jak ustawił użytkownik; przechylenie i głosówka dokładają swoje. Nigdy dalej niż PAD.
-          const m = move, x = Math.sin(s.t * 0.35) * 26 * m - tilt[0] * 0.9, y = Math.sin(s.t * 0.26) * 20 * m - tilt[1] * 0.9;
+          const m = move, x = Math.sin(s.t * 0.35) * 26 * m - tilt[0] * 1.4, y = Math.sin(s.t * 0.26) * 20 * m - tilt[1] * 1.4;
           photo.style.transform = `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0) scale(${(1 + (m && 0.01 + m * 0.025) * (1 - Math.cos(s.t * 0.3)) + loud * 0.035).toFixed(4)})`;
         }
         if (!kind || !size()) return;
@@ -201,11 +201,12 @@
   function onTilt(e) {
     if (!Number.isFinite(e.gamma) || !Number.isFinite(e.beta)) return;
     sensed = true;
-    const now = [clamp(e.gamma, -60, 60), clamp(e.beta, -80, 80)];
+    const now = [e.gamma, e.beta];
     rest ||= now.slice();
     for (const i of [0, 1]) {
-      rest[i] += (now[i] - rest[i]) * 0.02; // zwykły sposób trzymania telefonu staje się środkiem
-      lean[i] += (clamp((now[i] - rest[i]) * 0.9, -14, 14) - lean[i]) * 0.2;
+      const off = ((now[i] - rest[i]) % 360 + 540) % 360 - 180; // najkrótszą drogą, także leżąc z telefonem nad głową
+      rest[i] += off * 0.012; // zwykły sposób trzymania telefonu staje się środkiem
+      lean[i] += (clamp(off * 0.9, -14, 14) - lean[i]) * 0.25;
     }
   }
   /** Strona WhatsAppa nie zawsze dostaje dane o przechyleniu, więc nowsza aplikacja podaje je sama. */
