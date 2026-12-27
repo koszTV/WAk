@@ -1,4 +1,4 @@
-/* Native WAk notifications, bundled with the APK. No external service.
+/* Native WAk notifications. No external service. Not an add-on: WAk itself starts it, before the page.
  * Message IDs and the exact chat ID are used only locally. No name-based sending. */
 (() => {
   "use strict";
@@ -41,14 +41,14 @@
     if (seen.size > 400) seen.delete(seen.keys().next().value);
     return true;
   }
-  function notify(title, body, id = "", key = "", avatar = "", source = "web") {
+  function notify(title, body, id = "", key = "", avatar = "", source = "web", sender = null) {
     title = str(title, 120) || "WAk";
     body = str(body, 2000) || "Nowa wiadomość";
     let replyable = false;
     try { replyable = !!chatId(id) && typeof window.require("WAWebSendTextMsgChatAction")?.sendTextMsgToChat === "function"; } catch (_) {}
     candidates++;
     post({ type: "message", title, body, chat: chatId(id), key: str(key, 180),
-      avatar: dataAvatar(avatar), source, replyable });
+      avatar: dataAvatar(avatar), source, replyable, sender: sender?.name || "", senderId: sender?.id || "" });
   }
   let store = null, bound = null, boundChats = null;
   let scans = 0, candidates = 0;
@@ -65,12 +65,16 @@
     let text = str(label ? msg?.caption : msg?.body || msg?.caption, 1900);
     if (/^[A-Za-z0-9+/=]{200,}$/.test(text)) text = "";
     let out = label ? (text ? label + ": " + text : label) : text || "Nowa wiadomość lub załącznik";
-    if (id.endsWith("@g.us")) {
-      const who = msg?.senderObj;
-      const name = [who?.name, who?.shortName, who?.pushname, msg?.notifyName].map(value => str(value, 60)).find(Boolean);
-      if (name) out = name + ": " + out;
-    }
+    const name = senderOf(msg, id)?.name;
+    if (name) out = name + ": " + out;
     return out;
+  }
+  /** Who wrote it in a group; null in an ordinary chat. */
+  function senderOf(msg, id) {
+    if (!id.endsWith("@g.us")) return null;
+    const who = msg?.senderObj;
+    const name = [who?.name, who?.shortName, who?.pushname, msg?.notifyName].map(value => str(value, 60)).find(Boolean);
+    return name ? { name, id: chatId(who?.id || msg?.author || msg?.id?.participant) } : null;
   }
   /** Still being decrypted: wait a moment for the text instead of announcing an empty message. */
   function decrypting(msg, key) {
@@ -177,7 +181,45 @@
     } catch (_) {}
     return "";
   }
-  function publishChat(chat, id, key, body) {
+  // Profile pictures. The address comes from the page's own store; each one is fetched once in 12 hours.
+  const pictures = new Map();
+  function pictureUrl(value) {
+    try {
+      const url = new URL(value, location.href);
+      return typeof value === "string" && value.length < 2000 && !url.port && !url.username && url.protocol === "https:" &&
+        (url.hostname === "web.whatsapp.com" || /^([a-z0-9-]+\.)+whatsapp\.net$/.test(url.hostname)) ? url.href : "";
+    } catch (_) { return ""; }
+  }
+  async function shrink(url) {
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 8000);
+    try {
+      const answer = await fetch(url, { signal: stop.signal });
+      if (!answer.ok) return "";
+      const image = await createImageBitmap(await answer.blob()), side = Math.min(image.width, image.height);
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 128;
+      canvas.getContext("2d").drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, 128, 128);
+      return dataAvatar(canvas.toDataURL("image/jpeg", .85));
+    } catch (_) { return ""; } finally { clearTimeout(timer); }
+  }
+  async function picture(id) {
+    if (!chatId(id) || Date.now() - (pictures.get(id) || 0) < 12 * 3600e3) return;
+    pictures.set(id, Date.now());
+    if (pictures.size > 300) pictures.delete(pictures.keys().next().value);
+    try {
+      const all = requireModule("WAWebCollections")?.ProfilePicThumb || collection("WAWebProfilePicThumbCollection", "ProfilePicThumbCollection");
+      const wid = requireModule("WAWebWidFactory")?.createWid?.(id) || id;
+      const thumb = all?.get?.(id) || await all?.find?.(wid);
+      let url = "";
+      try { url = requireModule("WAWebProfilePicThumbGetters")?.getImg?.(thumb); } catch (_) {}
+      url = pictureUrl(url || thumb?.img || thumb?.eurl);
+      if (!url) return; // no picture, or hidden from us
+      const data = await shrink(url);
+      // The page may be refused where the app is not.
+      post({ type: "picture", chat: id, avatar: data, url: data ? "" : url });
+    } catch (_) { pictures.delete(id); }
+  }
+  function publishChat(chat, id, key, body, sender = null) {
     if (!chat || !key) return;
     const title = [chat.formattedTitle, chat.name, chat.contact?.formattedName,
       chat.contact?.name, chat.contact?.pushname].map(value => str(value, 120)).find(Boolean) || "Nowa wiadomość";
@@ -187,7 +229,9 @@
     told.set(title, Date.now());
     if (told.size > 100) told.delete(told.keys().next().value);
     // Do not wait for image/network/timeouts while the screen is off.
-    notify(title, body, id, key, avatar, "store");
+    notify(title, body, id, key, avatar, "store", sender);
+    picture(id);
+    if (sender?.id) picture(sender.id);
     if (!avatar) rememberAvatar(id, chat?.contact?.profilePicThumb?.img ||
       chat?.profilePicThumb?.img || chat?.contact?.profilePicThumb?.eurl);
   }
@@ -199,7 +243,7 @@
       if (messageTime(msg) < started - 30000 || QUIET.test(kind(msg))) return;
       const key = messageKey(msg.id);
       if (decrypting(msg, key)) return; // the store scan announces it
-      publishChat(exactChat(id), id, key, describe(msg, id));
+      publishChat(exactChat(id), id, key, describe(msg, id), senderOf(msg, id));
     } catch (_) {}
   }
   // The store is independent of the visible chat-list DOM. Reconcile changed
@@ -217,6 +261,8 @@
         const changed = unread && serialized && !(previous && unread <= previous.unread && serialized === previous.key);
         const msg = changed ? getModel(chat.msgs, key) || getModel(store?.Msg, key) : null;
         if (msg && messageTime(msg) >= started - 30000 && decrypting(msg, serialized)) continue;
+        // Read here or on another device: the notification has done its job.
+        if (previous?.unread > 0 && unread === 0) post({ type: "clear", chat: id });
         chatBaseline.set(id, { unread, key: serialized });
         if (chatBaseline.size > 2000) chatBaseline.delete(chatBaseline.keys().next().value);
         if (!changed || (msg && QUIET.test(kind(msg)))) continue;
@@ -227,7 +273,7 @@
         // A changed last key can be a history sync; require a fresh actual message
         // unless we observed an increase in the live unread count.
         if (!msg && (!previous || unread <= previous.unread)) continue;
-        publishChat(exactChat(id), id, serialized, describe(msg, id));
+        publishChat(exactChat(id), id, serialized, describe(msg, id), senderOf(msg, id));
       } catch (_) {}
     }
   }
@@ -343,6 +389,49 @@
     } catch (_) { status = "unknown"; }
     post({ type: "reply", request, status });
   }
+  const later = ms => new Promise(ok => setTimeout(ok, ms));
+  async function settled(ok) {
+    for (let i = 0; i < 12; i++) { if (ok()) return true; await later(250); }
+    return ok();
+  }
+  /** Ghost mode promises that nobody sees a blue tick, also from this button. */
+  function ghost(installed) {
+    if (!installed) return false;
+    try { const cfg = JSON.parse(localStorage.getItem("wak_ghost_mode_cfg_v1") || "{}"); return cfg.enabled !== false && cfg.blockRead !== false; }
+    catch (_) { return true; }
+  }
+  /** Buttons of a notification: "read", "mute" (seconds, -1 = always) and "unmute". Only for an exact, verified chat. */
+  async function act(secret, request, id, what, value, ghostInstalled) {
+    if (secret !== privateSecret || typeof request !== "string" || pending.has(request)) return;
+    pending.set(request, true);
+    if (pending.size > 100) pending.delete(pending.keys().next().value);
+    let status = "unavailable";
+    try {
+      const chat = exactChat(id);
+      if (chat && what === "read") {
+        const hidden = ghost(ghostInstalled === true);
+        // With the add-on running in this page it holds back the receipts itself; without it nothing may be sent.
+        if (hidden && !window.__wakGhostModeV1) status = "ghost";
+        else {
+          const seen = window.require("WAWebUpdateUnreadChatAction")?.sendSeen;
+          if (typeof seen === "function") {
+            status = "unknown";
+            await seen({ chat, threadId: undefined, afterAvailable: false });
+            if (await settled(() => !(Number(chat.unreadCount ?? chat.__x_unreadCount) > 0))) status = hidden ? "ghost" : "done";
+          }
+        }
+      } else if (chat && what === "mute" && (value === -1 || (Number.isInteger(value) && value >= 60 && value <= 366 * 86400)) && typeof chat.mute?.mute === "function") {
+        status = "unknown";
+        await chat.mute.mute({ expiration: value === -1 ? -1 : Math.floor(Date.now() / 1000) + value, isAutoMuted: false, sendDevice: true });
+        if (await settled(() => chatMuted(chat) || Number(chat.mute.expiration) === -1 || Number(chat.mute.expiration) * 1000 > Date.now())) status = "done";
+      } else if (chat && what === "unmute" && typeof chat.mute?.unmute === "function") {
+        status = "unknown";
+        await chat.mute.unmute({ sendDevice: true });
+        if (await settled(() => !Number(chat.mute.expiration))) status = "done";
+      }
+    } catch (_) { if (status !== "unavailable") status = "unknown"; }
+    post({ type: "act", request, status });
+  }
   function open(secret, id) {
     if (secret !== privateSecret || !exactChat(id)) return false;
     try {
@@ -358,7 +447,7 @@
     const value = requireModule("WAWebSocketModel"), model = value?.Socket || value?.default || value;
     try { return str(model?.state ?? model?.__x_state, 24).replace(/[^A-Z_]/g, ""); } catch (_) { return ""; }
   }
-  Object.defineProperty(window, "__wakNotificationsV3", { value: Object.freeze({ scan, reply, open,
+  Object.defineProperty(window, "__wakNotificationsV3", { value: Object.freeze({ scan, reply, act, open,
     status: () => ({ scans, candidates, msg: !!bound, chat: !!store?.Chat, dom: !!pane, beat, socket: socket() }) }) });
   setInterval(() => { beat = Date.now(); scan(); }, 4000);
   document.addEventListener("visibilitychange", scan);

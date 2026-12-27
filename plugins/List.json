@@ -154,5 +154,11 @@
     "tool": "Wszystkie notatki",
     "optional": true,
     "enabled": true
+  },
+  {
+    "name": "Powiadomienia",
+    "file": "wak-notifications-v3.js",
+    "description": "Uruchamia je sam WAk, nie jak zwykły dodatek",
+    "enabled": false
   }
 ]

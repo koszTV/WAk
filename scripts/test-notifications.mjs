@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import assert from 'node:assert/strict';
-const src = readFileSync(new URL('../app/src/main/assets/wak-notifications-v3.js', import.meta.url), 'utf8');
+const src = readFileSync(new URL('../plugins/wak-notifications-v3.js', import.meta.url), 'utf8');
 const secret = '__WAk_NOTIFICATION_SECRET__';
 const alice = { id: { _serialized: '111@c.us' }, name: 'Kontakt A' };
 const bob = { id: { _serialized: '222@lid' }, name: 'Kontakt B' };
@@ -185,4 +185,63 @@ console.log('Background handoff: bounded unread catch-up, no historic replay or 
   assert.ok(page.includes('const startAway = false;'));
   assert.deepEqual(run(page.replace('const startAway = false;', 'const startAway = true;')).view(), [true, 'hidden', false, 0]);
   console.log('Background page: awake, but reported as hidden and unfocused.');
+}
+
+// Buttons of a notification, profile pictures, and disappearing after reading elsewhere.
+{
+  const posts = [], calls = [], stored = {}; let add;
+  const ola = { id: { _serialized: '555@c.us' }, name: 'Ola', unreadCount: 2, mute: { expiration: 0, isMuted: false,
+    async mute(o) { calls.push(['mute', o]); this.expiration = o.expiration; }, async unmute(o) { calls.push(['unmute', o]); this.expiration = 0; } } };
+  const crew = { id: { _serialized: '666@g.us' }, name: 'Ekipa', unreadCount: 0 };
+  const all = new Map([ola, crew].map(c => [c.id._serialized, c]));
+  let stuck = false;
+  const mods = {
+    WAWebCollections: { Chat: { get: id => all.get(id), getModelsArray: () => [...all.values()] }, Msg: { on(_, fn) { add = fn; }, get: () => null },
+      ProfilePicThumb: { get: () => null, async find(id) { calls.push(['find', id]); return { img: { '555@c.us': 'https://media-waw1-1.cdn.whatsapp.net/a.jpg', '666@g.us': 'https://pps.whatsapp.net/g.jpg', '777@c.us': 'https://evil.example/x.jpg' }[id] }; } } },
+    WAWebUpdateUnreadChatAction: { async sendSeen(o) { calls.push(['seen', o]); if (!stuck) o.chat.unreadCount = 0; } }
+  };
+  const w = { WakNativeNotifications: { postMessage: v => posts.push(JSON.parse(v)) }, require(name) { if (mods[name]) return mods[name]; throw Error('missing'); } };
+  w.top = w;
+  const jpeg = 'data:image/jpeg;base64,' + 'A'.repeat(40);
+  const fetched = [];
+  runInNewContext(src, { ...context, window: w, AbortController, Blob, localStorage: { getItem: k => stored[k] ?? null }, setTimeout: (f, ms) => setTimeout(f, Math.min(ms, 5)),
+    fetch: async url => { fetched.push(url); if (url.includes('pps.')) throw Error('refused'); return { ok: true, blob: async () => new Blob(['x']) }; },
+    createImageBitmap: async () => ({ width: 200, height: 100 }),
+    document: { ...document, getElementById: () => null, createElement: () => ({ getContext: () => ({ drawImage() {} }), toDataURL: () => jpeg }) } });
+  const api = w.__wakNotificationsV3, answer = r => posts.find(p => p.type === 'act' && p.request === r)?.status;
+  add({ ...msg('666@g.us', false, 'g1', 'Hej'), type: 'chat', senderObj: { name: 'Romek', id: { _serialized: '777@c.us' } } });
+  add({ ...msg('555@c.us', false, 'o1', 'Cześć'), type: 'chat' });
+  add({ ...msg('555@c.us', false, 'o2', 'Jesteś?'), type: 'chat' });
+  await pause(50);
+  assert.deepEqual(posts.filter(p => p.type === 'message').map(p => [p.body, p.sender, p.senderId]), [['Romek: Hej', 'Romek', '777@c.us'], ['Cześć', '', ''], ['Jesteś?', '', '']]);
+  assert.deepEqual(posts.filter(p => p.type === 'picture').sort((a, b) => a.chat < b.chat ? -1 : 1).map(p => [p.chat, p.avatar, p.url]),
+    [['555@c.us', jpeg, ''], ['666@g.us', '', 'https://pps.whatsapp.net/g.jpg']], 'picture read by the page, or its address for the app; strangers refused');
+  assert.equal(calls.filter(c => c[0] === 'find' && c[1] === '555@c.us').length, 1, 'asked once per person');
+  assert.ok(!fetched.some(u => u.includes('evil')));
+
+  await api.act('wrong', 'a0', '555@c.us', 'read', 0, false);
+  await api.act(secret, 'a1', 'Ola', 'read', 0, false);
+  await api.act(secret, 'a2', '999@c.us', 'mute', 3600, false);
+  await api.act(secret, 'a3', '555@c.us', 'mute', 5, false);
+  assert.deepEqual([answer('a0'), answer('a1'), answer('a2'), answer('a3')], [undefined, 'unavailable', 'unavailable', 'unavailable']);
+  assert.equal(calls.filter(c => c[0] !== 'find').length, 0, 'nothing done for an uncertain chat');
+  // Ghost mode installed, but not running in this page: no receipt may leave
+  await api.act(secret, 'a4', '555@c.us', 'read', 0, true);
+  assert.deepEqual([answer('a4'), ola.unreadCount, calls.some(c => c[0] === 'seen')], ['ghost', 2, false]);
+  stored.wak_ghost_mode_cfg_v1 = '{"enabled":true,"blockRead":true}'; w.__wakGhostModeV1 = true;
+  await api.act(secret, 'a5', '555@c.us', 'read', 0, true);
+  assert.deepEqual([answer('a5'), ola.unreadCount], ['ghost', 0]);
+  delete w.__wakGhostModeV1; stored.wak_ghost_mode_cfg_v1 = '{"enabled":false,"blockRead":true}'; ola.unreadCount = 3; api.scan();
+  await api.act(secret, 'a6', '555@c.us', 'read', 0, true); await api.act(secret, 'a6', '555@c.us', 'read', 0, true);
+  assert.deepEqual([answer('a6'), calls.filter(c => c[0] === 'seen').length], ['done', 2], 'once per tap');
+  assert.equal(calls.at(-1)[1].afterAvailable, false, 'must not show the user as online');
+  api.scan();
+  assert.deepEqual(posts.filter(p => p.type === 'clear').map(p => p.chat), ['555@c.us']);
+  stuck = true; ola.unreadCount = 1; await api.act(secret, 'a7', '555@c.us', 'read', 0, false); assert.equal(answer('a7'), 'unknown', 'success must not be guessed');
+  const now = Math.floor(Date.now() / 1000);
+  await api.act(secret, 'm1', '555@c.us', 'mute', 28800, false);
+  assert.equal(answer('m1'), 'done'); assert.ok(Math.abs(ola.mute.expiration - now - 28800) < 5 && calls.at(-1)[1].sendDevice === true);
+  await api.act(secret, 'm2', '555@c.us', 'mute', -1, false); assert.deepEqual([answer('m2'), ola.mute.expiration], ['done', -1]);
+  await api.act(secret, 'm3', '555@c.us', 'unmute', 0, false); assert.deepEqual([answer('m3'), ola.mute.expiration], ['done', 0]);
+  console.log('Notification buttons: read, mute, unmute only for an exact chat, Ghost mode kept, result verified; pictures and clearing.');
 }

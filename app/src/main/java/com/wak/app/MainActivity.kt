@@ -843,7 +843,7 @@ class MainActivity : AppCompatActivity() {
     private fun installNotificationScript(wv: WebView) {
         if (!notificationBridgeReady || callCompatibilityRestricted || comparisonCleanRequested || notificationScript != null) return
         runCatching {
-            val source = assets.open("wak-notifications-v3.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val source = WakNotifications.script(this)
                 .replace("\"__WAk_NOTIFICATION_SECRET__\"", JSONObject.quote(notificationSecret))
             notificationScript = WebViewCompat.addDocumentStartJavaScript(wv, source, setOf("https://web.whatsapp.com:443"))
             notificationSource = source

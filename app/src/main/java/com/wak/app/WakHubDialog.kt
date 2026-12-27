@@ -188,10 +188,16 @@ internal class WakHubDialog(
             addView(texts(entry.name + (if (o.mine != null && o.next != null) "  ●" else ""), entry.description, if (open) 20 else 2))
             addView(when {
                 o.mine == null -> small("Zainstaluj") { install(setOf(entry.file), false, entry.file) }
+                tool == null -> SwitchMaterial(activity).apply { // nothing to open, so simply on or off
+                    contentDescription = entry.name
+                    isChecked = on
+                    isEnabled = !busy
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)).apply { leftMargin = dp(8) }
+                    setOnCheckedChangeListener { _, checked -> store.setRemotePluginEnabled(entry.file, checked); draw() }
+                }
                 !on -> small("Zainstaluj") { store.setRemotePluginEnabled(entry.file, true); draw() }
                 o.next != null -> small("Aktualizuj") { install(setOf(entry.file), false, null) }
-                tool != null -> small("Otwórz", runs) { dialog?.dismiss(); onOpenTool(tool.second) }
-                else -> small("Działa", false) {}
+                else -> small("Otwórz", runs) { dialog?.dismiss(); onOpenTool(tool.second) }
             })
             isClickable = true; isFocusable = true
             contentDescription = entry.name + ". " + (if (open) "Zwiń szczegóły" else "Pokaż szczegóły")
@@ -207,9 +213,10 @@ internal class WakHubDialog(
             line("Wersja", if (o.mine != null && o.next != null && before != entry.version) "${before.ifBlank { "starsza" }} → ${entry.version}" else entry.version)
             line("Co nowego", entry.changes)
             line("Z czego korzysta", entry.uses)
+            if (tool == null && o.mine != null && o.next != null) block.addView(action("Aktualizuj") { install(setOf(entry.file), false, null) })
             if (tool != null && on) block.addView(action(tool.first, runs) { dialog?.dismiss(); onOpenTool(tool.second) })
             if (on && !runs && !store.isSafeMode()) block.addView(label("Zacznie działać po przeładowaniu.", 12.5f).apply { setPadding(dp(2), dp(8), dp(2), 0) })
-            if (o.mine != null && on) block.addView(action("Usuń dodatek") { askRemove(o.mine) })
+            if (o.mine != null && on && tool != null) block.addView(action("Usuń dodatek") { askRemove(o.mine) })
         }
         return block
     }

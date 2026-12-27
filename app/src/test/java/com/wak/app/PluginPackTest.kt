@@ -111,4 +111,13 @@ class PluginPackTest {
             assertEquals("", store.get("chat-notes"))
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun picturesOnlyFromWhatsAppAndOneNotificationPerChat() {
+        assertTrue(AvatarStore.allowed("https://pps.whatsapp.net/v/t61/1.jpg?oh=1&oe=2"))
+        assertTrue(AvatarStore.allowed("https://media-waw1-1.cdn.whatsapp.net/v/a.jpg"))
+        for (bad in listOf("http://pps.whatsapp.net/a", "https://pps.whatsapp.net.evil.com/a", "https://evilwhatsapp.net/a", "https://a@pps.whatsapp.net/a", "https://pps.whatsapp.net:444/a", "file:///x", "")) assertFalse(bad, AvatarStore.allowed(bad))
+        assertEquals(WakNotifications.idFor("48111111111@c.us"), WakNotifications.idFor("48111111111@c.us"))
+        assertNotEquals(WakNotifications.idFor("48111111111@c.us"), WakNotifications.idFor("48111111112@c.us"))
+        assertTrue(WakNotifications.idFor("48111111111@c.us") >= 10_000)
+    }
 }

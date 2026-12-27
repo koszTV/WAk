@@ -53,6 +53,13 @@
 
         </activity>
         
+        <activity
+            android:name=".MuteActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.WAk.Question" />
         <receiver android:name=".WakReplyReceiver" android:exported="false" />
         <receiver android:name=".WakStartReceiver" android:exported="false">
             <intent-filter>

@@ -6,7 +6,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -34,9 +33,10 @@ internal class WakNotifications(
     private val canReply: () -> Boolean,
     private val secret: String
 ) {
-    private data class Line(val text: String, val time: Long, val outgoing: Boolean = false)
+    private data class Line(val text: String, val time: Long, val outgoing: Boolean = false, val sender: String = "", val senderId: String = "")
+    private data class Act(val id: Int, val chat: String, val title: String, val what: String, val value: Int, val done: () -> Unit)
     private data class Conversation(val id: Int, val chat: String, val title: String,
-                                    var avatar: Bitmap?, var replyable: Boolean = false, val lines: MutableList<Line> = mutableListOf(),
+                                    var replyable: Boolean = false, val lines: MutableList<Line> = mutableListOf(),
                                     var token: String = "", var status: String? = null)
     private data class Request(val conversation: Conversation, val text: String, val done: () -> Unit)
     private data class Recent(val time: Long, val conversation: Conversation, val rich: Boolean, val key: String)
@@ -46,6 +46,8 @@ internal class WakNotifications(
     private val requests = mutableMapOf<String, Request>()
     private val recent = LinkedHashMap<String, Recent>()
     private val seen = LinkedHashSet<String>()
+    private val acts = mutableMapOf<String, Act>()
+    private val avatars = avatarStore(context)
     private var nextId = kotlin.random.Random.nextInt(10_000, Int.MAX_VALUE - 100_000)
     private val self = Person.Builder().setName("Ty").build()
     private val manager = NotificationManagerCompat.from(context)
@@ -58,6 +60,9 @@ internal class WakNotifications(
         when (data.optString("type")) {
             "message" -> if (canReceive()) receiveMessage(data)
             "reply" -> finish(data.optString("request"), data.optString("status"))
+            "act" -> acted(data.optString("request"), data.optString("status"))
+            "picture" -> picture(data)
+            "clear" -> data.optString("chat").takeIf { validChat(it) }?.let { clear(it) }
         }
     }
 
@@ -81,7 +86,7 @@ internal class WakNotifications(
             // Upgrade a generic browser notification to the verified conversation.
             if (prev.conversation.chat == chat && chat.isNotEmpty()) {
                 // Keep earlier chat history; replace just the duplicate last preview.
-                prev.conversation.lines.lastOrNull()?.takeIf { it.text == text && !it.outgoing }
+                prev.conversation.lines.lastOrNull()?.takeIf { !it.outgoing && (it.text == text || "${it.sender}: ${it.text}" == text) }
                     ?.let { prev.conversation.lines.removeAt(prev.conversation.lines.lastIndex) }
             } else {
                 runCatching { manager.cancel(prev.conversation.id) }
@@ -90,10 +95,14 @@ internal class WakNotifications(
             }
         }
         val mapKey = chat.ifEmpty { "unidentified:${UUID.randomUUID()}" }
-        val conversation = conversations[mapKey] ?: Conversation(nextId++, chat, title, null).also { conversations[mapKey] = it }
+        val conversation = conversations[mapKey] ?: Conversation(if (chat.isEmpty()) nextId++ else idFor(chat), chat, title)
+            .also { conversations[mapKey] = it; earlierLines(it) }
         conversation.replyable = chat.isNotEmpty() && data.optBoolean("replyable", false)
-        avatar(data.optString("avatar"))?.let { conversation.avatar = it }
-        conversation.lines.add(Line(text, now))
+        pictureBytes(data.optString("avatar"))?.let { if (chat.isNotEmpty()) avatars.put(chat, it) }
+        val sender = data.optString("sender").trim().take(60)
+        // The page sends "Ola: text"; Android shows the name of the sender itself.
+        val own = if (sender.isNotEmpty() && text.startsWith("$sender: ")) text.removePrefix("$sender: ") else text
+        conversation.lines.add(Line(own, now, false, if (own == text) "" else sender, data.optString("senderId").takeIf { validChat(it) }.orEmpty()))
         while (conversation.lines.size > 6) conversation.lines.removeAt(0)
         conversation.status = null
         recent[signature] = Recent(now, conversation, rich, key)
@@ -105,14 +114,48 @@ internal class WakNotifications(
         publish(conversation, silent = false)
     }
 
-    private fun avatar(data: String): Bitmap? = runCatching {
+    private fun pictureBytes(data: String): ByteArray? = runCatching {
         if (data.length !in 24..64000 || !data.matches(Regex("data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+"))) return null
-        val bytes = Base64.decode(data.substringAfter(','), Base64.DEFAULT)
-        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-        if (opts.outWidth !in 1..256 || opts.outHeight !in 1..256) return null
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        Base64.decode(data.substringAfter(','), Base64.DEFAULT)
     }.getOrNull()
+
+    /** A profile picture that came after the message, or only its address when the page could not read it. */
+    private fun picture(data: JSONObject) {
+        val chat = data.optString("chat").takeIf { validChat(it) } ?: return
+        val ready = pictureBytes(data.optString("avatar"))
+        if (ready != null) { if (avatars.put(chat, ready)) redraw(chat); return }
+        val address = data.optString("url").takeIf { AvatarStore.allowed(it) } ?: return
+        loader.execute {
+            val bytes = AvatarStore.download(address) ?: return@execute
+            if (avatars.put(chat, bytes)) handler.post { redraw(chat) }
+        }
+    }
+
+    /** Only notifications still on the screen; a dismissed one must not come back. */
+    private fun redraw(person: String) {
+        conversations.values.filter { c -> c.chat == person || c.lines.any { it.senderId == person } }
+            .filter { isShown(it.id) }.forEach { publish(it, true) }
+    }
+
+    private fun isShown(id: Int) = runCatching { manager.activeNotifications.any { it.id == id } }.getOrDefault(false)
+
+    /** After WAk moved between its window and the background the older lines are taken over from the notification. */
+    private fun earlierLines(c: Conversation) {
+        if (c.chat.isEmpty()) return
+        val shown = runCatching { manager.activeNotifications.firstOrNull { it.id == c.id }?.notification }.getOrNull() ?: return
+        val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(shown) ?: return
+        style.messages.takeLast(5).forEach { m ->
+            val name = m.person?.name?.toString().orEmpty()
+            val mine = m.person == null || name == "Ty"
+            c.lines.add(Line(m.text?.toString().orEmpty(), m.timestamp, mine, if (mine || name == c.title) "" else name, if (mine) "" else m.person?.key.orEmpty()))
+        }
+    }
+
+    /** The chat was read somewhere else. */
+    private fun clear(chat: String) {
+        conversations.remove(chat)?.let { tokens.remove(it.token) }
+        runCatching { manager.cancel(idFor(chat)) }
+    }
 
     private fun initials(title: String): Bitmap {
         val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
@@ -129,11 +172,16 @@ internal class WakNotifications(
     }
 
     private fun publish(c: Conversation, silent: Boolean) {
-        val icon = c.avatar ?: initials(c.title)
-        val person = Person.Builder().setName(c.title).setIcon(IconCompat.createWithBitmap(icon)).build()
+        val icon = avatars.get(c.chat) ?: initials(c.title)
+        val people = HashMap<String, Person>()
+        fun person(line: Line) = people.getOrPut(line.sender + "\u0000" + line.senderId) {
+            val name = line.sender.ifEmpty { c.title }
+            val face = if (line.sender.isEmpty()) icon else avatars.get(line.senderId) ?: initials(name)
+            Person.Builder().setName(name).setKey(line.senderId.ifEmpty { null }).setIcon(IconCompat.createWithBitmap(face)).build()
+        }
         val style = NotificationCompat.MessagingStyle(self).setConversationTitle(c.title)
             .setGroupConversation(c.chat.endsWith("@g.us"))
-        c.lines.forEach { line -> style.addMessage(line.text, line.time, if (line.outgoing) self else person) }
+        c.lines.forEach { line -> style.addMessage(line.text, line.time, if (line.outgoing) self else person(line)) }
         val open = PendingIntent.getActivity(context, c.id, Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             if (c.chat.isNotEmpty()) putExtra(EXTRA_CHAT, c.chat)
@@ -170,7 +218,71 @@ internal class WakNotifications(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) action.setAuthenticationRequired(true)
             builder.addAction(action.build())
         }
+        if (c.chat.isNotEmpty()) {
+            builder.addAction(NotificationCompat.Action.Builder(android.R.drawable.ic_menu_view, "Przeczytane", button(c.id, c.chat, c.title, ACTION_READ))
+                .setShowsUserInterface(false).setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ).build())
+            val question = PendingIntent.getActivity(context, c.id, chatIntent(Intent(context, MuteActivity::class.java), c.chat, c.title)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            builder.addAction(NotificationCompat.Action.Builder(android.R.drawable.ic_lock_silent_mode, "Wycisz", question)
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MUTE).build())
+        }
         runCatching { manager.notify(c.id, builder.build()) }
+    }
+
+    /** Not exported and immutable, so nobody else can choose the chat. The page checks the identifier once more. */
+    private fun button(id: Int, chat: String, title: String, what: String): PendingIntent =
+        PendingIntent.getBroadcast(context, id, chatIntent(Intent(context, WakReplyReceiver::class.java).setAction(what), chat, title),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+    private fun chatIntent(intent: Intent, chat: String, title: String) =
+        intent.setData(Uri.fromParts("wak-chat", chat, null)).putExtra(EXTRA_TITLE, title)
+
+    /** "read", "mute" and "unmute". Nothing is sent to anybody by these; the page answers whether it worked. */
+    fun act(chat: String, title: String, what: String, value: Int, done: () -> Unit) {
+        val request = UUID.randomUUID().toString()
+        acts[request] = Act(idFor(chat), chat, title, what, value, done)
+        if (!canReply()) { acted(request, "unavailable"); return }
+        val ghost = runCatching {
+            val scripts = ScriptStore(context)
+            !scripts.isSafeMode() && scripts.isRemotePluginEnabled(RemotePlugin("ghost-mode.js", ""))
+        }.getOrDefault(true)
+        val args = listOf(secret, request, chat, what).joinToString(",") { JSONObject.quote(it) }
+        try {
+            webView.evaluateJavascript("""
+                (()=> {
+                  if(location.origin !== "https://web.whatsapp.com" || !window.__wakNotificationsV3?.act) return false;
+                  window.__wakNotificationsV3.act($args, $value, $ghost); return true;
+                })()
+            """.trimIndent()) { if (it != "true") acted(request, "unavailable") }
+        } catch (_: Exception) { acted(request, "unavailable") }
+        handler.postDelayed({ acted(request, "unknown") }, 8000)
+    }
+
+    private fun acted(request: String, status: String) {
+        val a = acts.remove(request) ?: return
+        try {
+            val worked = status == "done" || status == "ghost"
+            if (worked && a.what != "unmute") { conversations.remove(a.chat)?.let { tokens.remove(it.token) }; runCatching { manager.cancel(a.id) } }
+            if (status == "done" && a.what == "mute") muted(a)
+            if (status == "done" && a.what == "unmute") runCatching { manager.cancel(a.id) }
+            val say = when {
+                status == "ghost" -> "Tryb ducha: nie wysłano potwierdzenia odczytu"
+                status == "done" -> if (a.what == "unmute") "Powiadomienia znów włączone" else null
+                a.what == "read" -> "Nie udało się oznaczyć jako przeczytane. Otwórz WAk."
+                else -> "Nie udało się zmienić wyciszenia. Otwórz WAk."
+            }
+            say?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+        } finally { a.done() }
+    }
+
+    /** Says what happened and lets the user take it back for a minute. */
+    private fun muted(a: Act) {
+        val until = MuteActivity.label(a.value)?.let { if (a.value == -1) "na zawsze" else "na $it" }.orEmpty()
+        val n = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_wak_fab)
+            .setLargeIcon(avatars.get(a.chat) ?: initials(a.title)).setContentTitle(a.title).setContentText("Wyciszono $until".trim())
+            .setSilent(true).setAutoCancel(true).setTimeoutAfter(60_000L).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .addAction(android.R.drawable.ic_menu_revert, "Cofnij", button(a.id, a.chat, a.title, ACTION_UNMUTE))
+        runCatching { manager.notify(a.id, n.build()) }
     }
 
     fun reply(token: String, text: String, done: () -> Unit) {
@@ -217,6 +329,7 @@ internal class WakNotifications(
         // Old tokens cannot send to a new login/document.
         tokens.clear()
         requests.keys.toList().forEach { finish(it, "unknown") }
+        acts.keys.toList().forEach { acted(it, "unknown") }
         conversations.values.forEach { it.token = "" }
         conversations.clear(); recent.clear(); seen.clear()
     }
@@ -232,6 +345,23 @@ internal class WakNotifications(
         const val ACTION_REPLY = "com.wak.app.REPLY_NOTIFICATION"
         const val INPUT = "wak_notification_reply"
         const val EXTRA_CHAT = "wak_notification_chat_id"
+        const val ACTION_READ = "com.wak.app.READ_CHAT"
+        const val ACTION_UNMUTE = "com.wak.app.UNMUTE_CHAT"
+        const val EXTRA_TITLE = "wak_notification_title"
+        private val loader = java.util.concurrent.Executors.newSingleThreadExecutor()
+        private var pictures: AvatarStore? = null
+        @Synchronized private fun avatarStore(context: Context) =
+            pictures ?: AvatarStore(java.io.File(context.applicationContext.noBackupFilesDir, "avatars")).also { pictures = it }
+
+        /** The same chat always has the same notification, also after WAk moved to the background. */
+        internal fun idFor(chat: String) = 10_000 + (chat.hashCode() and 0x3fffffff)
+        internal fun chatOf(intent: Intent): String? = intent.data?.takeIf { it.scheme == "wak-chat" }?.schemeSpecificPart?.takeIf { validChat(it) }
+
+        /** The script as shipped in the active pack, so that it can be corrected without a new APK. */
+        fun script(context: Context): String = runCatching { PluginPackRepository(context).loadActive().entries.first { it.file == SCRIPT }.code }
+            .getOrElse { context.assets.open(SCRIPT).bufferedReader(Charsets.UTF_8).use { it.readText() } }
+        private const val SCRIPT = "wak-notifications-v3.js"
+
         internal var current = WeakReference<WakNotifications>(null)
             private set
         internal fun validChat(id: String) = id.matches(Regex("[0-9]{1,25}(-[0-9]{1,25})?@(c\\.us|s\\.whatsapp\\.net|lid|g\\.us)"))
@@ -241,6 +371,18 @@ internal class WakNotifications(
 /** Only an explicit, Android-authenticated notification action reaches this non-exported receiver. */
 class WakReplyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val what = when (intent.action) { WakNotifications.ACTION_READ -> "read"; WakNotifications.ACTION_UNMUTE -> "unmute"; else -> null }
+        if (what != null) {
+            val chat = WakNotifications.chatOf(intent) ?: return
+            val controller = WakNotifications.current.get()
+            if (controller == null) {
+                Toast.makeText(context, "WAk nie działa. Otwórz go i spróbuj ponownie.", Toast.LENGTH_LONG).show()
+                return
+            }
+            val pending = goAsync()
+            Handler(Looper.getMainLooper()).post { controller.act(chat, intent.getStringExtra(WakNotifications.EXTRA_TITLE).orEmpty(), what, 0) { pending.finish() } }
+            return
+        }
         if (intent.action != WakNotifications.ACTION_REPLY) return
         val token = intent.data?.takeIf { it.scheme == "wak-reply" && it.host == "local" }?.lastPathSegment ?: return
         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(WakNotifications.INPUT)?.toString() ?: return

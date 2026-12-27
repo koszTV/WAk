@@ -127,7 +127,7 @@ internal class BackgroundMessagingSession(
                     message.data?.let { listener?.receive(it) }
             }
             val start = handoffAt.takeIf { it > 0L && System.currentTimeMillis() - it in 0..120000L } ?: System.currentTimeMillis()
-            val js = context.assets.open("wak-notifications-v3.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val js = WakNotifications.script(context)
                 .replace("\"__WAk_NOTIFICATION_SECRET__\"", JSONObject.quote(secret))
                 .replace("const handoffStart = 0;", "const handoffStart = $start;")
             script = WebViewCompat.addDocumentStartJavaScript(wv, js, setOf(ORIGIN_RULE))

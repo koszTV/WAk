@@ -1,0 +1,125 @@
+package com.wak.app
+
+import android.accessibilityservice.AccessibilityService
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Intent
+import android.graphics.Bitmap
+import android.os.SystemClock
+import android.util.Base64
+import android.util.Log
+import android.view.accessibility.AccessibilityNodeInfo
+import android.webkit.WebView
+import androidx.core.app.NotificationCompat
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/** Real notifications on a real Android; the functions of WhatsApp behind them are played by the test. */
+@RunWith(AndroidJUnit4::class)
+class NotificationTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val app = instrumentation.targetContext
+    private val shade get() = app.getSystemService(NotificationManager::class.java)
+    private lateinit var activity: MainActivity
+    private val page get() = MainActivity::class.java.getDeclaredField("webView").apply { isAccessible = true }.get(activity) as WebView
+
+    private fun log(text: String) { Log.i("WAkTest", text) }
+    private fun js(code: String): String? {
+        val latch = CountDownLatch(1); var value: String? = null
+        instrumentation.runOnMainSync { page.evaluateJavascript(code) { value = it; latch.countDown() } }
+        return if (latch.await(20, TimeUnit.SECONDS)) value else null
+    }
+    private fun until(seconds: Int, what: String, ok: () -> Boolean) {
+        val end = SystemClock.elapsedRealtime() + seconds * 1000L
+        while (SystemClock.elapsedRealtime() < end) { if (ok()) return; SystemClock.sleep(250L) }
+        fail("Timed out: $what")
+    }
+    private fun of(chat: String): Notification? = shade.activeNotifications.firstOrNull { it.id == WakNotifications.idFor(chat) }?.notification
+    private fun lines(n: Notification) = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)!!.messages
+    private fun press(n: Notification, title: String) = n.actions.first { it.title.toString() == title }.actionIntent.send()
+    private fun picture(name: String) {
+        SystemClock.sleep(1200L)
+        val shot = instrumentation.uiAutomation.takeScreenshot()?.copy(Bitmap.Config.ARGB_8888, false) ?: return
+        val small = Bitmap.createScaledBitmap(shot, 420, 420 * shot.height / shot.width, true)
+        val bytes = ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 62, it) }.toByteArray()
+        Base64.encodeToString(bytes, Base64.NO_WRAP).chunked(3000).forEachIndexed { i, part -> log("PIC $name $i $part"); SystemClock.sleep(8L) }
+    }
+
+    @Before fun open() {
+        instrumentation.uiAutomation.grantRuntimePermission(app.packageName, "android.permission.POST_NOTIFICATIONS")
+        app.getSharedPreferences("wak_background_delivery", 0).edit().putBoolean("offered", true).commit()
+        java.io.File(app.noBackupFilesDir, "avatars").deleteRecursively()
+        activity = instrumentation.startActivitySync(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+        until(90, "notifications in the page") { js("document.readyState === 'complete' && !!window.__wakNotificationsV3?.act") == "true" }
+        SystemClock.sleep(3000L)
+    }
+    @After fun close() { shade.cancelAll(); instrumentation.runOnMainSync { activity.finish() }; SystemClock.sleep(3000L) }
+
+    @Test fun buttonsOfNotifications() {
+        js("""(() => { const real = window.require, pic = (c, t) => { const e = document.createElement('canvas'); e.width = e.height = 160; const x = e.getContext('2d'); x.fillStyle = c; x.fillRect(0, 0, 160, 160); x.fillStyle = '#fff'; x.font = '90px sans-serif'; x.fillText(t, 45, 112); return e.toDataURL('image/jpeg', .8); };
+            window.__pics = { ola: pic('#c2410c', '☀'), romek: pic('#7c3aed', '★'), ekipa: pic('#15803d', '♣') }; window.__calls = [];
+            const chat = (id, name) => ({ id: { _serialized: id }, name, unreadCount: 2, mute: { expiration: 0, async mute(o) { __calls.push('mute ' + id + ' ' + (o.expiration === -1 ? -1 : Math.round((o.expiration - Date.now() / 1000) / 3600)) + 'h'); this.expiration = o.expiration; }, async unmute() { __calls.push('unmute ' + id); this.expiration = 0; } } });
+            const all = [chat('48500100100@c.us', 'Ola Nowak'), chat('120363000000000001@g.us', 'Ekipa')]; window.__chats = all;
+            const Chat = { get: id => all.find(c => c.id._serialized === (id?._serialized || id)), getModelsArray: () => all, on() {}, off() {} };
+            window.require = n => n === 'WAWebCollections' ? { Chat, Msg: { on() {}, off() {}, get: () => null } } : n === 'WAWebUpdateUnreadChatAction' ? { async sendSeen(o) { __calls.push('seen ' + o.chat.id._serialized); o.chat.unreadCount = 0; } } : n === 'WAWebSendTextMsgChatAction' ? { async sendTextMsgToChat() {} } : real?.(n);
+            window.__say = d => WakNativeNotifications.postMessage(JSON.stringify({ type: 'message', source: 'store', replyable: true, avatar: '', key: 'k' + Math.random(), sender: '', senderId: '', ...d })); __wakNotificationsV3.scan(); })()""")
+        instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+        SystemClock.sleep(2500L)
+        val ola = "48500100100@c.us"; val crew = "120363000000000001@g.us"
+
+        js("__say({ title: 'Ola Nowak', body: 'Hej, jesteś?', chat: '$ola' })")
+        until(10, "notification") { of(ola) != null }
+        assertEquals(listOf("Odpowiedz", "Przeczytane", "Wycisz"), of(ola)!!.actions.map { it.title.toString() })
+        val before = of(ola)!!.getLargeIcon().loadDrawable(app)
+        js("WakNativeNotifications.postMessage(JSON.stringify({ type: 'picture', chat: '$ola', avatar: __pics.ola, url: '' }))")
+        fun middle(chat: String): Int { val d = of(chat)!!.getLargeIcon().loadDrawable(app)!!; val b = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888); d.setBounds(0, 0, 64, 64); d.draw(android.graphics.Canvas(b)); return b.getPixel(12, 32) }
+        until(10, "picture added to the shown notification") { val c = middle(ola); android.graphics.Color.red(c) > 150 && android.graphics.Color.blue(c) < 60 }
+        assertNotNull(before)
+
+        js("WakNativeNotifications.postMessage(JSON.stringify({ type: 'picture', chat: '48500200200@c.us', avatar: __pics.romek, url: '' }));WakNativeNotifications.postMessage(JSON.stringify({ type: 'picture', chat: '$crew', avatar: __pics.ekipa, url: '' }))")
+        js("__say({ title: 'Ekipa', body: 'Romek: Kto jedzie jutro?', chat: '$crew', sender: 'Romek', senderId: '48500200200@c.us' })")
+        js("__say({ title: 'Ola Nowak', body: 'Kup chleb', chat: '$ola' })")
+        until(10, "group") { of(crew) != null && lines(of(ola)!!).size == 2 }
+        val line = lines(of(crew)!!).single()
+        assertEquals("Romek" to "Kto jedzie jutro?", line.person!!.name.toString() to line.text.toString())
+        assertNotNull(line.person!!.icon)
+        instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS); picture("powiadomienia")
+        instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK); SystemClock.sleep(800L)
+
+        // read
+        press(of(ola)!!, "Przeczytane")
+        until(12, "read") { of(ola) == null }
+        assertEquals("\"seen $ola\"", js("__calls.join('|')"))
+
+        // mute asks for how long, over whatever is on the screen
+        press(of(crew)!!, "Wycisz")
+        var choice: AccessibilityNodeInfo? = null
+        until(12, "question") { choice = instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("1 tydzień")?.firstOrNull(); choice != null }
+        picture("wycisz")
+        var tap = choice; while (tap != null && !tap.isClickable) tap = tap.parent
+        tap!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        until(12, "muted") { of(crew)?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString() == "Wyciszono na 1 tydzień" }
+        assertEquals("\"seen $ola|mute $crew 168h\"", js("__calls.join('|')"))
+        press(of(crew)!!, "Cofnij")
+        until(12, "unmuted") { of(crew) == null }
+        assertTrue(js("__calls.join('|')")!!.endsWith("unmute $crew\""))
+
+        // read on another device: the notification goes away by itself, and a late picture does not bring it back
+        js("__chats[0].unreadCount = 1; __wakNotificationsV3.scan(); __say({ title: 'Ola Nowak', body: 'Halo', chat: '$ola' })")
+        until(10, "again") { of(ola) != null }
+        assertEquals("picture kept", true, android.graphics.Color.red(middle(ola)) > 150)
+        SystemClock.sleep(600L); js("__chats[0].unreadCount = 0; __wakNotificationsV3.scan()")
+        until(10, "cleared") { of(ola) == null }
+        js("WakNativeNotifications.postMessage(JSON.stringify({ type: 'picture', chat: '$ola', avatar: __pics.romek, url: '' }))"); SystemClock.sleep(1500L)
+        assertNull(of(ola))
+        log("RESULT notifications: picture, sender in a group, read, mute with a question, undo, cleared after reading elsewhere")
+    }
+}
