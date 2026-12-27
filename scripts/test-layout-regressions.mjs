@@ -15,7 +15,7 @@ for (const name of used) assert.match(icons, new RegExp('\\b' + name + ': "[Mm]'
 
 const html = `<!doctype html><html><head><meta charset="utf-8"><style>*{box-sizing:border-box}body{margin:0}
 #app>div{display:flex;height:100vh}.rail{width:64px}.ws{display:flex;flex:1}.col{height:100%;flex:0 0 40%;background:#111}.r{flex:1 1 60%;min-width:0}
-#main header{display:flex;height:60px}.nm{flex:1;min-width:0;overflow:hidden}.nm span{display:block;white-space:nowrap;overflow:hidden}
+#main header{display:flex;height:60px}.nm{flex:1;min-width:0;overflow:hidden;padding-right:14px}.av{flex:0 0 auto;padding-right:15px}.av img{display:block}.nm span{display:block;white-space:nowrap;overflow:hidden}
 .acts{display:flex;gap:10px;margin-left:12px}.acts button{width:44px;padding:8px;border:0}</style></head><body>
 <div id="app"><div><header class="rail"><button aria-label="Czaty" aria-selected="true"><i data-icon="chats"></i></button><button aria-label="Połączenia"><i data-icon="calls"></i></button><button aria-label="Ustawienia"><i data-icon="settings"></i></button><button aria-label="Profil"><i data-icon="user"></i></button></header><div class="ws"></div></div></div>
 <button id="shortcut" data-wak-hub-shortcut="1" style="position:fixed;left:200px;top:300px">x</button>
@@ -31,7 +31,7 @@ rail.forEach(b => b.addEventListener('click', () => rail.forEach(x => x.setAttri
 const signals = [];
 window.WAk = { setOverlayOpen: v => signals.push(v) };
 const side = () => el('<div class="col"><div id="side"><header>WhatsApp</header><div>Wyszukaj lub rozpocznij nowy czat</div><div id="pane-side"><div role="listitem">Romek</div></div></div></div>');
-const main = () => el('<div class="col r"><div id="main"><header><div class="nm" role="button"><span title="Romek Przykładowy" dir="auto">Romek Przykładowy</span></div><div class="acts">' +
+const main = () => el('<div class="col r"><div id="main"><header><div class="av"><img width="40" height="40" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></div><div class="nm" role="button"><span title="Romek Przykładowy" dir="auto">Romek Przykładowy</span></div><div class="acts">' +
   ['Rozmowa wideo', 'Rozmowa głosowa', 'Szukaj', 'Menu'].map(l => '<div><button aria-label="' + l + '">' + I + '</button></div>').join('') + '</div></header><footer></footer></div></div>');
 const intro = () => el('<div class="col r" data-intro><h1>Pobierz WhatsApp dla systemu Windows</h1><button>Pobierz</button></div>');
 const settings = () => el('<div class="col r"><section><h1>Profil</h1>' + ['Profil Imię, zdjęcie profilowe, nazwa użytkownika', 'Konto Powiadomienia zabezpieczeń, informacje o koncie',
@@ -55,8 +55,10 @@ ws.append(side(), main());
     document.querySelector('#pane-side [role=listitem]').click(); await wait(900);
     check(__wakDiag().mode === 'chat', 'chat not opened');
     const icons = [...document.querySelectorAll('.acts button')].filter(shown).map(b => b.getBoundingClientRect());
-    check(icons.length === 3 && icons.every(r => Math.round(r.width) === 40) && icons[2].right <= innerWidth, 'chat header icons');
+    check(icons.length === 3 && icons.every(r => Math.round(r.width) === 36 && r.height >= 40) && icons[2].right <= innerWidth, 'chat header icons');
     check(icons[1].left - icons[0].right < 1, 'gaps left beside the contact name');
+    const photo = document.querySelector('.av img').getBoundingClientRect(), nm = document.querySelector('.nm span').getBoundingClientRect();
+    check(photo.width === 40 && nm.left - photo.right >= 4 && nm.left - photo.right <= 13 && icons[0].left - nm.right <= 5, 'empty room beside the name: ' + [photo.width, nm.left - photo.right, icons[0].left - nm.right]);
 
     let seen = 0, run = true;
     const watch = () => { if (shown(document.querySelector('[data-intro]'))) seen++; if (run) requestAnimationFrame(watch); };

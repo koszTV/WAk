@@ -242,13 +242,26 @@
  width: auto !important;
  flex: 0 0 auto !important;
  }
- html.wak-v62.wak-mode-chat #main header .wak-hdr-btn {
- width: 40px !important;
- min-width: 40px !important;
- height: 40px !important;
+ html.wak-v62.wak-mode-chat #main header .wak-hdr-btn,
+ html.wak-v62.wak-mode-chat #main header #wak-notes-btn {
+ width: 36px !important;
+ min-width: 36px !important;
+ height: 44px !important;
  margin: 0 !important;
- padding: 8px !important;
- flex: 0 0 40px !important;
+ padding: 10px 6px !important;
+ flex: 0 0 36px !important;
+ }
+ html.wak-v62.wak-mode-chat #main header .wak-hdr-text {
+ padding-left: 0 !important;
+ padding-right: 0 !important;
+ margin-left: 0 !important;
+ margin-right: 0 !important;
+ }
+ html.wak-v62.wak-mode-chat #main header .wak-hdr-pic {
+ padding-right: 8px !important;
+ margin-right: 0 !important;
+ width: auto !important;
+ flex: 0 0 auto !important;
  }
  html.wak-v62.wak-mode-chat #main header .wak-hdr-name {
  flex: 1 1 auto !important;
@@ -3708,7 +3721,29 @@
  });
  const name = directChildOf(box.parentElement, title);
  if (name && !name.classList.contains("wak-hdr-name")) name.classList.add("wak-hdr-name");
- }
+if (name && name !== title) giveNameRoom(header, title, name);
+}
+
+/** Puste miejsca obok zdjęcia i nazwy też oddają miejsce nazwie, o ile zdjęcie zostaje takie samo. */
+function giveNameRoom(header, title, name) {
+if (name.dataset.wakHdr === "0" || title.classList.contains("wak-hdr-text")) return;
+if (!title.offsetWidth || !header.offsetHeight) return; // jeszcze niewidoczny, zmierz później
+const pic = header.querySelector("img");
+let text = name, side = null;
+for (let el = title; pic && el && el !== header; el = el.parentElement) {
+if (el.contains(pic)) break;
+if (el.parentElement.contains(pic)) { text = el; side = directChildOf(el.parentElement, pic); break; }
+}
+for (let el = title; el; el = el.parentElement) { el.classList.add("wak-hdr-text"); if (el === text) break; }
+if (!side || side === pic || !pic.offsetWidth) return;
+const a = pic.getBoundingClientRect();
+side.classList.add("wak-hdr-pic");
+const b = pic.getBoundingClientRect(), t = title.getBoundingClientRect();
+if (Math.abs(a.width - b.width) <= 1 && Math.abs(a.height - b.height) <= 1 && t.left >= b.right + 4) return;
+name.dataset.wakHdr = "0"; // nieznany układ: zostaw, jak było
+side.classList.remove("wak-hdr-pic");
+header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-hdr-text"));
+}
 
  function polishChatHeaderAndFooter(main) {
  if (!main) return;

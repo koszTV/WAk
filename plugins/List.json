@@ -120,6 +120,17 @@
     "uses": "Sprawdza rodzaj wiadomości i numer rozmowy, żeby otworzyć ją w zwykłym WhatsAppie."
   },
   {
+    "name": "Małe wpisy o rozmowach",
+    "file": "compact-calls.js",
+    "icon": "📞",
+    "version": "1.0",
+    "description": "Wpisy o rozmowach głosowych i wideo w czacie są małe jak w zwykłym WhatsAppie",
+    "uses": "Zmienia tylko wielkość wpisu na ekranie. Niczego nie zapisuje.",
+    "changes": "Pierwsza wersja.",
+    "optional": true,
+    "enabled": true
+  },
+  {
     "name": "Theme Studio",
     "file": "theme-studio.js",
     "description": "Edytor wyglądu: kolory, dymki, czcionka, tapeta, ikonki, osobny wygląd rozmowy i kopia",

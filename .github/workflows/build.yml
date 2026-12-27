@@ -70,6 +70,7 @@ jobs:
           node scripts/test-voice-plus.mjs
           node scripts/test-chat-notes.mjs
           node scripts/test-notifications.mjs
+          node scripts/test-compact-calls.mjs
           bash scripts/test-signing.sh
 
       - name: Test and build unsigned Release APK

@@ -258,6 +258,8 @@ The back arrow, the number pad and the circles **Nowa grupa / Nowy kontakt / Now
 
 **Notes** (`chat-notes.js`). A private note for each chat, opened with the sheet of paper in the header, and a list with search, copy out and copy in. Notes are tied to the identifier of the chat (number and @lid), never to the name. They are kept by the app (`PluginStorage`, `WAk.storeGet/storeSet`), so logging out of WhatsApp does not remove them; they are left out of system backups.
 
+**Small call entries** (`compact-calls.js`). Voice and video call entries in a chat are as small as in the phone WhatsApp: icon, title, and under it the length with the time on one line. The script measures the result; when something would be cut or overlap it puts the original back and writes the bare structure of the entry (tags and sizes, no text) to the console once.
+
 **Quicker text.** The published speech files have no quick instructions on ARM. After the download the phone rewrites them once (`convert.h`, q5_0 to q4_0, q5_1 to q8_0) and deletes the original; files already on the phone are rewritten at the next use, without a new download. If that fails, the original is used. Measured on an ARM server with `scripts/speech-speed.py`, a 9 s message: "Dokładny" 25.9 s before, 7.9 s after, wrong words 8.3 % and 9.5 %; "Szybki" 6.4 s and 2.7 s, 19.3 % and 18.5 %. The first try rounded ties always the same way and produced nonsense; the emulator test compares the text with what was said, so it would catch that again.
 
 ## WAk 1.2.1 — notifications like in WhatsApp
