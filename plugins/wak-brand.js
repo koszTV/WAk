@@ -15,13 +15,13 @@
   // Światło przechodzi po rysunku tak jak po logo WhatsAppa, a poświata delikatnie pulsuje.
   const css = document.createElement("style"), picture = document.createElement("style");
   css.textContent = `
-    svg[${ATTR}="logo"]{width:132px !important;height:132px !important;min-width:0 !important;max-width:none !important;max-height:none !important;flex:none !important;margin:-42px !important;padding:0 !important;overflow:visible !important;
-      background:var(--wak-brand-logo) center/84px 84px no-repeat !important;opacity:1 !important;pointer-events:none;
-      -webkit-mask:linear-gradient(110deg,rgba(0,0,0,.5) 42%,#000 50%,rgba(0,0,0,.5) 58%) 0 0/300% 100% !important;mask:linear-gradient(110deg,rgba(0,0,0,.5) 42%,#000 50%,rgba(0,0,0,.5) 58%) 0 0/300% 100% !important;
+    svg[${ATTR}="logo"]{width:132px !important;height:132px !important;min-width:0 !important;max-width:none !important;max-height:none !important;flex:none !important;margin:var(--wak-brand-room,-40px) !important;padding:0 !important;overflow:visible !important;
+      background:var(--wak-brand-logo) 50% 30%/84px 84px no-repeat !important;opacity:1 !important;pointer-events:none;
+      -webkit-mask:linear-gradient(110deg,rgba(0,0,0,.5) 38%,#000 47%,#000 53%,rgba(0,0,0,.5) 62%) 0 0/240% 100%;mask:linear-gradient(110deg,rgba(0,0,0,.5) 38%,#000 47%,#000 53%,rgba(0,0,0,.5) 62%) 0 0/240% 100%;
       animation:wak-brand-shine 1.7s linear infinite,wak-brand-glow 2.4s ease-in-out infinite !important}
     svg[${ATTR}="logo"]>*,svg[${ATTR}="word"]>*{visibility:hidden !important}
     @keyframes wak-brand-shine{from{-webkit-mask-position:100% 0;mask-position:100% 0}to{-webkit-mask-position:0 0;mask-position:0 0}}
-    @keyframes wak-brand-glow{0%,100%{filter:brightness(1.1) drop-shadow(0 0 3px rgba(34,197,94,.5)) drop-shadow(0 0 8px rgba(14,165,233,.35))}50%{filter:brightness(1.45) drop-shadow(0 0 6px rgba(34,197,94,.9)) drop-shadow(0 0 16px rgba(14,165,233,.8))}}
+    @keyframes wak-brand-glow{0%,100%{filter:brightness(1.35) drop-shadow(0 0 3px rgba(34,197,94,.6)) drop-shadow(0 0 8px rgba(14,165,233,.5))}50%{filter:brightness(1.8) drop-shadow(0 0 5px rgba(34,197,94,.95)) drop-shadow(0 0 13px rgba(14,165,233,.9))}}
     @media (prefers-reduced-motion:reduce){svg[${ATTR}="logo"]{animation:none !important;-webkit-mask:none !important;mask:none !important;filter:brightness(1.2) drop-shadow(0 0 6px rgba(34,197,94,.7)) drop-shadow(0 0 14px rgba(14,165,233,.6))}}
     svg[${ATTR}="word"]{background-color:var(--wak-brand-color,currentColor) !important;-webkit-mask:${word} var(--wak-brand-at,0 50%)/var(--wak-brand-size,auto 60%) no-repeat !important;mask:${word} var(--wak-brand-at,0 50%)/var(--wak-brand-size,auto 60%) no-repeat !important}
     [${ATTR}="text"]{font-size:0 !important}
@@ -93,6 +93,15 @@
     el.style.setProperty("--wak-brand-text", getComputedStyle(el).fontSize);
     el.setAttribute(ATTR, "text");
   }
+  /** Widoczny znaczek. Rysunek WhatsAppa ma 250x52, a samo logo zajmuje w nim lewe 52x52. */
+  function mark(svg) {
+    const r = rect(svg);
+    if (Math.abs(r.width - r.height) < 24) return r;
+    const ink = Array.from(svg.querySelectorAll("path, circle, use, image"), rect).filter(b => b.width > 8 && b.height > 8);
+    if (!ink.length || ink.length > 12) return null;
+    const left = Math.min(...ink.map(b => b.left)), top = Math.min(...ink.map(b => b.top)), right = Math.max(...ink.map(b => b.right)), bottom = Math.max(...ink.map(b => b.bottom));
+    return { left, top, right, bottom, width: right - left, height: bottom - top };
+  }
   /** Ekran ładowania: nazwa na środku, logo tuż nad nią, bez listy czatów i bez kodu QR. */
   function splash() {
     if (document.getElementById("side") || document.getElementById("main") || document.querySelector("#app canvas")) return;
@@ -104,11 +113,15 @@
       const middle = el.getAttribute(ATTR) ? t.left + t.width / 2 : rect(range).left + rect(range).width / 2;
       const logo = Array.from(document.querySelectorAll("svg")).find(svg => {
         if (svg.getAttribute(ATTR) === "logo") return true;
-        const r = rect(svg);
-        return seen(r) && r.width >= 32 && r.width <= 170 && Math.abs(r.width - r.height) < 24 && Math.abs(r.left + r.width / 2 - middle) < 24 && r.bottom <= t.top + 10 && t.top - r.bottom < 130;
+        const r = mark(svg);
+        return !!r && seen(r) && r.width >= 32 && r.width <= 170 && Math.abs(r.width - r.height) < 24 && Math.abs(r.left + r.width / 2 - middle) < 24 && r.bottom <= t.top + 10 && t.top - r.bottom < 130;
       });
       if (!logo) continue;
-      if (!logo.getAttribute(ATTR)) logo.setAttribute(ATTR, "logo");
+      if (!logo.getAttribute(ATTR)) {
+        const r = mark(logo); // miejsce, które zajmował znaczek, zostaje takie samo
+        logo.style.setProperty("--wak-brand-room", ((r.height - 132) / 2).toFixed(1) + "px " + ((r.width - 132) / 2).toFixed(1) + "px");
+        logo.setAttribute(ATTR, "logo");
+      }
       text(el);
     }
   }
