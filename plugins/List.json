@@ -65,6 +65,11 @@
     "enabled": true
   },
   {
+    "name": "Chat Order",
+    "file": "chat-order.js",
+    "enabled": true
+  },
+  {
     "name": "Msg Actions (Swipe & Hold)",
     "file": "msg-actions.js",
     "enabled": true
@@ -177,9 +182,9 @@
     "optional": true,
     "enabled": true,
     "icon": "🎨",
-    "version": "1.9",
+    "version": "2.0",
     "uses": "Zapisuje w telefonie Twój wygląd, tapety i ikonki.",
-    "changes": "Ikonki zmieniają się od razu po przełączeniu Czatów i Połączeń."
+    "changes": "Ikonki są od pierwszej chwili także przy wjeżdżaniu nowego ekranu."
   },
   {
     "name": "Voice+",

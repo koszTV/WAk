@@ -83,6 +83,8 @@ jobs:
           node scripts/test-templates.mjs
           node scripts/test-undo-send.mjs
           node scripts/test-icon-speed.mjs
+          node scripts/test-chat-order.mjs
+          node scripts/test-call-rows.mjs
           bash scripts/test-signing.sh
 
       - name: Test and build unsigned Release APK

@@ -321,4 +321,10 @@ New optional add-on `voice-plus.js`, on by default; settings in WAk Hub under "U
 ### Icons at once after a change of the screen (Theme Studio 1.9)
 
 - For 1.5 s after a tap or a change of the tab every new part of the page gets its icons before the frame is painted; otherwise the search stays rare. A disappearing screen keeps its icons.
-- Going back from Połączenia keeps the old picture until WhatsApp has rebuilt the list (at most 350 ms), so that no empty screen flashes. `scripts/test-icon-speed.mjs` checks every frame.
+- WhatsApp makes a new screen inert for about 0.3 s while it moves in, so hit testing finds the screen below. Theme Studio 2.0 tells the screens apart by the structure of the page and handles two of them at once.
+- Going back from Połączenia shows the list that lies below at once and keeps it in full colour until WhatsApp has built the new one. `scripts/test-icon-speed.mjs` checks every frame.
+
+### Calls and the order of chats
+
+- A tap on a call under "Ostatnie" opens WhatsApp's own menu (message, video, voice, delete); before, only the small arrow did. It never calls by itself (`calls-tab-fix.js`).
+- `chat-order.js` (base): WhatsApp leaves a company chat at its old place when a hidden one-time code arrives. Its time is set to that of its last incoming message, once per message, in this page only.

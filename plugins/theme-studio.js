@@ -835,7 +835,7 @@
     if (!hot()) { markScreens(); return; } // na koniec sprzątanie po poprzednim ekranie
     // Układ telefonu bywa gotowy klatkę lub dwie po treści, a tego obserwator strony nie zgłasza.
     if (hotDirty) { markScreens(); hotCount = 0; }
-    else if ((++hotCount < 14 || hotCount % 5 === 0) && !settled()) markScreens();
+    else if ([1, 2, 4, 7, 12].includes(++hotCount) || hotCount % 6 === 0 && !settled()) markScreens();
     hotFrame = requestAnimationFrame(hotLoop);
   }
   const settled = () => root.classList.contains("wak-tab-calls") ? onScreen('[data-wak-th-calls][data-wak-th-i="callnew"]') : onScreen('[data-wak-th-i="listnew"]') && onScreen('[data-wak-th-i="listmore"]');
@@ -907,6 +907,26 @@
       if (el.hasAttribute("data-wak-th-plain") !== plain) el.toggleAttribute("data-wak-th-plain", plain);
     }
   }
+  /** Ekran, na którym leży przycisk: najbliższy przodek wielkości telefonu. Wjeżdżający ekran jest jeszcze przesunięty. */
+  function panelOf(btn) {
+    for (let el = btn.parentElement; el && el.id !== "app"; el = el.parentElement) {
+      const r = el.getBoundingClientRect();
+      if (r.width >= innerWidth * 0.7 && r.height >= innerHeight * 0.55) return { el, left: Math.abs(r.left) <= innerWidth * 1.1 ? r.left : 0 };
+    }
+    return { el: null, left: 0 };
+  }
+  /** "list": ekran z listą czatów, "calls": Połączenia, "": nie wiadomo. Po budowie strony, bo podczas wjeżdżania
+   *  WhatsApp wyłącza dotyk i sprawdzanie punktem trafia w ekran pod spodem. */
+  function screenOf(btn) {
+    const pane = document.getElementById("pane-side"), own = btn.closest("[data-wak-ctf-host], [data-wak-ctf-header], [data-wak-ctf-body]");
+    if (own && !own.contains(pane)) return "calls";
+    if (!pane) return "";
+    if (pane.contains(btn)) return "list";
+    let part = btn;
+    while (part.parentElement && !part.parentElement.contains(pane)) part = part.parentElement;
+    if (!part.parentElement || part.parentElement.id === "app") return "";
+    return part.getBoundingClientRect().height >= innerHeight * 0.5 ? "calls" : own ? "" : "list";
+  }
   const onScreen = q => Array.from(document.querySelectorAll(q)).some(el => el.offsetWidth);
   function topSlot(btn) {
     const drawing = Array.from(btn.querySelectorAll("[data-icon]"), e => e.getAttribute("data-icon")).join(" ") + " " + (btn.querySelector("svg title")?.textContent || "");
@@ -945,7 +965,7 @@
       if (btn.closest('#main, #pane-side, .wak-rail-col, [role="listitem"], [role="row"], [role="dialog"], .wak-hide-top-newchat, [id^="wak-"]')) continue;
       const b = btn.getBoundingClientRect();
       if (b.top < 0 || b.bottom > 140 || b.width < 20 || b.width > 72 || b.left < innerWidth * 0.5 || !btn.querySelector("svg, [data-icon]")) continue;
-      if (hot() && btn.hasAttribute("data-wak-th-calls") && topNames.get(btn) === nameOf(btn)) continue; // znikający ekran Połączeń
+      if (screenOf(btn) === "calls") continue; // znikający ekran Połączeń
       if (b.top + b.height / 2 < 72 && !btn.querySelector('button, [role="button"], a, [tabindex]')) {
         const slot = topSlot(btn);
         if (slot in found) found[slot] ||= btn; else if (!slot) rest.push(btn);
@@ -976,14 +996,12 @@
       const plain = !(circle && (circle.contains(btn) || btn.contains(circle)));
       if (plain) markInk(btn);
       btn.removeAttribute("data-wak-th-calls");
-      topNames.set(btn, nameOf(btn));
       if (btn.getAttribute("data-wak-th-i") !== slot) btn.setAttribute("data-wak-th-i", slot);
       if (btn.hasAttribute("data-wak-th-plain") !== plain) btn.toggleAttribute("data-wak-th-plain", plain);
     }
   }
   /** Ekran Połączenia: trzy kropki, zielony przycisk i słuchawki z kamerkami przy osobach. */
   let callsAt = -9999, callsTimer = 0;
-  const topNames = new WeakMap(); // przyciski nad listą czatów i ich nazwy w chwili oznaczenia
   const nameOf = btn => `${btn.getAttribute("aria-label") || ""} ${btn.title || ""} ${Array.from(btn.querySelectorAll("[data-icon]"), e => e.getAttribute("data-icon")).join(" ")} ${btn.querySelector("svg title")?.textContent || ""}`.toLowerCase();
   function markCalls(now) {
     const on = root.classList.contains("wak-tab-calls") && !root.classList.contains("wak-mode-chat"), app = document.getElementById("app");
@@ -997,28 +1015,31 @@
       return;
     }
     callsAt = performance.now();
-    const found = new Map(), top = [], rows = new Map();
+    const found = new Map(), tops = new Map(), rows = new Map(); // osobno dla każdego ekranu: przy wjeżdżaniu widać dwa
     for (const btn of app.querySelectorAll(TAP)) {
       if (!btn.querySelector("svg, [data-icon]") || btn.querySelector(`${TAP}, img, input`) || btn.closest('#main, .wak-rail-col, [data-wak-lrf-rail], [role="dialog"], [data-wak-call-root], [id^="wak-"]') || wordsOf(btn)) continue;
-      const r = btn.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const r = btn.getBoundingClientRect(), screen = screenOf(btn);
+      if (screen === "list") continue;
+      const panel = hot() ? panelOf(btn) : { el: null, left: 0 }, x = r.left + r.width / 2 - panel.left, y = r.top + r.height / 2;
       if (r.width < 18 || r.width > 72 || r.height < 18 || r.height > 72 || x < innerWidth * 0.5 || x > innerWidth || y < 0 || y > innerHeight) continue;
       // Lista czatów leży pod spodem i dalej ma wymiary: liczy się tylko to, co naprawdę widać.
-      const hit = document.elementFromPoint(x, y);
+      const hit = hot() && (screen === "calls" || !document.getElementById("pane-side")) ? null : document.elementFromPoint(x, y);
       if (hit && !btn.contains(hit) && !hit.contains(btn) && !hit.closest('[id^="wak-"]')) continue;
-      if (y < 72) { top.push([btn, x]); continue; }
-      const name = iconSlot(btn, true), key = Math.round(y / 12);
+      if (y < 72) { tops.set(panel.el, [...(tops.get(panel.el) || []), [btn, x]]); continue; }
+      if (panel.el && !rows.has(panel.el)) rows.set(panel.el, rows.size);
+      const name = iconSlot(btn, true), key = (panel.el ? rows.get(panel.el) + "/" : "") + Math.round(y / 12);
       if (name === "video" || name === "call") found.set(btn, name);
       else if (!name && !/info|szczegół|detail|usuń|delete|x-alt|close|zamknij/i.test(btn.getAttribute("aria-label") || "")) rows.set(key, [...(rows.get(key) || []), [btn, x]]);
     }
     // Bez nazw decyduje miejsce: w wierszu osoby lewa jest kamera, prawa słuchawka.
-    for (const pair of rows.values()) if (pair.length === 2) { pair.sort((a, b) => a[1] - b[1]); found.set(pair[0][0], "video"); found.set(pair[1][0], "call"); }
-    // Zakładka już zmieniona, a na ekranie dalej nagłówek Czatów: poczekaj na nowy ekran.
-    if (hot() && top.length && top.every(([b]) => /^list/.test(b.getAttribute("data-wak-th-i") || "") && topNames.get(b) === nameOf(b))) return;
-    top.sort((a, b) => a[1] - b[1]);
-    let menu = top.find(([b]) => /menu|więcej|more|opcje|options/.test(nameOf(b))), fresh = top.find(([b]) => /now[eya]|\bnew\b|new-|add|plus|start/.test(nameOf(b)) && !/menu/.test(nameOf(b)));
-    if (top.length === 2) { menu ||= top.find(t => t !== fresh && t === top[0]); fresh ||= top.find(t => t !== menu && t === top[1]); }
-    if (menu) found.set(menu[0], "more");
-    if (fresh) found.set(fresh[0], "callnew");
+    for (const pair of rows.values()) if (pair?.length === 2) { pair.sort((a, b) => a[1] - b[1]); found.set(pair[0][0], "video"); found.set(pair[1][0], "call"); }
+    for (const top of tops.values()) {
+      top.sort((a, b) => a[1] - b[1]);
+      let menu = top.find(([b]) => /menu|więcej|more|opcje|options/.test(nameOf(b))), fresh = top.find(([b]) => /now[eya]|\bnew\b|new-|add|plus|start/.test(nameOf(b)) && !/menu/.test(nameOf(b)));
+      if (top.length === 2) { menu ||= top.find(t => t !== fresh && t === top[0]); fresh ||= top.find(t => t !== menu && t === top[1]); }
+      if (menu) found.set(menu[0], "more");
+      if (fresh) found.set(fresh[0], "callnew");
+    }
     for (const el of document.querySelectorAll("[data-wak-th-calls]")) if (!found.has(el)) for (const a of ["data-wak-th-calls", "data-wak-th-i", "data-wak-th-plain"]) el.removeAttribute(a);
     const drawn = new Map();
     for (const [el, slot] of found) {
@@ -1034,7 +1055,6 @@
       if (round && !round.hasAttribute("data-wak-th-top")) round.setAttribute("data-wak-th-top", "");
       if (el.getAttribute("data-wak-th-i") !== slot) el.setAttribute("data-wak-th-i", slot);
       if (!el.hasAttribute("data-wak-th-calls")) el.setAttribute("data-wak-th-calls", "");
-      topNames.set(el, nameOf(el));
       if (el.hasAttribute("data-wak-th-plain") !== plain) el.toggleAttribute("data-wak-th-plain", plain);
     }
   }

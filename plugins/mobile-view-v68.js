@@ -416,6 +416,14 @@
  justify-content: space-around !important;
  }
 
+ html.wak-list-hold [data-wak-hold],
+ html.wak-list-hold [data-wak-hold] > header,
+ html.wak-list-hold [data-wak-hold] > header :is(button, [role="button"], span, svg) {
+ opacity: 1 !important;
+ visibility: visible !important;
+ filter: none !important;
+ }
+
  /* === DOLNY PASEK NAWIGACJI === */
  #wak-bottom-nav {
  position: fixed;
@@ -1675,7 +1683,8 @@
 
  function syncBottomNavUI() {
  railMap = mapRailButtons(curRailEl);
- const displayedTab = readNativeActiveTab(railMap) || activeTab;
+ // Dotknięta zakładka świeci od razu; WhatsApp potwierdza zmianę dopiero po chwili.
+ const displayedTab = Date.now() < tabIntentUntil ? activeTab : readNativeActiveTab(railMap) || activeTab;
 
  TAB_DEFS.forEach(def => {
  const btn = bottomNav.querySelector(`.wbn-tab[data-tab="${def.id}"]`);
@@ -1734,15 +1743,13 @@
  profile: () => Array.from(document.querySelectorAll(".wak-prof-stage")).some(el => el.getBoundingClientRect().width > 200 && el.querySelectorAll('button, [role="button"], [role="listitem"]').length > 3 && (el.textContent || "").length > 60)
  };
  function switchBottomTab(tabId) {
- let ready = TAB_READY[tabId];
- if (tabId === "chats" && activeTab === "calls") {
- // Lista czatów leży pod Połączeniami i wygląda na gotową, ale WhatsApp zaraz zbuduje ją od nowa.
- // Czekamy, aż usunie ekran Połączeń. Gdyby go tylko ukrywał, wystarczy chwila.
- const old = document.elementFromPoint(innerWidth * 0.3, 34)?.closest("header, h1, h2, span, div"), side = document.getElementById("side");
- if (old && !old.closest("[id^='wak-']") && !old.querySelector("#side") && !(side && side.contains(old))) {
- const listReady = ready, from = Date.now();
- ready = () => (!old.isConnected || Date.now() - from > 280 && !old.getClientRects().length) && listReady();
- }
+ const ready = TAB_READY[tabId];
+ if (tabId === "chats" && activeTab === "calls" && !tabTransition && document.querySelector("#side #pane-side > *")) {
+ holdList();
+ performTabSwitch(tabId);
+ syncLayout();
+ window.dispatchEvent(new Event("wak-screen"));
+ return;
  }
  if (!ready || activeTab === tabId || tabTransition || (tabId === "chats" && ready()) ||
  typeof document.startViewTransition !== "function" || document.visibilityState !== "visible") {
@@ -1777,6 +1784,29 @@
  tabTransition = null;
  if (!switched) performTabSwitch(tabId);
  }
+ }
+
+ // Pod Połączeniami leży dotychczasowa lista czatów. WhatsApp ją wyszarza, wygasza i po chwili buduje nową.
+ // Pokazujemy ją od razu i w pełnym kolorze, aż ta nowa zajmie jej miejsce.
+ let holdTimer = 0;
+ function holdList() {
+ const root = document.documentElement, until = Date.now() + 1200;
+ let held = [], first = document.getElementById("side");
+ clearTimeout(holdTimer);
+ const release = () => { root.classList.remove("wak-list-hold"); held.forEach(el => el.removeAttribute("data-wak-hold")); held = []; };
+ const step = () => {
+ if (!root.classList.contains("wak-list-hold")) return;
+ const side = document.getElementById("side");
+ // Nowa lista dostaje jeszcze chwilę, bo też potrafi się powoli pojawiać.
+ const fresh = side && side !== first;
+ if (fresh) { first = side; clearTimeout(holdTimer); holdTimer = setTimeout(release, 260); }
+ if (activeTab !== "chats" || mode !== "list" || Date.now() > until) { release(); return; }
+ for (let el = side; el && el.id !== "app" && el !== document.body; el = el.parentElement) if (!el.hasAttribute("data-wak-hold")) { el.setAttribute("data-wak-hold", ""); held.push(el); }
+ if (fresh) { syncLayout(); window.dispatchEvent(new Event("wak-screen")); }
+ requestAnimationFrame(step);
+ };
+ root.classList.add("wak-list-hold");
+ queueMicrotask(step); // po performTabSwitch, przed narysowaniem klatki
  }
 
  function performTabSwitch(tabId) {

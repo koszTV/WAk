@@ -871,6 +871,49 @@
     }
   }, true);
 
+  // === DOTKNIĘCIE ROZMOWY NA LIŚCIE „OSTATNIE” ===
+  // W przeglądarce działa tylko mała strzałka przy wierszu (wiadomość, wideo, głosowa, usuń). Na telefonie
+  // to samo menu otwiera dotknięcie całego wiersza. Niczego nie wybieramy, więc samo dotknięcie nigdy nie dzwoni.
+  const MENU = '[role="menu"], [role="menuitem"], [data-animate-dropdown-item="true"], .wak-menu-fit';
+  const menuOpen = () => Array.from(document.querySelectorAll(MENU)).some(isVisible);
+  let menuAtTouch = false, rowTurn = 0;
+  function callRowOf(target) {
+    if (!document.documentElement.classList.contains("wak-tab-calls") || target.closest('#main, #side, #wak-bottom-nav, [id^="wak-"], [role="menu"], [role="dialog"], input, [contenteditable="true"]')) return null;
+    for (let el = target; el && el.id !== "app" && el !== document.body; el = el.parentElement) {
+      const r = el.getBoundingClientRect();
+      if (r.height > 100) return null;
+      if (r.height < 46 || r.width < innerWidth * 0.7) continue;
+      const text = (el.innerText || el.textContent || "").replace(/\s+/g, " ");
+      // Tylko wpis z historii: rodzaj połączenia pod nazwą. Ulubione mają własne przyciski.
+      if (/wychodząc|przychodząc|nieodebran|odrzucon|anulowan|outgoing|incoming|missed|declined|cancell?ed/i.test(text)) return el;
+    }
+    return null;
+  }
+  /** Strzałka stoi po prawej, pod godziną. Ikonka rodzaju połączenia leży po lewej. */
+  function arrowOf(row) {
+    const box = row.getBoundingClientRect(), wide = row.closest('[role="listitem"], [role="row"]') || row;
+    const pics = Array.from(wide.querySelectorAll('svg, [data-icon], [aria-haspopup]')).filter(el => {
+      const r = el.getBoundingClientRect();
+      return r.width >= 8 && r.width <= 48 && r.height <= 48 && r.left + r.width / 2 > box.left + box.width * 0.7;
+    });
+    const pic = pics[pics.length - 1], tap = pic?.closest('button, [role="button"], [aria-haspopup], [tabindex]');
+    return pic ? (tap && !tap.contains(row) && tap !== row ? tap : pic.parentElement) : null;
+  }
+  for (const name of ["touchstart", "mousedown"]) window.addEventListener(name, () => { menuAtTouch = menuOpen(); }, { capture: true, passive: true });
+  window.addEventListener("click", e => {
+    if (menuAtTouch || !e.target?.closest) return; // z otwartym menu dotknięcie tylko je zamyka
+    const row = callRowOf(e.target), arrow = row && arrowOf(row);
+    if (!row || arrow?.contains(e.target)) return; // strzałka działa sama
+    const turn = ++rowTurn, until = Date.now() + 700;
+    const open = () => {
+      if (turn !== rowTurn || !row.isConnected || menuOpen()) return;
+      const btn = arrowOf(row); // pojawia się dopiero po dotknięciu
+      if (btn && !btn.contains(row)) { clickElementHard(btn, true); return; }
+      if (Date.now() < until) setTimeout(open, 60);
+    };
+    setTimeout(open, 40);
+  }, true);
+
   const htmlObserver = new MutationObserver(() => {
     const cl = document.documentElement.classList;
     if (cl.contains("wak-mode-chat") || cl.contains("wak-vsf-open")) {
