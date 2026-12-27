@@ -78,7 +78,9 @@ class BrandTest {
         SystemClock.sleep(1500L)
         log("frozen " + js("JSON.stringify([...document.querySelectorAll('[data-wak-brand]')].map(e => { const r = e.getBoundingClientRect(); return [e.tagName, e.dataset.wakBrand, r.left, r.top, r.width, r.height].map(v => typeof v === 'number' ? Math.round(v) : v); }))"))
         picture("splash")
-        assertEquals("\"logo,text\"", js("[...document.querySelectorAll('[data-wak-brand]')].map(e => e.dataset.wakBrand).sort().join()"))
+        assertEquals("\"logo,room,room,text\"", js("[...document.querySelectorAll('[data-wak-brand]')].map(e => e.dataset.wakBrand).sort().join()"))
+        assertEquals("the shine of the old logo is still drawn", "\"none\"", js("getComputedStyle(document.querySelector('div[data-wak-brand=room]'), '::after').content"))
+        assertEquals("penguin in the middle", "true", js("(() => { const r = document.querySelector('[data-wak-brand=logo]').getBoundingClientRect(); return Math.abs(r.left + r.width / 2 - innerWidth / 2) <= 2; })()"))
     }
 
     private fun floating(): Boolean {
