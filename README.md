@@ -264,6 +264,10 @@ The back arrow, the number pad and the circles **Nowa grupa / Nowy kontakt / Now
 
 **WAk instead of WhatsApp** (`wak-brand.js`). On the loading screen the penguin (the Hub icon from Theme Studio) glows in place of the logo and the name reads "WAk"; so does the name above the chat list. Styles only: texts and elements of the page stay, so chats, contacts and other add-ons are not affected. Scripts start when the page has loaded, so the original logo can be seen for a moment first.
 
+**Penguin above the list** (`hub-button.js`). The Hub opens with an ordinary button beside the three dots; the floating penguin is hidden by the same repeated signal as for open windows, so it returns by itself when the add-on is off or finds no place for the button. The other floating icons stay movable.
+
+**Replying** (`msg-actions.js`). WAk waits up to 0.9 s for the quote before it tries the menu, and gives the cursor back when the page takes it away in the first 1.4 s, so the keyboard opens once.
+
 **Quicker text.** The published speech files have no quick instructions on ARM. After the download the phone rewrites them once (`convert.h`, q5_0 to q4_0, q5_1 to q8_0) and deletes the original; files already on the phone are rewritten at the next use, without a new download. If that fails, the original is used. Measured on an ARM server with `scripts/speech-speed.py`, a 9 s message: "Dokładny" 25.9 s before, 7.9 s after, wrong words 8.3 % and 9.5 %; "Szybki" 6.4 s and 2.7 s, 19.3 % and 18.5 %. The first try rounded ties always the same way and produced nonsense; the emulator test compares the text with what was said, so it would catch that again.
 
 ## WAk 1.2.1 — notifications like in WhatsApp

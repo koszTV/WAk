@@ -75,10 +75,10 @@
   // Przyciski, którym można dać własną ikonkę. "find" rozpoznaje przycisk WhatsAppa po nazwie.
   const ICONS = {
     back: { label: "Wyjście z czatu", at: "#wak-back-btn", emoji: ["🚪", "⬅️", "👈", "🏠", "❌"] },
-    video: { label: "Rozmowa wideo", emoji: ["🎥", "📹", "🎬", "👀", "🤳"] },
-    call: { label: "Rozmowa głosowa", emoji: ["☎️", "🔔", "📲", "👋", "🗣️"] },
-    more: { label: "Menu czatu", emoji: ["⚙️", "🔧", "📋", "➕", "🍔"] },
-    note: { label: "Notatka o rozmowie", at: "#wak-notes-btn", emoji: ["📝", "📌", "🗒️", "💡", "🔖"] },
+    video: { label: "Rozmowa wideo (czat i Połączenia)", at: '[data-wak-th-i="video"]', emoji: ["🎥", "📹", "🎬", "👀", "🤳"] },
+    call: { label: "Rozmowa głosowa (czat i Połączenia)", at: '[data-wak-th-i="call"]', emoji: ["☎️", "🔔", "📲", "👋", "🗣️"] },
+    more: { label: "Trzy kropki (czat i Połączenia)", at: '[data-wak-th-i="more"]', emoji: ["⚙️", "🔧", "📋", "➕", "🍔"] },
+    note: { label: "Notatnik (kartka w czacie)", at: "#wak-notes-btn", emoji: ["📝", "📌", "🗒️", "💡", "🔖"] },
     attach: { label: "Załącznik", emoji: ["📎", "🖼️", "📁", "➕", "🎁"] },
     emoji: { label: "Emoji i naklejki", emoji: ["😎", "😂", "🤪", "🐸", "⭐"] },
     mic: { label: "Mikrofon", emoji: ["🎤", "🎙️", "🔴", "🐶", "🎵"] },
@@ -90,6 +90,7 @@
     me: { label: "Zakładka Ty", at: '#wak-bottom-nav [data-tab="profile"] .wbn-pill', size: 23, emoji: ["😎", "👤", "🐧", "👑", "⚙️"] },
     listmore: { label: "Trzy kropki nad czatami", at: '[data-wak-th-i="listmore"]', emoji: ["⚙️", "🔧", "📋", "🍔", "⭐"] },
     listnew: { label: "Nowy czat u góry", at: '[data-wak-th-i="listnew"]', emoji: ["💬", "✏️", "➕", "🆕", "✨"] },
+    callnew: { label: "Nowe połączenie u góry", at: '[data-wak-th-i="callnew"]', emoji: ["☎️", "📞", "➕", "🤙", "✨"] },
     // Ekran „Nowy czat” i inne wysuwane ekrany.
     dback: { label: "Strzałka wstecz", at: '[data-wak-th-i="dback"]', like: "back", emoji: ["⬅️", "👈", "🚪", "🏠", "❌"] },
     dial: { label: "Klawiatura numeryczna", at: '[data-wak-th-i="dial"]', emoji: ["🔢", "☎️", "📞", "📟", "#️⃣"] },
@@ -100,7 +101,7 @@
     ghost: { label: "Duszek (tryb ducha)", at: "#wak-ghost-btn", size: 28, float: true, emoji: ["🥷", "🕶️", "🙈", "💀", "🌙"] },
     trash: { label: "Kosz (usunięte wiadomości)", at: "#wak-ad-fab", size: 26, float: true, emoji: ["♻️", "📦", "🗃️", "🧹", "👀"] },
     console: { label: "Konsola", at: "#wak-con-btn", size: 20, float: true, emoji: ["🖥️", "🛠️", "🐞", "⚡", "📟"] },
-    hub: { label: "Pingwin (WAk Hub)", app: true, emoji: ["🐧", "🚀", "⭐", "🔥", "👑"] }
+    hub: { label: "Pingwin (WAk Hub)", at: "#wak-hub-top", app: true, emoji: ["🐧", "🚀", "⭐", "🔥", "👑"] }
   };
   /** Pingwina rysuje sama aplikacja, od wersji 1.1.18 przyjmuje własny obrazek. */
   const hubReady = () => typeof window.WAk?.setHubIcon === "function";
@@ -571,8 +572,13 @@
       if (color) rules.push(`${q},${q} :is([data-icon],span,svg,[data-wak-th-ink]){color:${color} !important}`, `${q} [data-wak-th-ink]{fill:${color} !important}`);
     }
 
+    if (t.icon) {
+      const q = `${on} [data-wak-th-calls][data-wak-th-plain]`;
+      rules.push(`${q},${q} :is([data-icon],span,svg,[data-wak-th-ink]),${on} #wak-hub-top{color:${t.icon} !important}`, `${q} [data-wak-th-ink]{fill:${t.icon} !important}`);
+    }
+
     for (const [name, info] of Object.entries(ICONS)) {
-      const url = info.app ? "" : iconUrl(t["i_" + name] || (info.like && t["i_" + info.like]));
+      const url = iconUrl(t["i_" + name] || (info.like && t["i_" + info.like]));
       if (!url) continue;
       if (info.float) {
         const q = `${on} ${info.at}`;
@@ -797,6 +803,7 @@
   // Powrót z rozmowy na listę to często tylko zmiana klasy, bez nowych elementów.
   new MutationObserver(() => {
     if (!root.classList.contains("wak-th-on")) return;
+    markCalls();
     if (root.classList.contains("wak-mode-list")) markTop();
     markDrawer();
   }).observe(root, { attributes: true, attributeFilter: ["class"] });
@@ -888,6 +895,7 @@
     light.forEach(el => el.setAttribute("data-wak-th-ink", ""));
   }
   function markTop(now) {
+    if (root.classList.contains("wak-tab-calls")) return; // tam rządzi markCalls
     if (!now && onScreen('[data-wak-th-i="listnew"]') && onScreen('[data-wak-th-i="listmore"]')) return;
     if (!now && performance.now() - topAt < 500) {
       topTimer ||= setTimeout(() => { topTimer = 0; if (root.classList.contains("wak-th-on")) markTop(true); }, 520);
@@ -899,7 +907,7 @@
     let circle = null;
     const found = { listnew: null, listmore: null }, rest = [];
     for (const btn of app.querySelectorAll('button, [role="button"], a, [tabindex]')) {
-      if (btn.closest('#main, #pane-side, .wak-rail-col, [role="listitem"], [role="row"], [role="dialog"], .wak-hide-top-newchat')) continue;
+      if (btn.closest('#main, #pane-side, .wak-rail-col, [role="listitem"], [role="row"], [role="dialog"], .wak-hide-top-newchat, [id^="wak-"]')) continue;
       const b = btn.getBoundingClientRect();
       if (b.top < 0 || b.bottom > 140 || b.width < 20 || b.width > 72 || b.left < innerWidth * 0.5 || !btn.querySelector("svg, [data-icon]")) continue;
       if (b.top + b.height / 2 < 72 && !btn.querySelector('button, [role="button"], a, [tabindex]')) {
@@ -935,6 +943,53 @@
       if (btn.hasAttribute("data-wak-th-plain") !== plain) btn.toggleAttribute("data-wak-th-plain", plain);
     }
   }
+  /** Ekran Połączenia: trzy kropki, zielony przycisk i słuchawki z kamerkami przy osobach. */
+  let callsAt = -9999, callsTimer = 0;
+  function markCalls(now) {
+    const on = root.classList.contains("wak-tab-calls") && !root.classList.contains("wak-mode-chat"), app = document.getElementById("app");
+    if (!on || !app) {
+      for (const el of document.querySelectorAll("[data-wak-th-calls]")) for (const a of ["data-wak-th-calls", "data-wak-th-i", "data-wak-th-plain"]) el.removeAttribute(a);
+      return;
+    }
+    if (!now && performance.now() - callsAt < 300) {
+      callsTimer ||= setTimeout(() => { callsTimer = 0; if (root.classList.contains("wak-th-on")) markCalls(true); }, 320);
+      return;
+    }
+    callsAt = performance.now();
+    const found = new Map(), top = [], rows = new Map();
+    for (const btn of app.querySelectorAll(TAP)) {
+      if (!btn.querySelector("svg, [data-icon]") || btn.querySelector(`${TAP}, img, input`) || btn.closest('#main, .wak-rail-col, [data-wak-lrf-rail], [role="dialog"], [data-wak-call-root], [id^="wak-"]') || wordsOf(btn)) continue;
+      const r = btn.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      if (r.width < 18 || r.width > 72 || r.height < 18 || r.height > 72 || x < innerWidth * 0.5 || x > innerWidth || y < 0 || y > innerHeight) continue;
+      // Lista czatów leży pod spodem i dalej ma wymiary: liczy się tylko to, co naprawdę widać.
+      const hit = document.elementFromPoint(x, y);
+      if (hit && !btn.contains(hit) && !hit.contains(btn) && !hit.closest('[id^="wak-"]')) continue;
+      if (y < 72) { top.push([btn, x]); continue; }
+      const name = iconSlot(btn, true), key = Math.round(y / 12);
+      if (name === "video" || name === "call") found.set(btn, name);
+      else if (!name && !/info|szczegół|detail|usuń|delete|x-alt|close|zamknij/i.test(btn.getAttribute("aria-label") || "")) rows.set(key, [...(rows.get(key) || []), [btn, x]]);
+    }
+    // Bez nazw decyduje miejsce: w wierszu osoby lewa jest kamera, prawa słuchawka.
+    for (const pair of rows.values()) if (pair.length === 2) { pair.sort((a, b) => a[1] - b[1]); found.set(pair[0][0], "video"); found.set(pair[1][0], "call"); }
+    top.sort((a, b) => a[1] - b[1]);
+    const nameOf = btn => `${btn.getAttribute("aria-label") || ""} ${btn.title || ""} ${Array.from(btn.querySelectorAll("[data-icon]"), e => e.getAttribute("data-icon")).join(" ")} ${btn.querySelector("svg title")?.textContent || ""}`.toLowerCase();
+    let menu = top.find(([b]) => /menu|więcej|more|opcje|options/.test(nameOf(b))), fresh = top.find(([b]) => /now[eya]|\bnew\b|new-|add|plus|start/.test(nameOf(b)) && !/menu/.test(nameOf(b)));
+    if (top.length === 2) { menu ||= top.find(t => t !== fresh && t === top[0]); fresh ||= top.find(t => t !== menu && t === top[1]); }
+    if (menu) found.set(menu[0], "more");
+    if (fresh) found.set(fresh[0], "callnew");
+    for (const el of document.querySelectorAll("[data-wak-th-calls]")) if (!found.has(el)) for (const a of ["data-wak-th-calls", "data-wak-th-i", "data-wak-th-plain"]) el.removeAttribute(a);
+    for (const [el, slot] of found) {
+      const round = [el, ...el.querySelectorAll("div, span"), el.parentElement].find(c => {
+        const r = c.getBoundingClientRect(), cs = getComputedStyle(c);
+        return Math.abs(r.width - r.height) <= 6 && r.width >= 28 && r.width <= 72 && alpha(cs.backgroundColor) > 0.5 && parseFloat(cs.borderTopLeftRadius) >= (cs.borderTopLeftRadius.endsWith("%") ? 40 : r.width * 0.4);
+      });
+      const plain = !(slot === "callnew" && round);
+      if (plain) markInk(el); else if (!round.hasAttribute("data-wak-th-top")) round.setAttribute("data-wak-th-top", "");
+      if (el.getAttribute("data-wak-th-i") !== slot) el.setAttribute("data-wak-th-i", slot);
+      if (!el.hasAttribute("data-wak-th-calls")) el.setAttribute("data-wak-th-calls", "");
+      if (el.hasAttribute("data-wak-th-plain") !== plain) el.toggleAttribute("data-wak-th-plain", plain);
+    }
+  }
   let wallAt = 0, wallTimer = 0, wallOf = null;
   function scanWall(main, now) {
     clearTimeout(wallTimer);
@@ -951,6 +1006,7 @@
   function mark(force) {
     const main = document.getElementById("main");
     if (!(force === true || root.classList.contains("wak-th-on"))) return;
+    markCalls(force === true);
     markTop(force === true);
     markDrawer(force === true);
     if (!main) return;
@@ -1123,7 +1179,7 @@
       background:var(--app);color:#e9edef;font-family:var(--font);font-size:14.2px;line-height:1.35;cursor:pointer}
     .sample[data-screen=page]{display:none}
     .sample [data-screen]{display:none;flex:1;min-height:0;flex-direction:column}
-    .sample[data-screen=chat] [data-screen=chat],.sample[data-screen=list] [data-screen=list]{display:flex}
+    .sample[data-screen=chat] [data-screen=chat],.sample[data-screen=list] [data-screen=list],.sample[data-screen=calls] [data-screen=calls]{display:flex}
     .sample svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block;flex:none}
     .bar{display:flex;align-items:center;gap:12px;padding:8px 14px;background:var(--bar);flex:none}
     .bar .who{flex:1;min-width:0}.bar b{font-size:16px;font-weight:600;display:block}.bar small{font-size:12.5px;opacity:.7}
@@ -1277,7 +1333,7 @@
     dial: "M6 5v.1M12 5v.1M18 5v.1M6 10v.1M12 10v.1M18 10v.1M6 15v.1M12 15v.1M18 15v.1M12 20v.1",
     trash: "M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13", console: "M5 7l5 5-5 5M12 17h7", smile: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM8.5 14.5a4.2 4.2 0 0 0 7 0M9 9.5v.1M15 9.5v.1", send: "M4 12l16-7-6 15-3-6.5zM11 13.5l4-4"
   };
-  const GLYPH_OF = { back: "back", video: "video", call: "phone", more: "more", note: "note", attach: "plus", emoji: "smile", mic: "mic", send: "send", newchat: "plus", chats: "chat", calls: "phone", me: "user", listmore: "more", listnew: "newchat", ghost: "ghost", trash: "trash", console: "console", hub: "penguin", clock: "clock", dback: "back", dial: "dial", ngroup: "user", ncontact: "user", nplace: "user" };
+  const GLYPH_OF = { back: "back", video: "video", call: "phone", more: "more", note: "note", attach: "plus", emoji: "smile", mic: "mic", send: "send", newchat: "plus", chats: "chat", calls: "phone", me: "user", listmore: "more", listnew: "newchat", callnew: "phone", ghost: "ghost", trash: "trash", console: "console", hub: "penguin", clock: "clock", dback: "back", dial: "dial", ngroup: "user", ncontact: "user", nplace: "user" };
   /** Ikona w podglądzie, którą można podmienić. */
   function iconPart(slot) {
     const svg = glyph(GLYPH_OF[slot], "ic", "i_" + slot + " icon");
@@ -1308,16 +1364,20 @@
     } },
       make("div", { "data-screen": "chat" },
         box("bar", "bar", iconPart("back"), face("P"), box("who", "bar font", make("b", { class: "title" }, "Przykładowy czat"), make("small", {}, "Tylko podgląd, nic nie wysyła")),
-          iconPart("video"), iconPart("call"), iconPart("more")),
+          iconPart("note"), iconPart("video"), iconPart("call"), iconPart("more")),
         box("talk", "chat pattern wall dim", say("in tail", "Hej, jak wygląda nowy motyw?", "19:52"), say("out tail", "Zobacz sam 🙂", "19:53"),
           box("msg in voice", "in radius", glyph("play"), make("i", { "data-k": "accent" }), "0:14"), say("out", "Tak będą wyglądać Twoje wiadomości, także te dłuższe.", "19:54")),
         box("write", "chat", box("field", "surface", iconPart("attach"), iconPart("emoji"), make("span", {}, "Wpisz wiadomość")),
           make("div", { class: "round", "data-i": "mic", "data-k": "i_mic i_send send accent" }, glyph("mic")))),
       make("div", { "data-screen": "list" },
-        box("bar", "bar", box("who", "bar font", make("b", {}, "Czaty")), iconPart("listmore"), make("div", { class: "round topnew", "data-i": "listnew", "data-k": "i_listnew top accent" }, glyph("newchat"))),
+        box("bar", "bar", box("who", "bar font", make("b", {}, "Czaty")), hubReady() ? iconPart("hub") : null, iconPart("listmore"), make("div", { class: "round topnew", "data-i": "listnew", "data-k": "i_listnew top accent" }, glyph("newchat"))),
         box("find", "", box("field", "surface", glyph("find", "ic", "icon"), make("span", {}, "Wyszukaj"))),
         box("rows", "app", line("Ania", "Do zobaczenia jutro!", "2"), line("Bartek", "Wysłał zdjęcie"), line("Rodzina", "Mama: obiad o 14"), line("Celina", "Dzięki"), make("div", { class: "round new", "data-i": "newchat", "data-k": "i_newchat fab accent" }, glyph("plus"))),
         box("nav", "bar", nav("chats", "Czaty", true), nav("calls", "Połączenia"), nav("me", "Ty"))),
+      make("div", { "data-screen": "calls" },
+        box("bar", "bar", box("who", "bar font", make("b", {}, "Połączenia")), iconPart("more"), make("div", { class: "round topnew", "data-i": "callnew", "data-k": "i_callnew top accent" }, glyph("phone"))),
+        box("rows", "app", ...["Ania", "Bartek", "Celina"].map(name => box("line", "", face(name[0]), box("who", "font", make("b", {}, name)), iconPart("video"), iconPart("call")))),
+        box("nav", "bar", nav("chats", "Czaty"), nav("calls", "Połączenia", true), nav("me", "Ty"))),
       make("div", { class: "tip", role: "status" }));
   }
   const NAMES = { ...Object.fromEntries(Object.entries(COLORS).map(([k, v]) => [k, v.label])), pattern: "Wzorek w tle", radius: "Zaokrąglenie dymków", font: "Czcionka", scale: "Rozmiar tekstu", lock: "Motyw WhatsAppa", wall: "Tapeta", dim: "Przyciemnienie tapety",
@@ -1330,8 +1390,8 @@
     const list = [].concat(keys);
     if (!list.length) return;
     const whole = list.length > 3;
-    const other = screen === "chat" ? "list" : "chat";
-    if (!whole && !partsOf(list[0]).length && sample.querySelector(`:scope > [data-screen="${other}"] [data-k~="${list[0]}"]`)) setScreen(other);
+    const other = !whole && !partsOf(list[0]).length && ["chat", "list", "calls"].find(s => sample.querySelector(`:scope > [data-screen="${s}"] [data-k~="${list[0]}"]`));
+    if (other) setScreen(other);
     sample.querySelectorAll(".hit").forEach(el => el.classList.remove("hit"));
     if (!whole) list.flatMap(partsOf).filter((el, _, all) => !all.some(o => o !== el && o.contains(el))).forEach(el => el.classList.add("hit"));
     const tip = sample.querySelector(".tip");
@@ -1355,7 +1415,7 @@
         el.dataset.i = openIcon === "send" ? "send" : "mic";
         el.replaceChildren(glyph(el.dataset.i));
       }
-      if (el.matches(".topnew")) el.classList.toggle("plain", !!document.querySelector('[data-wak-th-i="listnew"][data-wak-th-plain]'));
+      if (el.matches('.topnew[data-i="listnew"]')) el.classList.toggle("plain", !!document.querySelector('[data-wak-th-i="listnew"][data-wak-th-plain]'));
       const url = iconUrl(draft["i_" + el.dataset.i]);
       el.classList.toggle("own", !!url);
       el.style.backgroundImage = url ? `url("${url}")` : "";
@@ -1594,7 +1654,7 @@
     sample.dataset.screen = screen;
     sheet.replaceChildren(
       make("div", { class: "top" }, make("div", { class: "seg", role: "group", "aria-label": "Podgląd" },
-        ...[["chat", "Czat"], ["list", "Lista"], ["page", "Mój ekran"]].map(([key, title]) => make("button", { type: "button", "data-show": key,
+        ...[["chat", "Czat"], ["list", "Lista"], ["calls", "Poł."], ["page", "Mój ekran"]].map(([key, title]) => make("button", { type: "button", "data-show": key,
           "aria-pressed": String(screen === key), onclick: () => setScreen(key) }, title))),
         make("button", { type: "button", class: "ghost", "data-act": "low", onclick: () => { low = !low; render(); } }, low ? "Edytuj" : "Powiększ")),
       ...(chatNow ? [make("div", { class: "seg scope", role: "group", "aria-label": "Dla kogo" }, ...[["all", "Wszystkie rozmowy"], ["chat", "Tylko: " + chatName]].map(([key, title]) =>

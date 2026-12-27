@@ -136,13 +136,24 @@
     "enabled": true
   },
   {
+    "name": "Pingwin nad listą czatów",
+    "file": "hub-button.js",
+    "icon": "🐧",
+    "version": "1.0",
+    "description": "Hub otwierasz zwykłym przyciskiem obok trzech kropek, a pływający pingwin znika",
+    "uses": "Dodaje jeden przycisk na liście czatów. Po wyłączeniu wraca pływający pingwin.",
+    "changes": "Pierwsza wersja.",
+    "optional": true,
+    "enabled": true
+  },
+  {
     "name": "WAk zamiast WhatsApp",
     "file": "wak-brand.js",
     "icon": "🐧",
-    "version": "1.0",
+    "version": "1.1",
     "description": "Na ekranie ładowania świecący pingwin zamiast logo WhatsAppa, a zamiast nazwy „WAk”",
     "uses": "Bierze obrazek pingwina z Theme Studio i trzyma jego kopię w telefonie. Zmienia tylko wygląd.",
-    "changes": "Pierwsza wersja.",
+    "changes": "Pingwin na ekranie ładowania stoi na środku.",
     "optional": true,
     "enabled": true
   },
@@ -154,9 +165,9 @@
     "optional": true,
     "enabled": true,
     "icon": "🎨",
-    "version": "1.5",
+    "version": "1.6",
     "uses": "Zapisuje w telefonie Twój wygląd, tapety i ikonki.",
-    "changes": "Własna ikonka notatek."
+    "changes": "Ikonki z ekranu Połączenia, wspólne z tymi z czatu. Notatnik i pingwin widać w podglądzie."
   },
   {
     "name": "Voice+",
@@ -174,10 +185,10 @@
     "name": "Notatki",
     "file": "chat-notes.js",
     "icon": "📝",
-    "version": "1.0",
+    "version": "1.1",
     "description": "Prywatna notatka przy każdej rozmowie i lista wszystkich notatek z wyszukiwarką",
     "uses": "Zapisuje w telefonie treść notatek oraz numer i nazwę rozmowy. Wiadomości nie czyta.",
-    "changes": "Pierwsza wersja.",
+    "changes": "Notatka otwiera się od razu po zmianie rozmowy.",
     "tool": "Wszystkie notatki",
     "optional": true,
     "enabled": true

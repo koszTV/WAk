@@ -21,6 +21,9 @@ const html = `<!doctype html><html><head><meta charset="utf-8"><style>body{margi
   check(getComputedStyle(document.getElementById('logo')).backgroundImage.includes('data:image/svg'), 'no penguin');
   const at = () => getComputedStyle(document.getElementById('logo')).maskPosition + getComputedStyle(document.getElementById('logo')).filter, first = at(); await wait(350);
   check(at() !== first && at().split('%')[0] !== first.split('%')[0], 'the light does not move: ' + first);
+  // whatever moves the drawing aside, the penguin goes back to the middle of the screen (it stood 80 px to the left on a phone)
+  document.querySelector('#boot > div').style.cssText = 'transform:translateX(-80px)'; await wait(600);
+  const c = document.getElementById('logo').getBoundingClientRect(); check(Math.abs(c.left + c.width / 2 - innerWidth / 2) <= 1.5, 'penguin not in the middle: ' + (c.left + c.width / 2) + '/' + innerWidth / 2);
   document.getElementById('boot').remove();
   const word = '<svg id="w" width="104" height="28" viewBox="0 0 104 28"><title>wa-wordmark-refreshed</title><path fill="rgb(1, 2, 3)" d="M2 5h100v20H2z"/></svg>';
   const list = head => '<div id="side"><header><h1><span>' + head + '</span></h1><button><svg id="other" width="100" height="24"><title>whatsapp</title><path d="M0 0h90v9z"/></svg></button></header><div id="pane-side"><div role="listitem"><span id="friend">WhatsApp</span></div></div></div><div id="main"><header><span id="chat">WhatsApp</span></header><div role="row"><span id="msg">WhatsApp</span></div></div>';

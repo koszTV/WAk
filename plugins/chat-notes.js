@@ -47,17 +47,37 @@
   const load = name => { try { return typeof window.require === "function" ? window.require(name) : null; } catch (_) { return null; } };
   const str = id => { try { return typeof id === "string" ? id : id?._serialized || id?.toString?.() || ""; } catch (_) { return ""; } };
   const same = s => String(s || "").replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim();
+  const CHAT_ID = /^[\w.+-]{3,60}@(c\.us|s\.whatsapp\.net|lid|g\.us)$/;
+  /** Rozmowa, z której strona narysowała ten nagłówek. Znana od razu, bez czekania na „aktywny czat”. */
+  function chatOfHeader(header) {
+    for (const start of [header.querySelector("span[title]"), header]) {
+      const key = start && Object.keys(start).find(k => k.startsWith("__reactFiber$"));
+      for (let fiber = key && start[key], i = 0; fiber && i < 45; fiber = fiber.return, i++) {
+        const props = fiber.memoizedProps;
+        if (!props || typeof props !== "object") continue;
+        for (const name of ["chat", "chatModel", "model"]) if (CHAT_ID.test(str(props[name]?.id))) return props[name];
+      }
+    }
+    return null;
+  }
   function chatNow() {
-    const main = document.getElementById("main");
-    if (!main?.querySelector("header")) return null;
+    const main = document.getElementById("main"), header = main?.querySelector("header");
+    if (!header) return null;
     const all = load("WAWebCollections"), chats = all?.Chat || load("WAWebChatCollection")?.ChatCollection;
-    let chat = null;
-    try { chat = chats?.getActive?.() || null; } catch (_) {}
-    const id = str(chat?.id);
-    if (!/@(c\.us|s\.whatsapp\.net|lid|g\.us)$/.test(id)) return null;
-    const shown = same(main.querySelector("header span[title]")?.getAttribute("title")), title = same(chat.formattedTitle || chat.name || shown);
+    const shown = same(header.querySelector("span[title]")?.getAttribute("title"));
+    const nameOf = chat => { try { return same(chat.formattedTitle || chat.name || chat.contact?.name); } catch (_) { return ""; } };
     // W trakcie przełączania rozmów nagłówek i pamięć strony mogą mówić o różnych osobach.
-    if (shown && title && !shown.startsWith(title) && !title.startsWith(shown)) return null;
+    const fits = chat => { const t = nameOf(chat); return !shown || !t || shown.startsWith(t) || t.startsWith(shown); };
+    let chat = null;
+    try { chat = chatOfHeader(header); } catch (_) {}
+    if (!chat) try { const active = chats?.getActive?.(); if (active && fits(active)) chat = active; } catch (_) {}
+    if (!chat && shown) try { // ostatnia droga: jedyna rozmowa o dokładnie takiej nazwie
+      const twins = (chats?.getModelsArray?.() || chats?._models || []).filter(c => nameOf(c) === shown);
+      if (twins.length === 1) chat = twins[0];
+    } catch (_) {}
+    const id = str(chat?.id);
+    if (!CHAT_ID.test(id)) return null;
+    const title = nameOf(chat);
     const ids = [id];
     // Ta sama osoba miewa dwa identyfikatory: numer i @lid.
     try {
@@ -222,12 +242,20 @@
     ui.drop.hidden = false; ui.drop.textContent = "Cofnij";
   }
   function forget() { undo = null; if (ui) ui.drop.textContent = "Usuń"; }
-  function close() { if (!host?.isConnected) return; flush(); forget(); view = null; host.remove(); try { window.WAk?.setOverlayOpen?.(false); } catch (_) {} button(); }
+  function close() { if (!host?.isConnected) return; flush(); forget(); view = null; host.remove(); try { window.WAk?.setOverlayOpen?.(window.__wakHubInList?.() === true); } catch (_) {} button(); }
   function back() { flush(); forget(); if (view?.from) show(view.from.chat ? { chat: view.from.chat } : view.from); else close(); }
+  let waiting = 0;
+  /** Gdy strona dopiero wczytuje rozmowę, notatka otworzy się sama, chyba że w tym czasie ją zmienisz. */
   function openNote() {
-    const chat = chatNow();
-    if (!chat) { toast("Jeszcze nie wiem, która to rozmowa. Spróbuj za chwilę."); return; }
-    show({ chat });
+    const turn = ++waiting, main = document.getElementById("main"), name = () => main?.querySelector("header span[title]")?.getAttribute("title"), wanted = name(), until = Date.now() + 6000;
+    const look = () => {
+      if (turn !== waiting || !main?.isConnected || !main.offsetWidth || name() !== wanted) return;
+      const chat = chatNow();
+      if (chat) { show({ chat }); return; }
+      if (Date.now() < until) setTimeout(look, 80);
+      else toast("Nie udało się rozpoznać tej rozmowy");
+    };
+    look();
   }
 
   // ------------------------------------------------------------- kopia

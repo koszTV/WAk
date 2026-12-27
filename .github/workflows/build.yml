@@ -73,6 +73,8 @@ jobs:
           node scripts/test-notifications.mjs
           node scripts/test-compact-calls.mjs
           node scripts/test-brand.mjs
+          node scripts/test-hub-button.mjs
+          node scripts/test-reply.mjs
           bash scripts/test-signing.sh
 
       - name: Test and build unsigned Release APK

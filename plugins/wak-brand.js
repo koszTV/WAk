@@ -15,7 +15,7 @@
   // Światło przechodzi po rysunku tak jak po logo WhatsAppa, a poświata delikatnie pulsuje.
   const css = document.createElement("style"), picture = document.createElement("style");
   css.textContent = `
-    svg[${ATTR}="logo"]{width:132px !important;height:132px !important;min-width:0 !important;max-width:none !important;max-height:none !important;flex:none !important;margin:var(--wak-brand-room,-40px) !important;padding:0 !important;overflow:visible !important;
+    svg[${ATTR}="logo"]{width:132px !important;height:132px !important;min-width:0 !important;max-width:none !important;max-height:none !important;flex:none !important;margin:var(--wak-brand-room,-40px) !important;translate:var(--wak-brand-x,0px) 0 !important;padding:0 !important;overflow:visible !important;
       background:var(--wak-brand-logo) 50% 30%/84px 84px no-repeat !important;opacity:1 !important;pointer-events:none;
       -webkit-mask:linear-gradient(110deg,rgba(0,0,0,.5) 38%,#000 47%,#000 53%,rgba(0,0,0,.5) 62%) 0 0/240% 100%;mask:linear-gradient(110deg,rgba(0,0,0,.5) 38%,#000 47%,#000 53%,rgba(0,0,0,.5) 62%) 0 0/240% 100%;
       animation:wak-brand-shine 1.7s linear infinite,wak-brand-glow 2.4s ease-in-out infinite !important}
@@ -122,6 +122,9 @@
         logo.style.setProperty("--wak-brand-room", ((r.height - 132) / 2).toFixed(1) + "px " + ((r.width - 132) / 2).toFixed(1) + "px");
         logo.setAttribute(ATTR, "logo");
       }
+      // Środek wyznacza ekran, nie wyliczenia: strona sama przesuwa ten rysunek na kilka sposobów.
+      const shift = parseFloat(logo.style.getPropertyValue("--wak-brand-x")) || 0, now = rect(logo), x = Math.round((innerWidth / 2 - (now.left + now.width / 2) + shift) * 2) / 2;
+      if (Math.abs(x - shift) >= 1) logo.style.setProperty("--wak-brand-x", x + "px");
       text(el);
     }
   }
@@ -156,6 +159,7 @@
   let queued = 0, last = 0;
   const later = () => { queued ||= setTimeout(() => { queued = 0; last = performance.now(); scan(); }, document.getElementById("side") ? Math.max(60, 500 - (performance.now() - last)) : 16); };
   new MutationObserver(list => { if (list.some(m => m.addedNodes.length && !m.target.closest?.('#main, #pane-side'))) later(); }).observe(root, { childList: true, subtree: true });
+  const early = setInterval(() => { if (document.getElementById("side")) clearInterval(early); else scan(); }, 200); // ekran ładowania bywa układany od nowa
   setInterval(() => { scan(); loadPicture(); }, 2500); // kolor nazwy i pingwin po zmianie motywu
   loadPicture();
   scan();

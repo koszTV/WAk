@@ -783,16 +783,27 @@
     } catch (_) {}
   }
 
-  function focusComposeInput() {
-    unlockComposeInput();
-    const input = getComposeBox();
-    if (input && document.activeElement !== input) {
-      setTimeout(() => {
-        if (document.activeElement !== input) {
-          try { prevFocusFn.call(input); } catch (_) {}
-        }
-      }, 65);
-    }
+  /** Tuż po wybraniu odpowiedzi strona potrafi na chwilę zabrać kursor z pola pisania. Oddany od razu
+   *  nie zdąży schować klawiatury. Kończy się po 1,4 s albo przy pierwszym dotknięciu ekranu. */
+  let holdEnd = null;
+  function holdCompose(onlyKeep) { // onlyKeep: pilnuje kursora, ale sam go nie stawia
+    holdEnd?.();
+    const until = performance.now() + 1400;
+    let left = 12, timer = 0, over = false;
+    const back = () => {
+      const input = getComposeBox();
+      if (over || sheetOpen || instanceDestroyed || !input || document.activeElement === input || left <= 0) return;
+      left--;
+      unlockComposeInput();
+      try { prevFocusFn.call(input, { preventScroll: true }); } catch (_) {}
+    };
+    const out = e => { if (e.target?.closest?.("#main footer")) setTimeout(back, 0); };
+    const end = () => { over = true; clearInterval(timer); document.removeEventListener("focusout", out, true); for (const n of ["pointerdown", "touchstart", "popstate"]) window.removeEventListener(n, end, true); holdEnd = null; };
+    document.addEventListener("focusout", out, true);
+    for (const n of ["pointerdown", "touchstart", "popstate"]) window.addEventListener(n, end, { capture: true, passive: true });
+    timer = setInterval(() => { if (performance.now() > until) end(); else if (!onlyKeep) back(); }, 50);
+    holdEnd = end;
+    if (!onlyKeep) back();
   }
 
   function tryReplyInternal(msgEl, onResult) {
@@ -812,25 +823,37 @@
 
     const footer = document.querySelector("#main footer");
     const beforeH = footer ? footer.getBoundingClientRect().height : 0;
+    const hadBanner = hasFooterReplyBanner();
 
     try {
+      holdCompose(true);
       waApi.replyFn(chat, msgModel);
     } catch (err) {
+      holdEnd?.();
       console.warn("[WAk Msg v25] Reply API blad:", err);
       onResult(false);
       return;
     }
 
-    setTimeout(() => {
-      const afterH = footer ? footer.getBoundingClientRect().height : 0;
-      if (afterH >= beforeH + 20 || hasFooterReplyBanner()) {
+    // Pasek z cytatem wjeżdża na telefonie nawet po pół sekundy. Zbyt wczesne uznanie tego za
+    // porażkę uruchamiało drugą drogę (menu): klawiatura chowała się i wyskakiwała jeszcze raz.
+    const started = performance.now();
+    const look = () => {
+      const now = document.querySelector("#main footer");
+      const grew = now && now.getBoundingClientRect().height >= beforeH + 6;
+      const waited = performance.now() - started;
+      if (grew || (hasFooterReplyBanner() && (!hadBanner || waited >= 90))) {
         console.log("[WAk Msg v25] Odpowiedz OK (internal)");
-        focusComposeInput();
+        holdCompose();
         onResult(true);
+      } else if (waited < 900) {
+        setTimeout(look, 40);
       } else {
+        holdEnd?.();
         onResult(false);
       }
-    }, 95);
+    };
+    setTimeout(look, 40);
   }
 
   async function tryStarInternal(msgEl) {
@@ -1693,6 +1716,14 @@
     const { focusCompose = false, notFoundToast = "Niedostępne dla tej wiadomości" } = opts;
 
     openWaMenuStealth(msgEl, origTarget, items => {
+      // Cytat mógł się pojawić w trakcie otwierania menu: nie wybieraj go drugi raz.
+      if (opts.already?.()) {
+        dismissNativePopups();
+        clearHoverOnMessage(msgEl);
+        unlockWaOp();
+        if (focusCompose) holdCompose();
+        return;
+      }
       if (!items || items.length < 2) {
         dismissNativePopups();
         clearHoverOnMessage(msgEl);
@@ -1733,7 +1764,7 @@
             clearTimeout(waOpSafetyTimer);
             waOpSafetyTimer = 0;
           }
-          if (focusCompose) focusComposeInput();
+          if (focusCompose) holdCompose();
           setTimeout(() => {
             if (!waOpInFlight) endStealth();
           }, 360);
@@ -1748,6 +1779,7 @@
       if (!ok) {
         executeWaMenuAction(msgEl, origTarget, ["odpowiedz", "reply"], {
           focusCompose: true,
+          already: hasFooterReplyBanner,
           notFoundToast: "Nie można odpowiedzieć na tę wiadomość"
         });
       }

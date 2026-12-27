@@ -18,7 +18,7 @@ const until = async (fn, why, ms = 5000) => { const end = performance.now() + ms
 const id = s => ({ _serialized: s });
 const people = { a: { id: id('48111111111@c.us'), formattedTitle: 'Ola', contact: { lid: id('9990001112223@lid') } }, b: { id: id('48222222222@c.us'), formattedTitle: 'Ola' }, g: { id: id('120363000000000001@g.us'), formattedTitle: 'Ekipa' }, lid: { id: id('9990001112223@lid'), formattedTitle: 'Ola', contact: { phoneNumber: id('48111111111@c.us') } } };
 let active = null, disk = {}, overlay = [], refuse = false, saved = null;
-window.require = n => n === 'WAWebCollections' ? { Chat: { getActive: () => active } } : null;
+window.require = n => n === 'WAWebCollections' ? { Chat: { getActive: () => active, getModelsArray: () => Object.values(people) } } : null;
 window.toasts = [];
 window.WAk = { toast: t => toasts.push(t), setOverlayOpen: v => overlay.push(v), storeGet: n => disk[n] || '', storeSet: (n, v) => { if (refuse) return false; disk[n] = v; return true; }, saveBase64File: (d, n) => { saved = { d, n }; } };
 function open(who, title) { active = people[who]; document.getElementById('main')?.remove(); const m = document.createElement('div'); m.id = 'main';
@@ -38,7 +38,13 @@ window.__wakHandleBack = () => 'page';
   // the same person under the other identifier
   open('lid'); await until(() => btn()?.dataset.has === '1', 'not found under @lid'); btn().click(); check(q('textarea').value === 'Urodziny 5 maja', 'other text under @lid'); q('[data-act=close]').click();
   // while switching chats the header and the store may disagree: nothing is opened
-  open('g', 'Zupełnie ktoś inny'); await wait(300); toasts.length = 0; btn().click(); check(!document.getElementById('wak-chat-notes') && toasts.length === 1, 'opened although the chat is not certain');
+  open('g', 'Zupełnie ktoś inny'); await wait(300); toasts.length = 0; btn().click(); await wait(400); check(!document.getElementById('wak-chat-notes') && toasts.length === 0, 'opened although the chat is not certain');
+  // it opens by itself as soon as the page knows the chat, but not after another chat was opened meanwhile
+  document.querySelector('#main header span[title]').title = 'Ekipa'; await wait(200); check(!document.getElementById('wak-chat-notes'), 'opened for a changed header');
+  open('g', 'Dopiero się wczytuje'); await until(btn, 'button while loading'); btn().click(); await wait(200); check(!document.getElementById('wak-chat-notes'), 'too early'); active = { id: id('48555555555@c.us'), formattedTitle: 'Dopiero się wczytuje' }; await until(() => ui()?.host?.isConnected, 'did not open by itself', 1000); check(q('h2').textContent === 'Dopiero się wczytuje' && toasts.length === 0, 'title after waiting'); q('[data-act=close]').click();
+  // the chat the page drew the header from wins over a late "active chat"; two people of one name are never guessed
+  open('a', 'Ekipa'); document.querySelector('#main header')['__reactFiber$t'] = { memoizedProps: {}, return: { memoizedProps: { chat: people.g } } }; await wait(50); btn()?.remove(); await until(btn, 'button again'); btn().click(); await until(() => ui()?.host?.isConnected, 'header chat', 500); check(q('h2').textContent === 'Ekipa', 'wrong chat from the header'); q('[data-act=close]').click();
+  open('g', 'Ola'); await until(btn, 'button for two'); btn().click(); await wait(400); check(!ui()?.host?.isConnected, 'guessed one of two people of the same name');
   open('g'); await until(btn, 'g'); btn().click(); type('<b>grupa</b>'); await until(() => stored().length === 4, 'group'); q('[data-act=all]').click(); check(q('.list').children.length === 4 && !q('.list b b') && q('.list').textContent.includes('<b>grupa</b>'), 'list');
   q('input[type=search]').value = 'urodz'; q('input[type=search]').dispatchEvent(new Event('input')); check(q('.list').children.length === 1, 'search'); q('.item').click(); check(q('textarea').value === 'Urodziny 5 maja', 'open from the list');
   q('[data-act=delete]').click(); check(stored().length === 3 && q('[data-act=delete]').textContent === 'Cofnij', 'delete'); q('[data-act=delete]').click(); check(stored().length === 4 && q('textarea').value === 'Urodziny 5 maja', 'undo');

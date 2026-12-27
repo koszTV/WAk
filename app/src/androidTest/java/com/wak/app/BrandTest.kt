@@ -76,4 +76,30 @@ class BrandTest {
         picture("splash")
         assertEquals("\"logo,text\"", js("[...document.querySelectorAll('[data-wak-brand]')].map(e => e.dataset.wakBrand).sort().join()"))
     }
+
+    private fun floating(): Boolean {
+        var shown = false
+        instrumentation.runOnMainSync {
+            val button = MainActivity::class.java.getDeclaredField("hubButton").apply { isAccessible = true }.get(activity) as android.view.View
+            shown = button.visibility == android.view.View.VISIBLE
+        }
+        return shown
+    }
+
+    /** The penguin sits above the list; the floating one is hidden all the time and returns when there is no button. */
+    @Test fun penguinAboveTheList() {
+        js("""(() => { document.querySelectorAll('body > div').forEach(d => { if (!String(d.id).startsWith('wak')) d.remove(); });
+            const svg = '<svg width="24" height="24" viewBox="0 0 24 24"><path fill="currentColor" d="M10 3h4v4h-4z"/></svg>', b = l => '<button aria-label="' + l + '" style="width:40px;height:40px;border:0;background:none;color:#fff">' + svg + '</button>';
+            const app = document.createElement('div'); app.id = 'app'; app.innerHTML = '<div id="side" style="position:fixed;inset:0;background:#000"><header style="display:flex;height:60px;align-items:center"><h1 style="flex:1">WhatsApp</h1><div style="display:flex">' + b('Menu') + b('Nowy czat') + '</div></header><div id="pane-side"></div></div>';
+            document.body.prepend(app); })()""")
+        until(15, "button above the list") { js("document.getElementById('wak-hub-top')?.offsetWidth > 0") == "true" }
+        SystemClock.sleep(2500L)
+        repeat(24) { assertFalse("floating penguin came back after ${it * 250} ms", floating()); SystemClock.sleep(250L) }
+        picture("list")
+        js("document.getElementById('wak-hub-top').click()")
+        until(10, "Hub") { val hub = MainActivity::class.java.getDeclaredField("hub").apply { isAccessible = true }.get(activity); hub != null && (hub as WakHubDialog).isShowing }
+        instrumentation.runOnMainSync { (MainActivity::class.java.getDeclaredField("hub").apply { isAccessible = true }.get(activity) as WakHubDialog).dismiss() }
+        js("document.querySelector('#side header').remove()")
+        until(25, "floating penguin back") { floating() }
+    }
 }

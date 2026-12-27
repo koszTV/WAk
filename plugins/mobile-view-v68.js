@@ -1539,7 +1539,7 @@
  // bez niego aplikacja sama przywraca pingwina.
  if (open || overlayReported !== open) {
  overlayReported = open;
- try { window.WAk?.setOverlayOpen?.(open); } catch (_) {}
+ try { window.WAk?.setOverlayOpen?.(open || window.__wakHubInList?.() === true); } catch (_) {}
  }
  }
 
@@ -3721,7 +3721,28 @@
  });
  const name = directChildOf(box.parentElement, title);
  if (name && !name.classList.contains("wak-hdr-name")) name.classList.add("wak-hdr-name");
-if (name && name !== title) giveNameRoom(header, title, name);
+if (name && name !== title) { giveNameRoom(header, title, name); widenName(header, title, name); }
+}
+
+/** Ucięta nazwa: zabiera puste miejsce między zdjęciem, nazwą i ikonkami, zmierzone na ekranie. */
+function widenName(header, title, name) {
+if (!title.offsetWidth || title.scrollWidth <= title.clientWidth + 1 || name.dataset.wakWide === "0") return;
+const pic = header.querySelector("img");
+let left = title;
+while (pic && left.parentElement && left.parentElement !== header.parentElement && !left.parentElement.contains(pic)) left = left.parentElement;
+const seen = b => b.id !== "wak-back-btn" && !b.contains(title) && !b.querySelector("img") && b.offsetWidth > 0 && b.offsetWidth <= 76;
+const edge = () => Math.min(...Array.from(header.querySelectorAll('button, [role="button"]')).filter(seen).map(b => b.getBoundingClientRect().left).filter(x => x >= title.getBoundingClientRect().left + 20));
+const old = [[left, "margin-left"], [name, "margin-right"]].map(([el, p]) => [el, p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)]);
+const t = title.getBoundingClientRect(), p = pic && pic.offsetWidth ? pic.getBoundingClientRect() : null, e = edge(), was = title.clientWidth;
+const gapLeft = p && left !== title ? t.left - p.right : 0, gapRight = Number.isFinite(e) ? e - t.right : 0;
+if (gapLeft <= 11 && gapRight <= 7) return;
+const now = (el, prop) => parseFloat(getComputedStyle(el).getPropertyValue(prop)) || 0;
+if (gapLeft > 11 && gapLeft < 60) left.style.setProperty("margin-left", (now(left, "margin-left") - (gapLeft - 8)).toFixed(1) + "px", "important");
+if (gapRight > 7 && gapRight < 90) name.style.setProperty("margin-right", (now(name, "margin-right") - (gapRight - 4)).toFixed(1) + "px", "important");
+const n = title.getBoundingClientRect(), q = p && pic.getBoundingClientRect(), f = edge();
+if (title.clientWidth > was && (!p || (n.left >= q.right + 4 && Math.abs(q.width - p.width) < 1 && Math.abs(q.left - p.left) < 1)) && (!Number.isFinite(f) || (n.right <= f + 1 && Math.abs(f - e) < 1))) return;
+for (const [el, prop, value, priority] of old) if (value) el.style.setProperty(prop, value, priority); else el.style.removeProperty(prop);
+name.dataset.wakWide = "0"; // nieznany układ: zostaw, jak było
 }
 
 /** Puste miejsca obok zdjęcia i nazwy też oddają miejsce nazwie, o ile zdjęcie zostaje takie samo. */
