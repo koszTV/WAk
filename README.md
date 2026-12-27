@@ -260,6 +260,8 @@ The back arrow, the number pad and the circles **Nowa grupa / Nowy kontakt / Now
 
 **Small call entries** (`compact-calls.js`). Voice and video call entries in a chat are as small as in the phone WhatsApp: icon, title, and under it the length with the time on one line. The script measures the result; when something would be cut or overlap it puts the original back and writes the bare structure of the entry (tags and sizes, no text) to the console once.
 
+**Camera in a call** (`call-camera.js`). Android WebView always answers `prompt` about the camera, even after consent, and names the cameras only after the first real capture, so WhatsApp's camera button did nothing. After a real, successful capture the page is told `granted`; a refusal stays a refusal and Android still asks for the permission. When the user touches the camera button in a call and the page does not ask for the camera, WAk opens it once, closes it and presses the button again. The microphone path is not touched. When it fails, the console gets one line with codes only.
+
 **Quicker text.** The published speech files have no quick instructions on ARM. After the download the phone rewrites them once (`convert.h`, q5_0 to q4_0, q5_1 to q8_0) and deletes the original; files already on the phone are rewritten at the next use, without a new download. If that fails, the original is used. Measured on an ARM server with `scripts/speech-speed.py`, a 9 s message: "Dokładny" 25.9 s before, 7.9 s after, wrong words 8.3 % and 9.5 %; "Szybki" 6.4 s and 2.7 s, 19.3 % and 18.5 %. The first try rounded ties always the same way and produced nonsense; the emulator test compares the text with what was said, so it would catch that again.
 
 ## WAk 1.2.1 — notifications like in WhatsApp

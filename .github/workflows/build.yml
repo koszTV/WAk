@@ -66,6 +66,7 @@ jobs:
           node scripts/test-theme-studio.mjs
           node scripts/test-call-diagnostics.mjs
           node scripts/test-call-window.mjs
+          node scripts/test-call-camera.mjs
           node scripts/test-typing.mjs
           node scripts/test-voice-plus.mjs
           node scripts/test-chat-notes.mjs
@@ -179,7 +180,7 @@ jobs:
           target: google_apis
           arch: x86_64
           ram-size: 6144M
-          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
           disable-animations: true
           script: bash scripts/phone-test.sh
 

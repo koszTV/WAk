@@ -1,0 +1,89 @@
+package com.wak.app
+
+import android.content.Intent
+import android.os.SystemClock
+import android.util.Log
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.webkit.WebView
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/** The real WebView with the camera of the emulator; only WhatsApp's call window is played by the test. */
+@RunWith(AndroidJUnit4::class)
+class CameraTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val app = instrumentation.targetContext
+    private lateinit var activity: MainActivity
+    private val page get() = MainActivity::class.java.getDeclaredField("webView").apply { isAccessible = true }.get(activity) as WebView
+
+    private fun log(text: String) { Log.i("WAkTest", text) }
+    private fun js(code: String): String? {
+        val latch = CountDownLatch(1); var value: String? = null
+        instrumentation.runOnMainSync { page.evaluateJavascript(code) { value = it; latch.countDown() } }
+        return if (latch.await(20, TimeUnit.SECONDS)) value else null
+    }
+    private fun until(seconds: Int, what: String, ok: () -> Boolean) {
+        val end = SystemClock.elapsedRealtime() + seconds * 1000L
+        while (SystemClock.elapsedRealtime() < end) { if (ok()) return; SystemClock.sleep(250L) }
+        fail("Timed out: $what; " + js("JSON.stringify([window.__wakCallCameraV1?.(), window.__t])"))
+    }
+    private fun tap(cssX: Float, cssY: Float) {
+        val at = IntArray(2); var scale = 1f
+        instrumentation.runOnMainSync { page.getLocationOnScreen(at); scale = page.resources.displayMetrics.density }
+        val time = SystemClock.uptimeMillis()
+        for ((action, later) in listOf(MotionEvent.ACTION_DOWN to 0L, MotionEvent.ACTION_UP to 70L)) {
+            SystemClock.sleep(later)
+            val event = MotionEvent.obtain(time, time + later, action, at[0] + cssX * scale, at[1] + cssY * scale, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+            instrumentation.uiAutomation.injectInputEvent(event, true)
+            event.recycle()
+        }
+    }
+
+    @Before fun open() {
+        for (name in listOf("CAMERA", "RECORD_AUDIO", "POST_NOTIFICATIONS")) instrumentation.uiAutomation.grantRuntimePermission(app.packageName, "android.permission.$name")
+        app.getSharedPreferences("wak_background_delivery", 0).edit().putBoolean("offered", true).commit()
+        activity = instrumentation.startActivitySync(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+        until(90, "camera script in the page") { js("document.readyState === 'complete' && !!window.__wakCallCameraV1") == "true" }
+        SystemClock.sleep(3000L)
+    }
+    @After fun close() { instrumentation.runOnMainSync { activity.finish() }; SystemClock.sleep(2000L) }
+
+    @Test fun cameraInACall() {
+        js("""(() => {
+            const t = window.__t = { taps: 0, on: false, first: '', raw: '', frames: 0, list: '', error: '' };
+            if (!window.__wakCallAudioTraceV1) window.__wakCallAudioTraceV1 = () => ({ inCall: true });
+            const list = async () => (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput').map(d => (d.deviceId ? 'id' : '-') + (d.label ? '+label' : '')).join();
+            const ask = async w => (await w.navigator.permissions.query({ name: 'camera' })).state;
+            const root = document.createElement('div'); root.setAttribute('data-wak-call-root', '');
+            root.style.cssText = 'position:fixed;left:40px;top:200px;width:200px;height:120px;z-index:2147483647;background:#234';
+            root.innerHTML = '<button aria-label="Kamera" style="position:absolute;left:0;top:0;width:200px;height:120px"><span data-icon="videocam-off"></span></button>';
+            document.body.append(root);
+            const frame = document.createElement('iframe'); frame.style.display = 'none'; document.body.append(frame);
+            (async () => { t.first = await ask(window) + ' [' + await list() + ']'; })();
+            // The page gives up unless the browser says "granted", as WhatsApp does.
+            root.firstChild.onclick = async () => { t.taps++; try {
+                if (await ask(window) !== 'granted') return;
+                const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640 } }), v = document.createElement('video');
+                t.on = true; v.muted = true; v.srcObject = stream; await v.play();
+                const until = Date.now() + 15000; while (!v.videoWidth && Date.now() < until) await new Promise(r => setTimeout(r, 200));
+                t.frames = v.videoWidth; t.list = await list(); t.raw = await ask(frame.contentWindow); stream.getTracks().forEach(x => x.stop());
+            } catch (e) { t.error = String(e); } };
+        })()""")
+        until(15, "first answer") { js("!!window.__t?.first") == "true" }
+        log("camera before: " + js("window.__t.first"))
+        assertTrue("WebView no longer answers prompt", js("window.__t.first")!!.contains("prompt"))
+        tap(140f, 260f)
+        until(40, "camera of the call") { js("window.__t.frames > 0 && !!window.__t.raw") == "true" }
+        log("camera after: " + js("JSON.stringify([window.__t, window.__wakCallCameraV1()])"))
+        assertEquals("\"granted\"", js("window.__wakCallCameraV1().granted ? 'granted' : 'no'"))
+        assertEquals("one touch and one press after the consent", "2", js("window.__t.taps"))
+    }
+}
