@@ -1,12 +1,15 @@
-// WAk 1.0 dla Altusa: dodatki z https://github.com/koszTV/WAk
-// Altus → Scripts → Scripts Manager → Add Script. Wklej całość, When to run: Page load.
+// WAk 1.1 dla Altusa: dodatki z https://github.com/koszTV/WAk
+// Altus → Scripts → Scripts Manager → Add Script. Wklej całość, When to run: Document start.
 // Wszystko działa na tym komputerze. Skrypt niczego nie wysyła i sam się nie aktualizuje.
 (async () => {
   "use strict";
   if (location.hostname !== "web.whatsapp.com" || window.__wakAltus) return;
   window.__wakAltus = true;
-  const VERSION = "1.0";
+  const VERSION = "1.1";
   // ------------------------------------------------------------- wspólne dla dodatków na komputerze
+  // Klawisze od pierwszej chwili: przy „Document start” żaden inny skrypt nie zdąży ich przechwycić.
+  const desk = window.__wakDesktop = { cfg: null, keys: [], log: [], start: document.readyState };
+  window.addEventListener("keydown", e => { for (const fn of desk.keys) { fn(e); if (e.defaultPrevented) return; } }, true);
   const KEY = "wak_altus_v1", DB = "wak_altus", make = (tag, props = {}, ...kids) => {
     const el = document.createElement(tag);
     for (const [k, v] of Object.entries(props)) if (k.startsWith("on")) el.addEventListener(k.slice(2), v); else if (v != null) el.setAttribute(k, v);
@@ -53,7 +56,8 @@
     if (Number.isFinite(raw.pos?.x) && Number.isFinite(raw.pos?.y)) cfg.pos = { x: raw.pos.x, y: raw.pos.y };
   } catch (_) {}
   const keep = () => storeSet("settings", JSON.stringify(cfg));
-  window.__wakDesktop = cfg;
+  desk.cfg = cfg;
+  while (!document.body || document.readyState === "loading") await new Promise(ok => setTimeout(ok, 30));
   const started = new Set(cfg.off), broken = new Set();
   /** Jeden zepsuty dodatek nie zatrzymuje pozostałych. */
   function run(id, start) { if (cfg.off.includes(id)) return; try { start(); } catch (e) { broken.add(id); console.error("[WAk] " + id, e); } }
@@ -1115,19 +1119,26 @@
     box.focus({ preventScroll: true });
     try { document.execCommand("insertText", false, text); } catch (_) {}
   }
-  window.addEventListener("keydown", e => {
+  /** Do raportu: co się stało z Enterem. Bez treści. */
+  const why = text => { const log = window.__wakDesktop.log; log.push(new Date().toTimeString().slice(0, 8) + " " + text); if (log.length > 12) log.shift(); };
+  window.__wakDesktop.keys.push(e => {
+    if (e.key === "Enter" || e.key === "Escape" && wait) why(e.key + (wait ? " podczas czekania" : "") + (e.isTrusted ? "" : " sztuczny"));
     const box = field(), eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
     if (wait && e.key === "Escape") { eat(); stop(); return; }
     if (!box || !(box === e.target || box.contains(e.target)) || e.isComposing || e.keyCode === 229) return;
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey || e.getModifierState?.("AltGraph"); // ą, ę, ł
     if (typing) { if (plain && e.key.length === 1) { eat(); typed += e.key; } else if (e.key === "Enter") eat(); return; }
     if (wait && wait.box === box && plain && e.key.length === 1) { eat(); typed = e.key; sendNow(); typing = setTimeout(putTyped, 15, 40); return; }
-    if (e.key !== "Enter" || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.repeat || window.__wakDesktop?.enter === false) return;
+    if (e.key !== "Enter" || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    if (window.__wakDesktop.cfg.enter === false) { why("wyłączone"); return; }
     if (wait && wait.box === box) { eat(); sendNow(); return; }
-    if (!hasContent(box) || !sendButton() || CHOOSING.test(String(box.innerText || "").replace(/\n+$/, ""))) return;
+    if (!hasContent(box)) { why("puste pole"); return; }
+    if (!sendButton()) { why("nie ma przycisku Wyślij"); return; }
+    if (CHOOSING.test(String(box.innerText || "").replace(/\n+$/, ""))) { why("lista podpowiedzi"); return; }
     eat();
     begin(box);
-  }, true);
+    why("czeka");
+  });
 
   // ------------------------------------------------------------- strzałka przy „Wyślij”
   let bar = null, ring = null;
@@ -1155,13 +1166,14 @@
       ring = shape("circle", { cx: 20, cy: 20, r: 17.5, class: "ring", "stroke-dasharray": ROUND.toFixed(1), transform: "rotate(-90 20 20)" });
       svg.append(ring, shape("path", { d: "M17 24l-5-5 5-5M12 19h9.500a4.500 4.500 0 0 1 0 9H19" }));
       bar = shell("wak-undo-send", `.undo{position:fixed;z-index:2147483000;width:${SIZE}px;height:${SIZE}px;min-width:0;min-height:0;padding:0;border-radius:50%;background:#10171c;color:#f1f5f7}
-        .undo::before{content:"";position:absolute;inset:-6px -2px -6px -8px}svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.ring{stroke:#7dd3fc}`,
+        .undo::after{content:attr(data-left);position:absolute;right:46px;top:8px;white-space:nowrap;font-size:13px;font-weight:600;line-height:24px;padding:0 10px;border-radius:12px;background:#10171c;color:#7dd3fc}.undo::before{content:"";position:absolute;inset:-6px -2px -6px -8px}svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.ring{stroke:#7dd3fc}`,
         make("button", { type: "button", class: "undo", "data-act": "undo", "aria-label": "Cofnij wysłanie", onclick: stop }, svg));
       // Dotknięcie strzałki nie chowa klawiatury.
       bar.addEventListener("mousedown", e => e.preventDefault());
     }
     if (!wait) return;
     const left = Math.max(0, wait.until - Date.now()), btn = bar.shadowRoot.querySelector(".undo");
+    btn.dataset.left = "Esc cofa · " + Math.ceil(left / 1000) + " s";
     ring.setAttribute("stroke-dashoffset", (ROUND * (1 - left / (seconds * 1000))).toFixed(1));
     const send = sendButton()?.getBoundingClientRect(), field = wait.box.getBoundingClientRect();
     if (send) {
@@ -2321,7 +2333,7 @@
     // W cieniu, żeby inne dodatki nie wzięły rysunku za okno edycji zdjęcia.
     if (!preview) host.id = TAG;
     host.setAttribute("aria-hidden", "true");
-    host.style.cssText = `position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none;contain:strict`;
+    host.style.cssText = `display:block !important;position:absolute !important;inset:0 !important;width:auto !important;height:auto !important;z-index:-1 !important;opacity:1 !important;filter:none !important;transform:none !important;overflow:hidden;pointer-events:none;contain:strict`;
     const photo = document.createElement("div"), canvas = document.createElement("canvas"), c = canvas.getContext("2d");
     photo.style.cssText = `position:absolute;inset:-${PAD}px;background-repeat:no-repeat;background-position:center top;will-change:transform;display:none`;
     canvas.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%";
@@ -2515,35 +2527,57 @@
   // ------------------------------------------------------------- żywe tapety: tło rozmowy musi przepuszczać rysunek
   const look = make("style");
   look.textContent = `#wak-ghost-btn{display:none !important}
-    html.wak-altus-live #main{position:relative;isolation:isolate}
-    html.wak-altus-live #main [data-wak-clear]{background-color:transparent !important;background-image:none !important}
-    html.wak-altus-live #main[data-wak-base~="color"]{background-color:var(--wak-altus-color) !important}
-    html.wak-altus-live #main[data-wak-base~="image"]{background-image:var(--wak-altus-image) !important;background-position:var(--wak-altus-at) !important;background-size:var(--wak-altus-size) !important;background-repeat:var(--wak-altus-repeat) !important}`;
+    html.wak-altus-live #main{position:relative;isolation:isolate !important}
+    html.wak-altus-live #main[data-wak-under~="before"]::before,html.wak-altus-live #main [data-wak-under~="before"]::before{background:none !important;backdrop-filter:none !important}
+    html.wak-altus-live #main[data-wak-under~="after"]::after,html.wak-altus-live #main [data-wak-under~="after"]::after{background:none !important;backdrop-filter:none !important}`;
   (document.head || document.documentElement).append(look);
   const alpha = color => { const m = /[,/]\s*([\d.]+)(%?)\s*\)$/.exec(color); return !color || color === "transparent" ? 0 : /^rgba\(|\//.test(color) && m ? parseFloat(m[1]) / (m[2] ? 100 : 1) : 1; };
-  /** Kolor albo zdjęcie, które leży wewnątrz rozmowy, przechodzi na jej spód. Pod animacją wygląda tak samo. */
+  const PAINT = ["background-color", "background-image", "background-position", "background-size", "background-repeat", "background-blend-mode", "backdrop-filter"];
+  const paints = cs => alpha(cs.backgroundColor) > 0.01 || cs.backgroundImage !== "none" || (cs.backdropFilter || "none") !== "none";
+  let under = null, moved = [];
+  /** Tło, gradient, zdjęcie i rozmycie z wnętrza rozmowy przechodzą pod animację. Wyglądają tak samo, tylko nic już nie zasłaniają. */
   function clearWay() {
     const main = document.getElementById("main");
-    if (!main || !cfg.live) return;
-    const box = main.getBoundingClientRect(), ROW = '[role="row"], [data-id], header, footer';
+    if (!cfg.live || !main) { putBack(); return; }
+    if (under && under.parentElement !== main) putBack();
+    const box = main.getBoundingClientRect(), ROW = '[role="row"], [data-id]';
     if (box.width < 100) return;
-    let color = "", image = null, left = 200;
+    let left = 250;
+    const lift = (cs, r) => {
+      if (!under) { under = make("div", { id: "wak-altus-under", "aria-hidden": "true", style: "all:initial;position:absolute !important;inset:0 !important;z-index:-1 !important;overflow:hidden !important;pointer-events:none !important;display:block !important" }); main.prepend(under); }
+      const el = make("div");
+      el.style.cssText = `position:absolute;left:${r.left - box.left}px;top:${r.top - box.top}px;right:${box.right - r.right}px;bottom:${box.bottom - r.bottom}px`;
+      for (const k of PAINT) el.style.setProperty(k, cs.getPropertyValue(k));
+      if (cs.opacity !== "1") el.style.opacity = cs.opacity;
+      under.append(el);
+    };
     const walk = (el, depth) => {
-      if (left-- < 0 || depth > 9 || el.matches(ROW) || el.localName === "wak-live") return;
+      if (left-- < 0 || depth > 10 || el === under || el.localName === "wak-live" || el.matches(ROW + ", header, footer, script, style")) return;
       const r = el.getBoundingClientRect();
-      if (el !== main && r.width > box.width * 0.8 && r.height > box.height * 0.5 && !el.hasAttribute("data-wak-clear")) {
-        const cs = getComputedStyle(el), photo = cs.backgroundImage.includes("url(") && Number(cs.opacity) > 0.6 ? cs : null, plain = alpha(cs.backgroundColor) > 0.5;
-        if (plain) { color = cs.backgroundColor; image = null; }
-        if (photo) image = { image: cs.backgroundImage, at: cs.backgroundPosition, size: cs.backgroundSize, repeat: cs.backgroundRepeat };
-        if (plain || photo) el.setAttribute("data-wak-clear", "");
+      if (r.width > box.width * 0.8 && r.height > box.height * 0.5) {
+        const cs = getComputedStyle(el), faint = !el.textContent && Number(cs.opacity) < 0.3; // delikatny wzorek WhatsAppa zostaje
+        if (el !== main && !faint && paints(cs)) {
+          const known = moved.find(m => m.el === el);
+          if (!known) { lift(cs, r); moved.push({ el, was: ["transition", ...PAINT].map(k => [k, el.style.getPropertyValue(k), el.style.getPropertyPriority(k)]) }); }
+          for (const [k, v] of [["transition", "none"], ["background-color", "transparent"], ["background-image", "none"], ["backdrop-filter", "none"]]) el.style.setProperty(k, v, "important");
+        }
+        const mine = (el.getAttribute("data-wak-under") || "").split(" ").filter(Boolean);
+        for (const side of ["before", "after"]) {
+          const ps = getComputedStyle(el, "::" + side);
+          if (mine.includes(side) || ps.content === "none" || ps.content === "normal" || Number(ps.opacity) < 0.3 || !paints(ps) || parseFloat(ps.width) < box.width * 0.8 || parseFloat(ps.height) < box.height * 0.5) continue;
+          lift(ps, r); mine.push(side); el.setAttribute("data-wak-under", mine.join(" "));
+        }
       }
-      for (const child of el.children) { if (child.matches('[role="row"], [data-id]')) break; walk(child, depth + 1); }
+      for (const child of el.children) { if (child.matches(ROW)) break; walk(child, depth + 1); }
     };
     walk(main, 0);
-    if (!color && !image) return;
-    if (color) main.style.setProperty("--wak-altus-color", color);
-    for (const [k, v] of Object.entries(image || {})) main.style.setProperty("--wak-altus-" + k, v);
-    main.setAttribute("data-wak-base", [color && "color", image && "image"].filter(Boolean).join(" "));
+    const live = document.getElementById("wak-live");
+    if (under && live && live.parentElement === main && !(under.compareDocumentPosition(live) & 4)) main.append(live); // animacja nad przeniesionym tłem
+  }
+  function putBack() {
+    for (const { el, was } of moved) for (const [k, v, how] of was) if (v) el.style.setProperty(k, v, how); else el.style.removeProperty(k);
+    document.querySelectorAll("[data-wak-under]").forEach(el => el.removeAttribute("data-wak-under"));
+    moved = []; under?.remove(); under = null;
   }
   function applyLive() {
     document.documentElement.classList.toggle("wak-altus-live", !!cfg.live && !!window.__wakLive);
@@ -2572,7 +2606,18 @@
     .sw{position:relative;flex:0 0 40px;height:24px;padding:0;border:0;border-radius:12px;background:#3b4a54}.sw::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#f1f5f7;transition:transform .15s}.sw[aria-checked=true]{background:#0ea5e9}.sw[aria-checked=true]::after{transform:translateX(16px)}
     .more{padding:10px;margin-top:-4px;border-radius:0 0 14px 14px;background:#182127}.chips{display:flex;gap:6px}.chips button{flex:1;min-height:34px;padding:0 2px;border:2px solid transparent;border-radius:10px;background:#1f2b33;font-size:13px}.chips [aria-pressed=true]{border-color:#7dd3fc}
     label{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:13px}label span{flex:1}label input[type=range]{flex:2;accent-color:#7dd3fc}label input[type=checkbox]{width:18px;height:18px;accent-color:#7dd3fc}
-    .wide{width:100%;min-height:40px;margin-top:10px;border:0;border-radius:12px;background:#7dd3fc;color:#08202e;font-size:14px;font-weight:700}.wide:hover{background:#bae6fd}.foot{margin:10px 2px 0;font-size:12px;line-height:1.45;color:#b6c2ca}`;
+    .wide{width:100%;min-height:40px;margin-top:10px;border:0;border-radius:12px;background:#7dd3fc;color:#08202e;font-size:14px;font-weight:700}.wide:hover{background:#bae6fd}.wide.quiet{background:#1f2b33;color:#7dd3fc;font-weight:600;font-size:13px}.wide.quiet:hover{background:#26333c}.foot{margin:10px 2px 0;font-size:12px;line-height:1.45;color:#b6c2ca}`;
+  /** Techniczny opis strony do naprawiania. Bez nazw, numerów i treści wiadomości. */
+  function report() {
+    const main = document.getElementById("main"), live = document.getElementById("wak-live"), box = main?.getBoundingClientRect(), short = v => String(v || "").slice(0, 160);
+    const about = el => { const cs = getComputedStyle(el), r = el.getBoundingClientRect(); return [el.localName + (el.id ? "#" + short(el.id).slice(0, 30) : ""), Math.round(r.width) + "x" + Math.round(r.height), "z" + cs.zIndex, cs.position, cs.backgroundColor, cs.backgroundImage.replace(/url\([^)]*\)/g, "url").slice(0, 90), cs.backdropFilter, "o" + cs.opacity, cs.filter, cs.mixBlendMode].join(" "); };
+    let ink = -1;
+    try { const c = live.shadowRoot.querySelector("canvas"), d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; ink = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 8) ink++; } catch (_) {}
+    return JSON.stringify({ v: VERSION, chrome: (/Chrome\/([\d.]+)/.exec(navigator.userAgent) || [])[1], altus: (/Altus\/([\d.]+)/i.exec(navigator.userAgent) || [])[1], start: desk.start, off: cfg.off, broken: [...broken], enter: cfg.enter, keys: desk.log,
+      footer: Array.from(document.querySelectorAll('#main footer button, #main footer [role="button"]')).slice(0, 12).map(b => [b.id, short(b.getAttribute("aria-label")).slice(0, 30), Array.from(b.querySelectorAll("[data-icon]"), i => i.getAttribute("data-icon")).join(), b.offsetWidth].join("|")),
+      live: { kind: cfg.live, calm: window.__wakLive?.calm(), state: window.__wakLive?.state(), hidden: document.visibilityState, ink, moved: moved.length, layer: live && about(live), chain: live && [main, ...Array.from(main.children).slice(0, 8)].map(about) },
+      over: box && document.elementsFromPoint(box.left + box.width / 2, box.top + box.height / 2).slice(0, 14).map(about) }, null, 1);
+  }
   const host = make("div", { id: "wak-altus" }), shadow = host.attachShadow({ mode: "open" }), sheet = make("style");
   sheet.textContent = CSS;
   const pin = make("button", { type: "button", class: "pin", title: "Dodatki WAk (Alt+W)", "aria-label": "Dodatki WAk", "aria-expanded": "false" }, "WAk");
@@ -2599,6 +2644,7 @@
     const top = card.scrollTop;
     card.replaceChildren(make("header", {}, make("h2", {}, "Dodatki WAk"), make("button", { type: "button", class: "x", "aria-label": "Zamknij", onclick: close }, "✕")), ...rows,
       ...(changed ? [make("button", { type: "button", class: "wide", "data-act": "reload", onclick: () => location.reload() }, "Zastosuj (odśwież WhatsAppa)")] : []),
+      make("button", { type: "button", class: "wide quiet", "data-act": "report", onclick: async e => { const b = e.currentTarget, text = report(); try { await navigator.clipboard.writeText(text); b.textContent = "Skopiowano. Wklej to do czatu z Claude"; } catch (_) { saveBase64File("data:application/json;base64," + btoa(unescape(encodeURIComponent(text))), "WAk-raport.json"); b.textContent = "Zapisano plik WAk-raport.json"; } } }, "Coś nie działa? Skopiuj raport"),
       make("p", { class: "foot" }, "Alt+W otwiera to okno. Przycisk WAk możesz przeciągnąć. Wersja " + VERSION + "."));
     card.scrollTop = top;
     place();
@@ -2619,13 +2665,13 @@
   pin.addEventListener("click", () => { if (!drag?.moved) show(); });
   window.addEventListener("resize", place);
   window.addEventListener("pointerdown", e => { if (card && !e.composedPath().includes(host)) close(); }, true);
-  window.addEventListener("keydown", e => {
+  desk.keys.push(e => {
     if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === "KeyW" && !e.getModifierState?.("AltGraph")) { e.preventDefault(); e.stopImmediatePropagation(); show(); return; }
     if (e.key !== "Escape") return;
     let used = close();
     if (!used) try { used = window.__wakHandleBack?.() === true; } catch (_) {}
     if (used) { e.preventDefault(); e.stopImmediatePropagation(); }
-  }, true);
+  });
   document.documentElement.append(host);
   place();
   setInterval(() => { if (!host.isConnected) document.documentElement.append(host); }, 3000);

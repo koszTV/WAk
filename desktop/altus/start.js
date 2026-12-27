@@ -1,4 +1,7 @@
   // ------------------------------------------------------------- wspólne dla dodatków na komputerze
+  // Klawisze od pierwszej chwili: przy „Document start” żaden inny skrypt nie zdąży ich przechwycić.
+  const desk = window.__wakDesktop = { cfg: null, keys: [], log: [], start: document.readyState };
+  window.addEventListener("keydown", e => { for (const fn of desk.keys) { fn(e); if (e.defaultPrevented) return; } }, true);
   const KEY = "wak_altus_v1", DB = "wak_altus", make = (tag, props = {}, ...kids) => {
     const el = document.createElement(tag);
     for (const [k, v] of Object.entries(props)) if (k.startsWith("on")) el.addEventListener(k.slice(2), v); else if (v != null) el.setAttribute(k, v);
@@ -45,7 +48,8 @@
     if (Number.isFinite(raw.pos?.x) && Number.isFinite(raw.pos?.y)) cfg.pos = { x: raw.pos.x, y: raw.pos.y };
   } catch (_) {}
   const keep = () => storeSet("settings", JSON.stringify(cfg));
-  window.__wakDesktop = cfg;
+  desk.cfg = cfg;
+  while (!document.body || document.readyState === "loading") await new Promise(ok => setTimeout(ok, 30));
   const started = new Set(cfg.off), broken = new Set();
   /** Jeden zepsuty dodatek nie zatrzymuje pozostałych. */
   function run(id, start) { if (cfg.off.includes(id)) return; try { start(); } catch (e) { broken.add(id); console.error("[WAk] " + id, e); } }
