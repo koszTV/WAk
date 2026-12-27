@@ -304,3 +304,10 @@ New optional add-on `voice-plus.js`, on by default; settings in WAk Hub under "U
 - Options: text straight away for every voice message; other languages; swear words (on by default). Limit 15 minutes. View-once messages are never read; nothing runs during a call.
 - Release APKs contain arm64 only. x86_64 is built for the emulator tests, `SpeechRecognitionTest` goes the whole way from an Ogg/Opus recording in the page to the text.
 - Speed on the owner's phone is not measured yet; the bar shows how long each message took.
+
+### Messages of companies and one-time codes
+
+- WhatsApp shows one-time codes of companies (authentication templates) only on the main phone; a linked device such as WAk gets a message without content. WAk cannot and does not try to read it. The notification now says so and names the company instead of „Nowa wiadomość lub załącznik”.
+- Names: an official company by its name, any other self-chosen name together with the number. Text of buttons, lists and interactive messages is shown.
+- Hub → Powiadomienia shows for the last message without text its type, whether the chat belongs to a company and whether WhatsApp puts that chat on the list. No content, name or number.
+- Changing the bottom tab never waits for the screen animation longer than 0.2 s.

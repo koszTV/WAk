@@ -147,9 +147,8 @@ console.log('Background handoff: bounded unread catch-up, no historic replay or 
   add({ ...msg('111@c.us', false, 'p3', ''), type: 'ptt' });
   add({ ...msg('333@g.us', false, 'p4', 'Hej'), type: 'chat', senderObj: { name: 'Ola' } });
   add({ ...msg('333@g.us', false, 'p5', 'x'), type: 'gp2' });
-  add({ ...msg('111@c.us', false, 'p6', thumb), type: 'nowy_typ' });
   add({ ...msg('444@c.us', false, 'p7', 'cicho'), type: 'chat' });
-  assert.deepEqual(posts.map(x => x.body), ['📷 Zdjęcie', '📷 Zdjęcie: Widok', '🎤 Wiadomość głosowa', 'Ola: Hej', 'Nowa wiadomość lub załącznik']);
+  assert.deepEqual(posts.map(x => x.body), ['📷 Zdjęcie', '📷 Zdjęcie: Widok', '🎤 Wiadomość głosowa', 'Ola: Hej']);
   // A message that is still encrypted is announced once, with its text.
   alice.unreadCount = 0;
   w.__wakNotificationsV3.scan();
@@ -157,10 +156,10 @@ console.log('Background handoff: bounded unread catch-up, no historic replay or 
   add(late); byKey.set('late', late);
   alice.lastReceivedKey = late.id; alice.unreadCount = 1;
   w.__wakNotificationsV3.scan();
-  assert.equal(posts.length, 5);
+  assert.equal(posts.length, 4);
   late.type = 'chat'; late.body = 'Odszyfrowana';
   w.__wakNotificationsV3.scan(); w.__wakNotificationsV3.scan();
-  assert.deepEqual(posts.slice(5).map(x => x.body), ['Odszyfrowana']);
+  assert.deepEqual(posts.slice(4).map(x => x.body), ['Odszyfrowana']);
   delete alice.lastReceivedKey; delete alice.unreadCount;
   assert.ok(Date.now() - w.__wakNotificationsV3.status().beat < 60000);
   console.log('Notification texts: media labels, group sender, no thumbnails, service entries or empty encrypted messages.');
@@ -244,4 +243,61 @@ console.log('Background handoff: bounded unread catch-up, no historic replay or 
   await api.act(secret, 'm2', '555@c.us', 'mute', -1, false); assert.deepEqual([answer('m2'), ola.mute.expiration], ['done', -1]);
   await api.act(secret, 'm3', '555@c.us', 'unmute', 0, false); assert.deepEqual([answer('m3'), ola.mute.expiration], ['done', 0]);
   console.log('Notification buttons: read, mute, unmute only for an exact chat, Ghost mode kept, result verified; pictures and clearing.');
+}
+
+// Companies: their confirmed name, text of buttons and lists, and an honest note when WhatsApp keeps the code on the main phone.
+{
+  const posts = [], listeners = {}; let add, now = Date.now();
+  class Clock extends Date { static now() { return now; } }
+  const timers = [];
+  const firm = { id: { _serialized: '18668392077@c.us' }, formattedTitle: '+1 (866) 839‑2077', contact: { isBusiness: true, verifiedName: 'OpenAI', verifiedLevel: 2 }, unreadCount: 0 };
+  const lid = { id: { _serialized: '900@lid' }, formattedTitle: '+48 600 700 800', contact: { id: 'lid' }, unreadCount: 0 };
+  const stranger = { id: { _serialized: '48600700801@c.us' }, formattedTitle: '+48 600 700 801', contact: { pushname: 'Marek' }, unreadCount: 0 };
+  const saved = { id: { _serialized: '48600700802@c.us' }, formattedTitle: 'Moja firma', contact: { isBusiness: true, verifiedName: 'Inna nazwa' }, unreadCount: 0 };
+  const all = new Map([firm, lid, stranger, saved].map(c => [c.id._serialized, c])), byKey = new Map();
+  const mods = {
+    WAWebCollections: { Chat: { get: id => all.get(id), getModelsArray: () => [...all.values()], on(e, f) { listeners[e] = f; } }, Msg: { on(_, fn) { add = fn; }, get: k => byKey.get(k?._serialized || k) } },
+    WAWebGetters: { getShouldAppearInList: () => false },
+    WAWebContactGetters: { getVerifiedName: c => c.id === 'lid' ? 'Bank' : undefined }
+  };
+  const w = { WakNativeNotifications: { postMessage: v => posts.push(JSON.parse(v)) }, require(name) { if (mods[name]) return mods[name]; throw Error('missing'); } };
+  w.top = w;
+  runInNewContext(src, { ...context, Date: Clock, window: w, setTimeout: (f, ms) => { timers.push([now + ms, f]); return timers.length; }, clearTimeout() {}, document: { ...document, getElementById: () => null } });
+  const api = w.__wakNotificationsV3;
+  const pass = ms => { const end = now + ms; while (now < end) { now += 100; for (const t of timers.splice(0)) (t[0] <= now ? t[1]() : timers.push(t)); } };
+  const come = (chat, key, extra) => { const m = { ...msg(chat.id._serialized, false, key, ''), type: 'chat', ...extra }; byKey.set(key, m); chat.lastReceivedKey = m.id; add(m); chat.unreadCount++; api.scan(); return m; };
+  const messages = () => posts.filter(p => p.type === 'message').map(p => [p.title, p.body]);
+  come(firm, 'c1', { type: 'interactive', interactiveMessage: { body: { text: 'Zamówienie gotowe' } } });
+  come(firm, 'c2', { type: 'list', list: { title: 'Menu', description: 'Wybierz godzinę' } });
+  come(lid, 'c3', { body: 'Przelew' });
+  come(stranger, 'c4', { body: 'Dzień dobry' });
+  come(saved, 'c5', { body: 'Hej' });
+  assert.deepEqual(messages(), [['OpenAI', 'Zamówienie gotowe'], ['OpenAI', 'Wybierz godzinę'], ['Bank (+48 600 700 800)', 'Przelew'], ['~Marek (+48 600 700 801)', 'Dzień dobry'], ['Moja firma', 'Hej']]);
+  assert.ok(!api.status().socket.includes('bez treści'));
+  // Text that arrives a moment later is used; one that never arrives is explained, once.
+  posts.length = 0;
+  const slow = come(firm, 'c6', { type: 'unknown' });
+  pass(1500); assert.equal(messages().length, 0);
+  slow.type = 'chat'; slow.body = 'Już jest'; pass(9000);
+  assert.deepEqual(messages(), [['OpenAI', 'Już jest']]);
+  for (const [key, type] of [['c7', 'unknown'], ['c8', 'ciphertext']]) {
+    posts.length = 0;
+    come(firm, key, { type, subtype: 'fanout' });
+    new w.Notification('OpenAI', { body: 'to samo z przeglądarki' });
+    for (let i = 0; i < 8; i++) { pass(4000); api.scan(); }
+    assert.equal(messages().length, 1, type + ' announced once');
+    assert.equal(messages()[0][0], 'OpenAI');
+    assert.match(messages()[0][1], /tylko w głównej aplikacji/);
+    assert.match(api.status().socket, new RegExp('typ ' + type + '/fanout, firma tak, na liście czatów nie$'));
+  }
+  assert.ok(!/OpenAI|866/.test(api.status().socket), 'no name or number in the status');
+  // A service entry never becomes a notification, also when it changes its type while waiting.
+  posts.length = 0;
+  const service = come(firm, 'c9', { type: 'unknown' }); service.type = 'protocol';
+  pass(9000); api.scan();
+  assert.equal(messages().length, 0);
+  // The person's own chat without a business account is not called a company.
+  come(stranger, 'c10', { type: 'unknown' }); pass(9000);
+  assert.match(messages()[0][1], /zajrzyj do zwykłego WhatsAppa/);
+  console.log('Company messages: confirmed name, button and list text, hidden codes explained once, late text used.');
 }

@@ -76,7 +76,14 @@ ws.append(side(), main());
     check(document.getElementById('shortcut').style.left === '200px', 'shortcut moved');
 
     const swap = async (...cols) => { [...ws.children].forEach(c => c.remove()); ws.append(...cols); await wait(700); };
-    document.querySelector('#wak-bottom-nav [data-tab=profile]').click(); await swap(settings(), intro());
+    // A browser that never gives the frame for the animation must not hold back the tap.
+    let railTaps = 0; document.addEventListener('click', e => { if (!e.target.closest('#wak-bottom-nav')) railTaps++; }, true);
+    const realTransition = document.startViewTransition, never = new Promise(() => {});
+    document.startViewTransition = () => ({ ready: never, updateCallbackDone: never, finished: never, skipTransition() {} });
+    document.querySelector('#wak-bottom-nav [data-tab=profile]').click(); await wait(350);
+    check(railTaps === 1, 'tab tap waits for the animation: ' + railTaps);
+    document.startViewTransition = realTransition;
+    await swap(settings(), intro());
     await swap(settings(), sub('Konto', '<div style="display:inline-block"><div role="menu" id="km">' + ['Powiadomienia zabezpieczeń', 'Poproś o informacje o koncie', 'Jak usunąć moje konto']
       .map(t => '<div role="menuitem"><button>' + t + '</button></div>').join('') + '</div></div>'));
     const list = document.getElementById('km');

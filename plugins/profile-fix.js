@@ -1970,6 +1970,12 @@
     });
   }
 
+  function onScreenSignal() {
+    if (!rafId && (stagedMenu || stagedSub)) return;
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    fixProfileLayout();
+  }
+
   function forceBackToMenu() {
     allowKeyboardUntil = 0;
     subView = "menu";
@@ -2171,7 +2177,8 @@
   }
 
   // Mobile view trzyma obraz poprzedniego ekranu, aż ten będzie gotowy. Klatki wtedy stoją, więc układaj na sygnał.
-  window.addEventListener("wak-screen", fixProfileLayout);
+  // Tylko gdy coś czeka na klatkę: puste przebiegi zużywałyby limit i następna podstrona pojawiałaby się z opóźnieniem.
+  window.addEventListener("wak-screen", onScreenSignal);
   const iv = setInterval(fixProfileLayout, 350);
   fixProfileLayout();
 
@@ -2189,7 +2196,7 @@
     document.removeEventListener("focusin", onFocusIn, true);
     document.removeEventListener("click", onDocClick, true);
     window.removeEventListener("resize", scheduleSync);
-    window.removeEventListener("wak-screen", fixProfileLayout);
+    window.removeEventListener("wak-screen", onScreenSignal);
     if (window.visualViewport) window.visualViewport.removeEventListener("resize", scheduleSync);
     clearAll();
     subBackBtn.remove();

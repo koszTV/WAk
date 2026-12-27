@@ -60,11 +60,28 @@
     poll_creation: "📊 Ankieta", album: "📷 Album", event_creation: "📅 Wydarzenie", call_log: "📞 Połączenie" };
   const QUIET = /^(e2e_notification|notification|notification_template|broadcast_notification|gp2|protocol|reaction|reaction_enc|revoked|keep_in_chat|pin_message|poll_update|debug)$/;
   const kind = msg => str(msg?.type ?? msg?.__x_type, 40);
-  function describe(msg, id) {
-    const type = kind(msg), label = msg?.isViewOnce === true ? "Wiadomość jednorazowa" : KINDS[type];
-    let text = str(label ? msg?.caption : msg?.body || msg?.caption, 1900);
-    if (/^[A-Za-z0-9+/=]{200,}$/.test(text)) text = "";
-    let out = label ? (text ? label + ": " + text : label) : text || "Nowa wiadomość lub załącznik";
+  const labelOf = msg => msg?.isViewOnce === true ? "Wiadomość jednorazowa" : KINDS[kind(msg)];
+  /** Text of a message. Companies also send buttons, lists and templates, which keep it in other fields. */
+  function textOf(msg) {
+    if (!msg || msg.isViewOnce === true) return "";
+    const fields = labelOf(msg) ? [msg.caption, msg.pollName, msg.eventName] : [msg.body, msg.caption, msg.interactiveMessage?.body?.text,
+      msg.list?.description, msg.list?.title, msg.title, msg.interactiveHeader?.title, msg.footer];
+    return fields.map(value => str(value, 1900)).find(value => value && !/^[A-Za-z0-9+/=]{200,}$/.test(value)) || "";
+  }
+  function getter(name, contact) {
+    try { return contact ? requireModule("WAWebContactGetters")?.[name]?.(contact) : null; } catch (_) { return null; }
+  }
+  const verified = contact => str(contact?.verifiedName, 80) || str(getter("getVerifiedName", contact), 80);
+  function company(chat) {
+    const contact = chat?.contact;
+    return !!contact && (contact.isBusiness === true || contact.isEnterprise === true || !!verified(contact) || getter("getIsBusiness", contact) === true);
+  }
+  /** WhatsApp shows one-time codes of companies only on the main phone; a linked device like WAk gets an empty message. */
+  const hiddenHere = chat => company(chat) ? "🔒 Kod lub wiadomość, którą WhatsApp pokazuje tylko w głównej aplikacji. Otwórz zwykłego WhatsAppa."
+    : "Nowa wiadomość. Jeśli jej tu nie widać, zajrzyj do zwykłego WhatsAppa (np. kod z firmy).";
+  function describe(msg, id, chat) {
+    const label = labelOf(msg), text = textOf(msg);
+    let out = label ? (text ? label + ": " + text : label) : text || hiddenHere(chat);
     const name = senderOf(msg, id)?.name;
     if (name) out = name + ": " + out;
     return out;
@@ -76,12 +93,35 @@
     const name = [who?.name, who?.shortName, who?.pushname, msg?.notifyName].map(value => str(value, 60)).find(Boolean);
     return name ? { name, id: chatId(who?.id || msg?.author || msg?.id?.participant) } : null;
   }
-  /** Still being decrypted: wait a moment for the text instead of announcing an empty message. */
-  function decrypting(msg, key) {
-    if (kind(msg) !== "ciphertext") { undecided.delete(key); return false; }
-    if (!undecided.has(key)) undecided.set(key, Date.now());
+  /** No text yet: wait a moment for it instead of announcing an empty message. A code from a company cannot wait long. */
+  function decrypting(msg, key, chat) {
+    const limit = kind(msg) === "ciphertext" ? (company(chat) ? 8000 : 20000) : !labelOf(msg) && !textOf(msg) ? 4000 : 0;
+    if (!limit) { undecided.delete(key); return false; }
+    if (!undecided.has(key)) { undecided.set(key, Date.now()); setTimeout(scheduleScan, 4100); }
+    if (chat) { told.set(titleOf(chat), Date.now()); told.set(nameOf(chat, titleOf(chat), msg), Date.now()); } // the fallbacks wait too
     if (undecided.size > 200) undecided.delete(undecided.keys().next().value);
-    return Date.now() - undecided.get(key) < 20000;
+    return Date.now() - undecided.get(key) < limit;
+  }
+  const NUMBER = /^[\s\u200e\u200f\u202a-\u202e\u2066-\u2069]*\+?[\d\s().\u00a0\u2010-\u2015-]{6,}[\u200e\u200f\u202a-\u202e\u2066-\u2069]*$/;
+  /** A bare number says nothing. Only an official company goes without it; any other name was chosen by its owner, so the number stays. */
+  function nameOf(chat, plain, msg) {
+    if (!NUMBER.test(plain)) return plain;
+    const firm = verified(chat.contact);
+    const level = chat.contact?.verifiedLevel ?? getter("getVerifiedLevel", chat.contact);
+    if (firm) return level === 2 || /^high$/i.test(level) ? firm : firm + " (" + plain + ")";
+    const own = [chat.contact?.pushname, getter("getPushname", chat.contact), msg?.notifyName].map(value => str(value, 60)).find(value => value && !NUMBER.test(value));
+    return own ? "~" + own + " (" + plain + ")" : plain;
+  }
+  const titleOf = chat => [chat.formattedTitle, chat.name, chat.contact?.formattedName,
+    chat.contact?.name, chat.contact?.pushname].map(value => str(value, 120)).find(Boolean) || "Nowa wiadomość";
+  let blank = "";
+  /** What kind of message came without text, for the "Powiadomienia" window. Never its content, name or number. */
+  function noteBlank(msg, chat) {
+    let listed;
+    try { listed = (requireModule("WAWebGetters") || requireModule("WAWebChatGetters"))?.getShouldAppearInList?.(chat) ?? chat?.shouldAppearInList; } catch (_) {}
+    const word = value => str(value, 40).replace(/[^a-z0-9_-]/gi, "") || "brak";
+    blank = new Date().toTimeString().slice(0, 5) + ", typ " + word(kind(msg)) + "/" + word(msg?.subtype) + ", firma " + (company(chat) ? "tak" : "nie") +
+      ", na liście czatów " + (listed === undefined ? "?" : listed ? "tak" : "nie");
   }
   const toldRecently = title => Date.now() - (told.get(title) || 0) < 8000;
   /** Browser and chat-list sources only fill in when the message store stayed silent. */
@@ -219,17 +259,17 @@
       post({ type: "picture", chat: id, avatar: data, url: data ? "" : url });
     } catch (_) { pictures.delete(id); }
   }
-  function publishChat(chat, id, key, body, sender = null) {
+  function publishChat(chat, id, key, body, sender = null, msg = null) {
     if (!chat || !key) return;
-    const title = [chat.formattedTitle, chat.name, chat.contact?.formattedName,
-      chat.contact?.name, chat.contact?.pushname].map(value => str(value, 120)).find(Boolean) || "Nowa wiadomość";
+    const title = titleOf(chat), shown = nameOf(chat, title, msg);
     if (chatMuted(chat)) { told.set(title, Date.now()); return; } // the fallbacks stay quiet as well
     if (!remember(key)) return;
     const avatar = senderAvatar(chat, id) || avatars.get(id) || "";
-    told.set(title, Date.now());
+    told.set(title, Date.now()); told.set(shown, Date.now()); // the chat list may use either
+    if (!labelOf(msg) && !textOf(msg)) noteBlank(msg, chat);
     if (told.size > 100) told.delete(told.keys().next().value);
     // Do not wait for image/network/timeouts while the screen is off.
-    notify(title, body, id, key, avatar, "store", sender);
+    notify(shown, body, id, key, avatar, "store", sender);
     picture(id);
     if (sender?.id) picture(sender.id);
     if (!avatar) rememberAvatar(id, chat?.contact?.profilePicThumb?.img ||
@@ -242,8 +282,12 @@
           (msg?.isNewMsg !== true && msg?.__x_isNewMsg !== true)) return;
       if (messageTime(msg) < started - 30000 || QUIET.test(kind(msg))) return;
       const key = messageKey(msg.id);
-      if (decrypting(msg, key)) return; // the store scan announces it
-      publishChat(exactChat(id), id, key, describe(msg, id), senderOf(msg, id));
+      const announce = () => { const chat = exactChat(id); if (!QUIET.test(kind(msg))) publishChat(chat, id, key, describe(msg, id, chat), senderOf(msg, id), msg); };
+      if (decrypting(msg, key, exactChat(id))) { // the store scan announces it, or this when the chat has no unread counter
+        if (kind(msg) !== "ciphertext") setTimeout(() => { try { announce(); } catch (_) {} }, 4500);
+        return;
+      }
+      announce();
     } catch (_) {}
   }
   // The store is independent of the visible chat-list DOM. Reconcile changed
@@ -260,7 +304,8 @@
         const previous = chatBaseline.get(id);
         const changed = unread && serialized && !(previous && unread <= previous.unread && serialized === previous.key);
         const msg = changed ? getModel(chat.msgs, key) || getModel(store?.Msg, key) : null;
-        if (msg && messageTime(msg) >= started - 30000 && decrypting(msg, serialized)) continue;
+        if (msg ? messageTime(msg) >= started - 30000 && !QUIET.test(kind(msg)) && decrypting(msg, serialized, chat)
+          : changed && previous && unread > previous.unread && decrypting(null, serialized, chat)) continue;
         // Read here or on another device: the notification has done its job.
         if (previous?.unread > 0 && unread === 0) post({ type: "clear", chat: id });
         chatBaseline.set(id, { unread, key: serialized });
@@ -273,7 +318,7 @@
         // A changed last key can be a history sync; require a fresh actual message
         // unless we observed an increase in the live unread count.
         if (!msg && (!previous || unread <= previous.unread)) continue;
-        publishChat(exactChat(id), id, serialized, describe(msg, id), senderOf(msg, id));
+        publishChat(exactChat(id), id, serialized, describe(msg, id, chat), senderOf(msg, id), msg);
       } catch (_) {}
     }
   }
@@ -448,7 +493,8 @@
     try { return str(model?.state ?? model?.__x_state, 24).replace(/[^A-Z_]/g, ""); } catch (_) { return ""; }
   }
   Object.defineProperty(window, "__wakNotificationsV3", { value: Object.freeze({ scan, reply, act, open,
-    status: () => ({ scans, candidates, msg: !!bound, chat: !!store?.Chat, dom: !!pane, beat, socket: socket() }) }) });
+    status: () => ({ scans, candidates, msg: !!bound, chat: !!store?.Chat, dom: !!pane, beat,
+      socket: socket() + (blank ? "\nOstatnia wiadomość bez treści: " + blank : "") }) }) });
   setInterval(() => { beat = Date.now(); scan(); }, 4000);
   document.addEventListener("visibilitychange", scan);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", scan, { once: true });

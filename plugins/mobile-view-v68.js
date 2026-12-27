@@ -1740,9 +1740,11 @@
  performTabSwitch(tabId);
  return;
  }
- let switched = false;
+ let switched = false, guard = 0;
  const change = async () => {
+ if (switched) return;
  switched = true;
+ clearTimeout(guard);
  performTabSwitch(tabId);
  const until = Date.now() + (tabId === "chats" ? 350 : 600);
  while (!ready() && Date.now() < until) {
@@ -1757,6 +1759,8 @@
  const transition = document.startViewTransition(change);
  const done = () => { if (tabTransition === transition) tabTransition = null; };
  tabTransition = transition;
+ // Przeglądarka nie oddała klatki na czas: przełącz zakładkę bez animacji, kliknięcie nie może czekać.
+ guard = setTimeout(() => { if (switched) return; change(); done(); try { transition.skipTransition(); } catch (_) {} }, 200);
  transition.ready.catch(() => {});
  transition.updateCallbackDone.catch(() => {});
  transition.finished.then(done, done);
