@@ -53,7 +53,16 @@ class NotificationTest {
         Base64.encodeToString(bytes, Base64.NO_WRAP).chunked(3000).forEachIndexed { i, part -> log("PIC $name $i $part"); SystemClock.sleep(8L) }
     }
 
+    /** Everything on the screen, also in the panel of notifications, which is a window of its own. */
+    private fun nodes(): List<AccessibilityNodeInfo> {
+        val out = mutableListOf<AccessibilityNodeInfo>()
+        fun walk(n: AccessibilityNodeInfo?) { if (n == null) return; out += n; for (i in 0 until n.childCount) walk(n.getChild(i)) }
+        instrumentation.uiAutomation.windows.forEach { walk(it.root) }
+        return out
+    }
+
     @Before fun open() {
+        instrumentation.uiAutomation.serviceInfo = instrumentation.uiAutomation.serviceInfo.apply { flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
         instrumentation.uiAutomation.grantRuntimePermission(app.packageName, "android.permission.POST_NOTIFICATIONS")
         app.getSharedPreferences("wak_background_delivery", 0).edit().putBoolean("offered", true).commit()
         java.io.File(app.noBackupFilesDir, "avatars").deleteRecursively()
@@ -61,7 +70,7 @@ class NotificationTest {
         until(90, "notifications in the page") { js("document.readyState === 'complete' && !!window.__wakNotificationsV3?.act") == "true" }
         SystemClock.sleep(3000L)
     }
-    @After fun close() { shade.cancelAll(); instrumentation.runOnMainSync { activity.finish() }; SystemClock.sleep(3000L) }
+    @After fun close() { instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE.takeIf { android.os.Build.VERSION.SDK_INT >= 31 } ?: AccessibilityService.GLOBAL_ACTION_HOME); shade.cancelAll(); instrumentation.runOnMainSync { activity.finish() }; SystemClock.sleep(3000L) }
 
     @Test fun buttonsOfNotifications() {
         js("""(() => { const real = window.require, pic = (c, t) => { const e = document.createElement('canvas'); e.width = e.height = 160; const x = e.getContext('2d'); x.fillStyle = c; x.fillRect(0, 0, 160, 160); x.fillStyle = '#fff'; x.font = '90px sans-serif'; x.fillText(t, 45, 112); return e.toDataURL('image/jpeg', .8); };
@@ -102,11 +111,15 @@ class NotificationTest {
         // mute asks for how long, over whatever is on the screen
         // tapped in the panel like by a finger: Android opens windows only for that
         instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
-        var mute: AccessibilityNodeInfo? = null
-        until(12, "button in the panel") { mute = instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Wycisz")?.firstOrNull { it.isClickable }; mute != null }
-        SystemClock.sleep(800L); mute!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        SystemClock.sleep(2000L)
+        fun find(): AccessibilityNodeInfo? = nodes().firstOrNull { it.text?.toString() == "Wycisz" }?.let { n -> generateSequence(n) { it.parent }.firstOrNull { it.isClickable } }
+        val end = SystemClock.elapsedRealtime() + 12_000L
+        while (find() == null && SystemClock.elapsedRealtime() < end) SystemClock.sleep(400L)
+        val mute = find()
+        assertNotNull("no button in the panel: " + nodes().mapNotNull { it.text?.toString() }.joinToString(" | ").take(700), mute)
+        mute!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         var choice: AccessibilityNodeInfo? = null
-        until(12, "question") { choice = instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("1 tydzień")?.firstOrNull(); choice != null }
+        until(12, "question") { choice = nodes().firstOrNull { it.text?.toString() == "1 tydzień" }; choice != null }
         picture("wycisz")
         var tap = choice; while (tap != null && !tap.isClickable) tap = tap.parent
         tap!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
