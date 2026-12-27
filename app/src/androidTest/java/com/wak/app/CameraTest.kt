@@ -33,7 +33,7 @@ class CameraTest {
     private fun until(seconds: Int, what: String, ok: () -> Boolean) {
         val end = SystemClock.elapsedRealtime() + seconds * 1000L
         while (SystemClock.elapsedRealtime() < end) { if (ok()) return; SystemClock.sleep(250L) }
-        fail("Timed out: $what; " + js("JSON.stringify([window.__wakCallCameraV1?.(), window.__t])"))
+        fail("Timed out: $what; " + js("JSON.stringify([window.__wakCallCameraV1?.(), window.__t, window.__wakCallAudioTraceV1?.().events])"))
     }
     private fun tap(cssX: Float, cssY: Float) {
         val at = IntArray(2); var scale = 1f
@@ -67,7 +67,14 @@ class CameraTest {
             root.innerHTML = '<button aria-label="Kamera" style="position:absolute;left:0;top:0;width:200px;height:120px"><span data-icon="videocam-off"></span></button>';
             document.body.append(root);
             const frame = document.createElement('iframe'); frame.style.display = 'none'; document.body.append(frame);
-            (async () => { t.first = await ask(window) + ' [' + await list() + ']'; })();
+            t.step = navigator.userAgentData?.brands?.map(b => b.version).join('/') + ' ' + typeof navigator.permissions + ' ' + typeof PermissionStatus + ' ' + document.visibilityState;
+            (async () => { try {
+                const p = await navigator.permissions.query({ name: 'camera' }); t.step += ' name=' + p.name + ' state=' + p.state;
+                // A call: the microphone in use and a connection, as the call script of WAk recognises it.
+                try { t.mic = (await navigator.mediaDevices.getUserMedia({ audio: true })).getAudioTracks()[0]; t.pc = new RTCPeerConnection(); t.step += ' mic'; } catch (e) { t.step += ' mic:' + e.name; }
+                t.step += ' inCall=' + window.__wakCallAudioTraceV1().inCall;
+                t.first = p.state + ' [' + await list() + ']';
+            } catch (e) { t.error = String(e); } })();
             // The page gives up unless the browser says "granted", as WhatsApp does.
             root.firstChild.onclick = async () => { t.taps++; try {
                 if (await ask(window) !== 'granted') return;
@@ -77,8 +84,8 @@ class CameraTest {
                 t.frames = v.videoWidth; t.list = await list(); t.raw = await ask(frame.contentWindow); stream.getTracks().forEach(x => x.stop());
             } catch (e) { t.error = String(e); } };
         })()""")
-        until(15, "first answer") { js("!!window.__t?.first") == "true" }
-        log("camera before: " + js("window.__t.first"))
+        until(40, "first answer") { js("!!window.__t?.first") == "true" }
+        log("camera before: " + js("window.__t.step + ' ' + window.__t.first"))
         assertTrue("WebView no longer answers prompt", js("window.__t.first")!!.contains("prompt"))
         tap(140f, 260f)
         until(40, "camera of the call") { js("window.__t.frames > 0 && !!window.__t.raw") == "true" }

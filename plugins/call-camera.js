@@ -13,11 +13,20 @@
   let granted = false, asked = 0, opening = 0; // asked: ile razy strona sama prosiła o obraz
 
   // ------------------------------------------------------------ odpowiedź na pytanie o zgodę
+  const mine = new WeakSet(); // starsze WebView nie mówią, o co było pytanie
+  try {
+    const query = navigator.permissions?.query;
+    if (typeof query === "function") Object.defineProperty(navigator.permissions, "query", { configurable: true, writable: true, value: function (...args) {
+      const answer = Reflect.apply(query, this, args);
+      if (args[0]?.name !== "camera") return answer;
+      return answer.then(status => { try { mine.add(status); } catch (_) {} return status; });
+    } });
+  } catch (_) {}
   try {
     const proto = window.PermissionStatus?.prototype, real = proto && Object.getOwnPropertyDescriptor(proto, "state");
     if (real?.configurable && typeof real.get === "function") Object.defineProperty(proto, "state", { ...real, get() {
       const state = Reflect.apply(real.get, this, []);
-      if (!NAMES.includes(this.name)) return state;
+      if (!mine.has(this) && !NAMES.includes(this.name)) return state;
       if (known.size < 32) known.add(this);
       if (state === "denied") granted = false;
       const said = state === "prompt" && granted ? "granted" : state;
