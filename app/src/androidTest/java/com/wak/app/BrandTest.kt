@@ -70,7 +70,7 @@ class BrandTest {
         chunks("SPLASH", org.json.JSONTokener(html).nextValue().toString().take(24000))
         assertTrue("no loading screen seen", html.length > 100)
         // Freeze that very screen: the page may have moved on to the QR code.
-        js("(() => { document.querySelectorAll('body > div').forEach(d => { if (!String(d.id).startsWith('wak')) d.remove(); }); const t = document.createElement('template'); t.innerHTML = window.__splash.html; document.body.prepend(t.content); window.__wakBrandV1.scan(); })()")
+        js("(() => { document.querySelectorAll('body > div').forEach(d => { if (!String(d.id).startsWith('wak')) d.remove(); }); const t = document.createElement('template'); t.innerHTML = window.__splash.html; t.content.firstElementChild.id = 'frozen_startup'; t.content.firstElementChild.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center'; document.body.prepend(t.content); window.__wakBrandV1.scan(); })()")
         SystemClock.sleep(1500L)
         log("frozen " + js("JSON.stringify([...document.querySelectorAll('[data-wak-brand]')].map(e => { const r = e.getBoundingClientRect(); return [e.tagName, e.dataset.wakBrand, r.left, r.top, r.width, r.height].map(v => typeof v === 'number' ? Math.round(v) : v); }))"))
         picture("splash")
