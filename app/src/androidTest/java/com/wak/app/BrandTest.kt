@@ -98,7 +98,10 @@ class BrandTest {
         picture("list")
         js("document.getElementById('wak-hub-top').click()")
         until(10, "Hub") { val hub = MainActivity::class.java.getDeclaredField("hub").apply { isAccessible = true }.get(activity); hub != null && (hub as WakHubDialog).isShowing }
-        instrumentation.runOnMainSync { (MainActivity::class.java.getDeclaredField("hub").apply { isAccessible = true }.get(activity) as WakHubDialog).dismiss() }
+        instrumentation.runOnMainSync {
+            val hub = MainActivity::class.java.getDeclaredField("hub").apply { isAccessible = true }.get(activity)
+            (WakHubDialog::class.java.getDeclaredField("dialog").apply { isAccessible = true }.get(hub) as android.app.Dialog).dismiss()
+        }
         js("document.querySelector('#side header').remove()")
         until(25, "floating penguin back") { floating() }
     }
