@@ -61,15 +61,16 @@ class CameraTest {
             const t = window.__t = { taps: 0, on: false, first: '', raw: '', frames: 0, list: '', error: '' };
             if (!window.__wakCallAudioTraceV1) window.__wakCallAudioTraceV1 = () => ({ inCall: true });
             const list = async () => (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput').map(d => (d.deviceId ? 'id' : '-') + (d.label ? '+label' : '')).join();
-            const ask = async w => (await w.navigator.permissions.query({ name: 'camera' })).state;
+            // Older WebViews have no such question at all; a page then simply goes on.
+            const ask = async w => w.navigator.permissions ? (await w.navigator.permissions.query({ name: 'camera' })).state : 'granted';
             const root = document.createElement('div'); root.setAttribute('data-wak-call-root', '');
-            root.style.cssText = 'position:fixed;left:40px;top:200px;width:200px;height:120px;z-index:2147483647;background:#234';
-            root.innerHTML = '<button aria-label="Kamera" style="position:absolute;left:0;top:0;width:200px;height:120px"><span data-icon="videocam-off"></span></button>';
+            root.style.cssText = 'position:fixed;left:40px;top:200px;width:300px;height:120px;z-index:2147483647;background:#234';
+            root.innerHTML = '<button aria-label="Kamera" style="position:absolute;left:0;top:0;width:200px;height:120px"><span data-icon="videocam-off"></span></button><button aria-label="Rozłącz" style="position:absolute;left:220px;top:30px;width:70px;height:48px;background:rgb(234,0,56)"><svg width="20" height="20"></svg></button>';
             document.body.append(root);
             const frame = document.createElement('iframe'); frame.style.display = 'none'; document.body.append(frame);
             t.step = navigator.userAgentData?.brands?.map(b => b.version).join('/') + ' ' + typeof navigator.permissions + ' ' + typeof PermissionStatus + ' ' + document.visibilityState;
             (async () => { try {
-                const p = await navigator.permissions.query({ name: 'camera' }); t.step += ' name=' + p.name + ' state=' + p.state;
+                const p = navigator.permissions ? await navigator.permissions.query({ name: 'camera' }) : { name: '-', state: 'no-question' }; t.step += ' name=' + p.name + ' state=' + p.state;
                 // A call: the microphone in use and a connection, as the call script of WAk recognises it.
                 try { t.mic = (await navigator.mediaDevices.getUserMedia({ audio: true })).getAudioTracks()[0]; t.pc = new RTCPeerConnection(); t.step += ' mic'; } catch (e) { t.step += ' mic:' + e.name; }
                 t.step += ' inCall=' + window.__wakCallAudioTraceV1().inCall;
@@ -86,11 +87,15 @@ class CameraTest {
         })()""")
         until(40, "first answer") { js("!!window.__t?.first") == "true" }
         log("camera before: " + js("window.__t.step + ' ' + window.__t.first"))
-        assertTrue("WebView no longer answers prompt", js("window.__t.first")!!.contains("prompt"))
-        tap(140f, 260f)
+        val asks = js("!!navigator.permissions") == "true"
+        assertTrue("WebView no longer answers prompt", !asks || js("window.__t.first")!!.contains("prompt"))
+        until(20, "call window") { js("!!document.querySelector('[data-wak-call-root] [aria-label=Kamera]')") == "true" }
+        SystemClock.sleep(2500L)
+        val at = js("(() => { const r = document.querySelector('[aria-label=Kamera]').getBoundingClientRect(); return (r.left + r.width / 2) + ' ' + (r.top + r.height / 2); })()")!!.trim('"').split(" ").map { it.toFloat() }
+        tap(at[0], at[1])
         until(40, "camera of the call") { js("window.__t.frames > 0 && !!window.__t.raw") == "true" }
         log("camera after: " + js("JSON.stringify([window.__t, window.__wakCallCameraV1()])"))
         assertEquals("\"granted\"", js("window.__wakCallCameraV1().granted ? 'granted' : 'no'"))
-        assertEquals("one touch and one press after the consent", "2", js("window.__t.taps"))
+        assertEquals("presses", if (asks) "2" else "1", js("window.__t.taps"))
     }
 }
