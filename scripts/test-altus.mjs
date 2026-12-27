@@ -11,7 +11,8 @@ assert.equal(readFileSync(new URL('../desktop/altus/WAk-Altus.js', import.meta.u
 assert.ok(!/XMLHttpRequest|sendBeacon|new WebSocket|eval\(|importScripts/.test(code), 'must stay on this computer');
 const local = code.replace('location.hostname !== "web.whatsapp.com" || ', '').replaceAll('</script', '<\\/script');
 const html = `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><div id="app"><div id="side"></div><div id="main" style="height:600px;width:700px"><header><span title="Ola">Ola</span><button aria-label="Menu"><svg></svg></button></header><div style="height:450px;background:#161717"><div role="row"><div data-id="a">Hej</div></div></div><footer><div contenteditable="true" role="textbox" style="width:400px;height:22px"></div><button aria-label="Wyślij"><span data-icon="send">s</span></button></footer></div></div>
-<script>const wait = ms => new Promise(r => setTimeout(r, ms)), check = (ok, why) => { if (!ok) throw Error(why); }, $ = q => document.querySelector(q), sent = [], box = $('[contenteditable]');
+<script>Object.defineProperty(window, 'indexedDB', { value: { open() { throw Error('no database'); } } }); // it runs on real time, the rest of this page does not
+const wait = ms => new Promise(r => setTimeout(r, ms)), check = (ok, why) => { if (!ok) throw Error(why); }, $ = q => document.querySelector(q), sent = [], box = $('[contenteditable]');
 $('footer button').onclick = () => { sent.push(box.textContent); setTimeout(() => { box.textContent = ''; }, 25); };
 const key = (k, more) => { const e = new KeyboardEvent('keydown', { key: k, code: k === 'w' ? 'KeyW' : k, bubbles: true, composed: true, cancelable: true, ...more }); box.dispatchEvent(e); return e.defaultPrevented; };</script>
 <script>(async () => {\n  try {\n${local}\n  } catch (error) { window.failed = error.message; }\n})();</script>

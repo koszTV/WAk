@@ -11,10 +11,9 @@
   // Pamięć strony znika po wylogowaniu z WhatsAppa, więc notatki i szablony mają drugą kopię w osobnej bazie.
   const files = new Map(), open = () => new Promise((ok, no) => { const r = indexedDB.open(DB, 1); r.onupgradeneeded = () => r.result.createObjectStore("files"); r.onsuccess = () => ok(r.result); r.onerror = r.onblocked = () => no(r.error); });
   let db = null, film = null; // film: { blob, url }
-  try {
-    db = await Promise.race([open(), new Promise((_, no) => setTimeout(no, 4000))]);
-    await new Promise((ok, no) => { const r = db.transaction("files").objectStore("files").openCursor(); r.onsuccess = () => { const c = r.result; if (!c) return ok(); if (typeof c.value === "string") files.set(c.key, c.value); else if (c.key === "film" && c.value instanceof Blob) film = { blob: c.value, url: URL.createObjectURL(c.value) }; c.continue(); }; r.onerror = () => no(r.error); });
-  } catch (_) {}
+  const read = base => new Promise((ok, no) => { const r = base.transaction("files").objectStore("files").openCursor(); r.onsuccess = () => { const c = r.result; if (!c) return ok(base); if (typeof c.value === "string") files.set(c.key, c.value); else if (c.key === "film" && c.value instanceof Blob) film = { blob: c.value, url: URL.createObjectURL(c.value) }; c.continue(); }; r.onerror = () => no(r.error); });
+  // Zablokowana baza nie może zatrzymać całego skryptu.
+  try { db = await Promise.race([open().then(read), new Promise((_, no) => setTimeout(no, 15000))]); } catch (_) {}
   const local = name => { try { return localStorage.getItem(KEY + ":" + name); } catch (_) { return null; } };
   function storeGet(name) { return local(name) || files.get(name) || ""; }
   function storeSet(name, value) {
