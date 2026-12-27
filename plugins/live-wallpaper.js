@@ -10,7 +10,7 @@
   const KINDS = ["rain", "snow", "stars", "aurora"];
   const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)");
   const rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-  const TAU = Math.PI * 2;
+  const TAU = Math.PI * 2, PAD = 48; // o tyle zdjęcie wystaje poza ekran, żeby przy ruchu nie odsłonić brzegu
 
   // ------------------------------------------------------------- rysunki
   /** Miękka kropka narysowana raz; potem tylko kopiowana, co jest dużo tańsze niż rysowanie od nowa. */
@@ -124,7 +124,7 @@
     host.setAttribute("aria-hidden", "true");
     host.style.cssText = `position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none;contain:strict`;
     const photo = document.createElement("div"), canvas = document.createElement("canvas"), c = canvas.getContext("2d");
-    photo.style.cssText = "position:absolute;inset:-18px;background-repeat:no-repeat;background-position:center top;will-change:transform;display:none";
+    photo.style.cssText = `position:absolute;inset:-${PAD}px;background-repeat:no-repeat;background-position:center top;will-change:transform;display:none`;
     canvas.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%";
     shadow.append(photo, canvas);
     parent.append(host);
@@ -150,17 +150,21 @@
         const rgb = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/.exec(cfg.color || ""), color = rgb ? rgb.slice(1).map(v => parseInt(v, 16)) : null;
         if (String(color) !== String(s.color || null)) { s.color = color; s.bands = null; }
         canvas.style.opacity = String(clamp(cfg.power ?? 60, 20, 100) / 100);
-        // Zdjęcie w tle rusza się tylko przy włączonej głębi; zwykle maluje je Theme Studio.
+        // Zdjęcie w tle rusza się tylko, gdy użytkownik tego chce; zwykle maluje je Theme Studio.
         const shown = cfg.tilt && cfg.photo?.url;
         photo.style.display = shown ? "block" : "none";
-        if (shown) { photo.style.backgroundImage = `linear-gradient(${cfg.photo.shade},${cfg.photo.shade}),url("${cfg.photo.url}")`; photo.style.backgroundSize = `auto,${cfg.photo.w + 36}px auto`; }
+        if (shown) { photo.style.backgroundImage = `linear-gradient(${cfg.photo.shade},${cfg.photo.shade}),url("${cfg.photo.url}")`; photo.style.backgroundSize = preview ? "auto,cover" : `auto,${cfg.photo.big || cfg.photo.w + PAD * 2}px auto`; }
         else photo.style.backgroundImage = "none";
         canvas.style.display = kind ? "block" : "none";
       },
       quality(q) { quality = q; },
       frame(dt, loud, tilt) {
         s.dt = dt; s.t += dt; s.loud = loud; s.tilt = tilt;
-        if (photo.style.display === "block") photo.style.transform = `translate3d(${(-tilt[0] * 0.75).toFixed(1)}px,${(-tilt[1] * 0.75).toFixed(1)}px,0)`;
+        if (photo.style.display === "block") {
+          // Płynie samo; przechylenie i głosówka tylko dokładają swoje. Nigdy dalej niż PAD.
+          const x = Math.sin(s.t * 0.7) * 26 - tilt[0] * 0.9, y = Math.sin(s.t * 0.52 + 1) * 20 - tilt[1] * 0.9;
+          photo.style.transform = `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0) scale(${(1.035 - 0.035 * Math.cos(s.t * 0.4) + loud * 0.035).toFixed(4)})`;
+        }
         if (!kind || !size()) return;
         c.setTransform(1, 0, 0, 1, 0, 0);
         c.clearRect(0, 0, canvas.width, canvas.height);
@@ -203,10 +207,19 @@
       lean[i] += (clamp((now[i] - rest[i]) * 0.9, -14, 14) - lean[i]) * 0.2;
     }
   }
+  /** Strona WhatsAppa nie zawsze dostaje dane o przechyleniu, więc nowsza aplikacja podaje je sama. */
+  const native = () => typeof window.WAk?.tilt === "function";
+  function feel() {
+    let now = "";
+    try { now = String(window.WAk.tilt() || ""); } catch (_) {}
+    const m = /^(-?[\d.]+),(-?[\d.]+)$/.exec(now);
+    if (m) onTilt({ gamma: Number(m[1]), beta: Number(m[2]) });
+  }
   function sense(on) {
     if (on === sensing) return;
     sensing = on;
-    if (on) { rest = null; window.addEventListener("deviceorientation", onTilt); }
+    if (on && native()) rest = null; // pyta o nie pętla rysująca
+    else if (on) { rest = null; window.addEventListener("deviceorientation", onTilt); }
     else { window.removeEventListener("deviceorientation", onTilt); lean = [0, 0]; }
   }
 
@@ -227,7 +240,8 @@
   function check() {
     const now = document.getElementById("main");
     if (now !== main || shown && !shown.host.isConnected) { shown?.remove(); shown = null; main = now; }
-    if (!wanted(config) || !main) { shown?.remove(); shown = null; halt(); return; }
+    // Podgląd w edytorze działa także z listy czatów, gdy żadna rozmowa nie jest otwarta.
+    if (!wanted(config) || !main) { shown?.remove(); shown = null; if (peek) go(); else halt(); return; }
     if (!shown) { shown = layer(main, false); shown.set(config); shown.quality(quality); }
     // Przy słabej baterii animacja znika, zdjęcie w tle zostaje.
     shown.host.style.visibility = resting() ? "hidden" : "visible";
@@ -236,7 +250,7 @@
   function halt() { if (frame) cancelAnimationFrame(frame); frame = 0; last = 0; sense(false); }
   function go() {
     const cfg = peek?.config || config;
-    if (calm?.matches) { halt(); if (!shown?.still) { (peek?.view || shown)?.frame(0.016, 0, [0, 0]); if (shown) shown.still = true; } return; } // „Usuń animacje” w Androidzie
+    if (calm?.matches) { halt(); const view = peek?.view || shown; if (view && !view.still) { view.frame(0.016, 0, [0, 0]); view.still = true; } return; } // „Usuń animacje” w Androidzie
     sense(!!cfg?.tilt);
     frame ||= requestAnimationFrame(loop);
   }
@@ -248,6 +262,7 @@
     const dt = last ? Math.min(0.08, (at - last) / 1000) : 0.016, late = last && at - last > gap * 2.2;
     last = at;
     const cfg = peek?.config || config, target = cfg.voice === false ? 0 : loudness();
+    if (cfg.tilt && native()) feel();
     loud += (target - loud) * (target > loud ? 0.5 : 0.18);
     const from = performance.now();
     if (peek) peek.view.frame(dt, loud, lean); // rozmowa pod edytorem stoi
@@ -270,11 +285,13 @@
     /** Podgląd w edytorze. null kończy. */
     preview(parent, cfg) {
       if (peek && (peek.parent !== parent || !wanted(cfg))) { peek.view.remove(); peek = null; }
-      if (parent && wanted(cfg)) { peek ||= { parent, view: layer(parent, true) }; peek.config = { ...cfg }; peek.view.set(peek.config); }
+      if (parent && wanted(cfg)) { peek ||= { parent, view: layer(parent, true) }; peek.config = { ...cfg }; peek.view.set(peek.config); peek.view.still = false; }
       check();
     },
     check,
     sensor: () => sensed,
+    /** Czy telefon może podawać przechylenie. */
+    canTilt: () => sensed || native(),
     calm: () => calm?.matches === true,
     state: () => ({ kind: config?.kind || null, running: !!frame, quality, low, loud })
   };

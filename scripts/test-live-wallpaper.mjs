@@ -38,6 +38,10 @@ const print = host => host.shadowRoot.querySelector('canvas').toDataURL();
   tap('[data-live=snow]'); await wait(300);
   const peek = q('.talk wak-live'); check(peek && ink(peek) > 20, 'nothing in the preview'); check(live(), 'not shown behind the editor');
   tap('[data-act=cancel]'); await wait(100); check(!live() && !state().running && getComputedStyle($('#main')).isolation === 'auto', 'cancel leaves it');
+  // opened from the list of chats, where no chat exists yet
+  const open = $('#main'), place = open.parentElement; open.remove(); await wait(50);
+  __wakHubTools['live-wallpaper.js'](); tap('[data-live=snow]'); await wait(200); const alone = q('.talk wak-live'); check(alone && ink(alone) > 20, 'nothing in the preview without an open chat');
+  const still = print(alone); await wait(200); check(print(alone) !== still, 'the preview stands still without an open chat'); tap('[data-act=cancel]'); await wait(100); check(!state().running, 'the preview goes on after closing'); place.append(open); await wait(50);
   __wakHubTools['live-wallpaper.js'](); tap('[data-live=snow]'); tap('[data-act=save]'); await wait(300);
   check(live() && live().parentElement === $('#main') && ink(live()) > 40, 'no snow in the chat'); check(!ui(), 'editor open');
   check(getComputedStyle(live()).zIndex === '-1' && getComputedStyle(live()).pointerEvents === 'none' && getComputedStyle($('#main')).isolation === 'isolate', 'layer');
@@ -59,8 +63,19 @@ const print = host => host.shadowRoot.querySelector('canvas').toDataURL();
   let at = 1; window.__wakVoiceNow = () => ({ id: 'V', at, length: 8, playing: true }); await wait(400); check(state().loud < 0.1, 'loud in a silent part: ' + state().loud); at = 6; await wait(400); check(state().loud > 0.8, 'quiet in a loud part: ' + state().loud);
   window.__wakVoiceNow = () => null; await wait(1200); check(state().loud < 0.05, 'stays loud');
   // depth
-  __wakHubTools['live-wallpaper.js'](); tap('[data-act=live-tilt]'); tap('[data-act=save]'); await wait(100);
-  for (let i = 0; i < 30; i++) window.dispatchEvent(Object.assign(new Event('deviceorientation'), { gamma: i ? 20 : 0, beta: 40 })); check(__wakLive.sensor(), 'sensor ignored');
+  __wakHubTools['live-wallpaper.js'](); check(!q('[data-act=live-tilt]'), 'offers a tilt that the phone cannot tell'); tap('[data-act=cancel]');
+  __wakLive.set({ kind: 'snow', tilt: true }); await wait(50); for (let i = 0; i < 30; i++) window.dispatchEvent(Object.assign(new Event('deviceorientation'), { gamma: i ? 20 : 0, beta: 40 })); check(__wakLive.sensor(), 'sensor ignored');
+  __wakHubTools['live-wallpaper.js'](); check(q('[data-act=live-tilt]'), 'no choice of the tilt'); tap('[data-act=cancel]');
+  // the photo moves by itself, never shows its edge, and the app may tell how the phone is tilted
+  let asked = 0; const svg = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="800"><rect width="400" height="800" fill="red"/></svg>');
+  __wakLive.set({ kind: null, tilt: true, photo: { url: svg, w: 500, big: 596, shade: 'rgba(0,0,0,.2)' } }); await wait(100);
+  const photo = live().shadowRoot.querySelector('div'), edge = () => { const a = photo.getBoundingClientRect(), b = live().getBoundingClientRect(); return Math.max(a.left - b.left, a.top - b.top, b.right - a.right, b.bottom - a.bottom); };
+  let far = -99, spots = new Set(); for (let i = 0; i < 60; i++) { await wait(100); far = Math.max(far, edge()); spots.add(photo.style.transform); }
+  check(spots.size > 40, 'the photo stands still: ' + spots.size); check(far <= 0, 'edge of the photo visible: ' + far);
+  window.WAk.tilt = () => { asked++; return asked % 400 < 200 ? '55.0,70.0' : '-55.0,-70.0'; }; far = -99;
+  for (let i = 0; i < 150; i++) { await wait(100); far = Math.max(far, edge()); } check(asked > 100 && far <= 0, 'tilt from the app: ' + asked + ' ' + far);
+  root.classList.replace('wak-mode-chat', 'wak-mode-list'); await wait(100); const then = asked; await wait(500); check(asked === then, 'asks about the tilt although nobody looks'); root.classList.replace('wak-mode-list', 'wak-mode-chat');
+  delete window.WAk.tilt; __wakLive.set(null); await wait(50); check(!live(), 'photo stays');
   // every effect draws; own look for one chat; a preset keeps it; stored values are checked
   for (const kind of ['rain', 'stars', 'aurora']) { __wakHubTools['live-wallpaper.js'](); tap('[data-live=' + kind + ']'); tap('[data-act=save]'); await wait(300); check(state().kind === kind && ink(live()) > 20, kind + ' is empty'); }
   __wakHubTools['theme-studio.js'](); tap('[data-tab=themes]'); [...ui().querySelectorAll('.card')].find(c => c.textContent === 'Granat').click(); tap('[data-act=save]'); check(state().kind === 'aurora', 'a colour preset removes the animation');
@@ -76,7 +91,7 @@ const dir = mkdtempSync(join(tmpdir(), 'wak-live-'));
 try {
   writeFileSync(join(dir, 'page.html'), html);
   const res = spawnSync(browser, ['--headless', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--disable-background-networking', '--no-first-run', '--window-size=500,860',
-    '--virtual-time-budget=60000', '--user-data-dir=' + join(dir, 'profile'), '--dump-dom', 'file://' + join(dir, 'page.html')], { encoding: 'utf8', timeout: 90000, maxBuffer: 8 * 1024 * 1024 });
+    '--virtual-time-budget=90000', '--user-data-dir=' + join(dir, 'profile'), '--dump-dom', 'file://' + join(dir, 'page.html')], { encoding: 'utf8', timeout: 90000, maxBuffer: 8 * 1024 * 1024 });
   const body = (/<body[^>]*>/.exec(res.stdout || '') || ['no page'])[0];
   assert.match(body, /data-result="pass"/, body);
   console.log('Live wallpaper: four effects behind the messages, rests out of sight and on a weak battery, follows voice messages, own look for one chat, clean cancel.');

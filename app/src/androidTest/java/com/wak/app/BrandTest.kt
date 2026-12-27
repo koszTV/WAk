@@ -142,7 +142,18 @@ class BrandTest {
             log("$kind: page frames in 3 s ${js("cancelAnimationFrame(__r)||__f")}, state ${js("JSON.stringify(__wakLive.state())")}, sensor ${js("__wakLive.sensor()")}")
             picture("live-$kind")
         }
+        // A photo floats by itself, and the app says how the phone is tilted while the page draws.
+        val tilt = MainActivity::class.java.getDeclaredField("tilt${'$'}delegate").apply { isAccessible = true }.get(activity).let { (it as Lazy<*>).value as TiltSensor }
+        assertFalse("sensor on although nobody asked", tilt.running)
+        js("""(()=>{const c=document.createElement('canvas');c.width=400;c.height=900;const g=c.getContext('2d');g.fillStyle='#152238';g.fillRect(0,0,400,900);g.strokeStyle='#dbeafe';g.lineWidth=8;for(let i=0;i<9;i++)g.strokeRect(20+i*20,20+i*48,360-i*40,860-i*96);
+            __wakLive.set({kind:'snow',tilt:true,power:100,photo:{url:c.toDataURL(),w:420,big:500,shade:'rgba(0,0,0,.2)'}})})()""")
+        until(15, "sensor on") { tilt.running }
+        until(15, "answer of the sensor") { js("/^-?[0-9.]+,-?[0-9.]+$/.test(WAk.tilt())") == "true" }
+        val spot = "document.getElementById('wak-live').shadowRoot.querySelector('div').style.transform"
+        val first = js(spot); picture("live-photo"); SystemClock.sleep(2500L); assertNotEquals("the photo stands still", first, js(spot)); picture("live-photo2")
+        log("tilt from the app ${js("WAk.tilt()")}, from the page ${js("(()=>{window.__o=0;addEventListener('deviceorientation',()=>__o++)})()").let { SystemClock.sleep(1500L); js("__o") }}, photo $first -> ${js(spot)}")
         js("__wakHandleBack()")
+        until(15, "sensor off in the list") { !tilt.running }
         until(15, "rests in the list") { js("__wakLive.state().running") == "false" }
         js("localStorage.removeItem('wak_theme_studio_v1');indexedDB.deleteDatabase('wak_theme_images')")
         log("RESULT live wallpaper: four effects move behind the messages and rest in the list")

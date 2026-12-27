@@ -79,6 +79,7 @@ class MainActivity : AppCompatActivity() {
     private var documentPackFingerprint = ""
     private lateinit var wakFeatures: WakFeatures
     private lateinit var speech: SpeechFeature
+    private val tilt by lazy { TiltSensor(this) }
     private val pluginStorage by lazy { PluginStorage(java.io.File(noBackupFilesDir, "plugin-data")) }
     private var desktopChromeMajor: Int = DEFAULT_CHROME_MAJOR
     private var desktopUa: String = WakBrowserIdentity.buildDesktopUa(DEFAULT_CHROME_MAJOR)
@@ -1095,6 +1096,10 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun storeSet(name: String, value: String): Boolean = pluginStorage.set(name, value)
 
+        /** Moving wallpapers ask for it only while they draw, see [TiltSensor]. */
+        @JavascriptInterface
+        fun tilt(): String = this@MainActivity.tilt.read()
+
         @JavascriptInterface
         fun speechState(): String = speech.state()
 
@@ -1137,6 +1142,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         KeepAliveService.setUiVisible(true)
+        tilt.visible(true)
         setPageHidden(false)
         if (isAppInBackground && notificationsReady()) webView.evaluateJavascript("Date.now()") { noteBeat(it); gaps.reset() }
     }
@@ -1157,6 +1163,7 @@ class MainActivity : AppCompatActivity() {
         isAppInBackground = true
         gaps.reset()
         setPageHidden(true)
+        tilt.visible(false)
         if (!isChangingConfigurations) KeepAliveService.setUiVisible(false)
         callAudioRoute?.release()
         bgHandler.removeCallbacks(bgHeartbeatRunnable)

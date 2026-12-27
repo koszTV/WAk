@@ -656,9 +656,9 @@
   function liveConfig(theme) {
     const t = effective(theme), wall = images.get(t.wall);
     if (!moving(t)) return null;
-    const k = wall && Math.max(screen0().w / wall.w, screen0().h / wall.h);
+    const k = wall && Math.max(screen0().w / wall.w, screen0().h / wall.h), more = wall && Math.max((screen0().w + 96) / wall.w, (screen0().h + 96) / wall.h); // ruchome zdjęcie ma zapas z każdej strony
     return { kind: t.live, power: t.livePower, voice: t.liveVoice, tilt: t.liveTilt, save: t.liveSave, color: t.accent || "",
-      photo: wall ? { url: wall.url, w: Math.ceil(wall.w * k), shade: `rgba(0,0,0,${t.dim / 100})` } : null };
+      photo: wall ? { url: wall.url, w: Math.ceil(wall.w * k), big: Math.ceil(wall.w * more), shade: `rgba(0,0,0,${t.dim / 100})` } : null };
   }
   window.addEventListener("wak-live-ready", () => apply(host ? draft : current()));
 
@@ -1261,6 +1261,7 @@
     .chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}
     .chips button{padding:0 14px;border-radius:12px;background:#1b2638;font-size:15px;border:2px solid transparent}
     .chips [aria-pressed=true]{border-color:#7dd3fc}
+    .chips.five{flex-wrap:nowrap;gap:6px}.chips.five button{flex:1 1 auto;min-width:0;padding:0 3px;font-size:14px}
     h3{font-size:13.5px;font-weight:600;color:#c3cfde;margin:12px 4px 4px}
     footer{display:flex;gap:10px;padding:10px 14px 12px;border-top:1px solid #202b3e}
     footer button{flex:1;border-radius:14px;font-size:15px;font-weight:600;background:#223048}
@@ -1475,7 +1476,7 @@
       make("div", { class: "tip", role: "status" }));
   }
   const NAMES = { ...Object.fromEntries(Object.entries(COLORS).map(([k, v]) => [k, v.label])), pattern: "Wzorek w tle", radius: "Zaokrąglenie dymków", font: "Czcionka", scale: "Rozmiar tekstu", lock: "Motyw WhatsAppa", wall: "Tapeta", dim: "Przyciemnienie tapety",
-    live: "Animacja w tle", livePower: "Moc animacji", liveVoice: "Reakcja na głosówki", liveTilt: "Głębia", liveSave: "Oszczędzanie baterii",
+    live: "Animacja w tle", livePower: "Moc animacji", liveVoice: "Reakcja na głosówki", liveTilt: "Ruch tapety", liveSave: "Oszczędzanie baterii",
     ...Object.fromEntries(Object.entries(ICONS).map(([k, v]) => ["i_" + k, v.label])) };
   const partsOf = key => Array.from(sample.querySelectorAll(`:scope > [data-screen="${screen}"] [data-k~="${key}"]`));
   let tipTimer = 0;
@@ -1522,7 +1523,7 @@
   /** Animacja w podglądzie, tylko gdy widać w nim rozmowę. */
   const peekLive = () => {
     const cfg = sample && screen === "chat" ? liveConfig(draft) : null;
-    window.__wakLive?.preview(cfg ? sample.querySelector(".talk") : null, cfg && { ...cfg, photo: null });
+    window.__wakLive?.preview(cfg ? sample.querySelector(".talk") : null, cfg);
   };
   function setScreen(next) {
     screen = next;
@@ -1751,14 +1752,15 @@
   function liveView() {
     const title = make("h3", {}, "Animacja w tle");
     if (!window.__wakLive) return [title, make("p", { class: "note" }, "Zainstaluj i włącz w Hubie dodatek „Żywe tapety”.")];
-    const all = scope === "all";
+    const all = scope === "all", canTilt = !!window.__wakLive.canTilt?.();
     return [title,
-      make("div", { class: "chips" }, ...[[null, "Brak"], ...Object.entries(LIVE)].map(([key, name]) => make("button", { type: "button", "data-live": key || "none", "aria-pressed": String(draft.live === key),
+      make("div", { class: "chips five" }, ...[[null, "Brak"], ...Object.entries(LIVE)].map(([key, name]) => make("button", { type: "button", "data-live": key || "none", "aria-pressed": String(draft.live === key),
         onclick: () => { preview({ live: key }); render(); } }, name))),
       draft.live && window.__wakLive.calm() ? make("p", { class: "note", role: "status", "data-calm": "" }, "Telefon ma wyłączone animacje, więc obraz stoi. Włączysz je w ustawieniach Androida: Ułatwienia dostępu, „Usuń animacje”.") : null,
       draft.live ? slider("Moc", draft.livePower, 20, 100, 10, "%", v => preview({ livePower: v })) : null,
       all && draft.live ? toggle("live-voice", "Reaguje na głosówki", "Rusza się mocniej, gdy ktoś mówi. Działa z dodatkiem Voice+", draft.liveVoice, () => preview({ liveVoice: !draft.liveVoice })) : null,
-      all && (draft.live || draft.wall) ? toggle("live-tilt", "Głębia przy przechylaniu", draft.wall ? "Zdjęcie i animacja przesuwają się, gdy ruszasz telefonem" : "Animacja przesuwa się, gdy ruszasz telefonem", draft.liveTilt, () => preview({ liveTilt: !draft.liveTilt })) : null,
+      all && (draft.wall || draft.live && canTilt) ? toggle("live-tilt", draft.wall ? "Ruchome zdjęcie" : "Głębia przy przechylaniu",
+        !draft.wall ? "Animacja przesuwa się, gdy ruszasz telefonem" : canTilt ? "Tapeta powoli płynie i przesuwa się, gdy przechylasz telefon" : "Tapeta powoli płynie. Reakcja na przechylanie wymaga nowszej wersji aplikacji WAk", draft.liveTilt, () => preview({ liveTilt: !draft.liveTilt })) : null,
       all && draft.live ? toggle("live-save", "Oszczędzaj baterię", "Poniżej 20% animacja znika, dopóki nie podłączysz ładowarki", draft.liveSave, () => preview({ liveSave: !draft.liveSave })) : null,
       draft.live || draft.liveTilt ? make("p", { class: "note" }, "Rusza się tylko w otwartej rozmowie. Zużywa trochę więcej baterii.") : null
     ].filter(Boolean);
