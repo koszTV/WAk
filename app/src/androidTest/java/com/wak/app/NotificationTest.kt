@@ -100,7 +100,11 @@ class NotificationTest {
         assertEquals("\"seen $ola\"", js("__calls.join('|')"))
 
         // mute asks for how long, over whatever is on the screen
-        press(of(crew)!!, "Wycisz")
+        // tapped in the panel like by a finger: Android opens windows only for that
+        instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
+        var mute: AccessibilityNodeInfo? = null
+        until(12, "button in the panel") { mute = instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Wycisz")?.firstOrNull { it.isClickable }; mute != null }
+        SystemClock.sleep(800L); mute!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         var choice: AccessibilityNodeInfo? = null
         until(12, "question") { choice = instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("1 tydzień")?.firstOrNull(); choice != null }
         picture("wycisz")

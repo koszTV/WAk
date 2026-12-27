@@ -124,8 +124,8 @@ class StoreTest {
         val was = scripts.isRemotePluginEnabled(clean)
         fun switch() = views().filterIsInstance<android.widget.CompoundButton>().first { it.contentDescription == "Czysty WhatsApp" }
         assertEquals(was, switch().isChecked)
-        main { switch().performClick() }; SystemClock.sleep(400L); assertEquals(!was, scripts.isRemotePluginEnabled(clean)); assertEquals(!was, switch().isChecked); picture("przelacznik")
-        main { switch().performClick() }; SystemClock.sleep(400L); assertEquals(was, scripts.isRemotePluginEnabled(clean))
+        switch().let { s -> main { s.performClick() } }; SystemClock.sleep(400L); assertEquals(!was, scripts.isRemotePluginEnabled(clean)); assertEquals(!was, switch().isChecked); picture("przelacznik")
+        switch().let { s -> main { s.performClick() } }; SystemClock.sleep(400L); assertEquals(was, scripts.isRemotePluginEnabled(clean))
         tap("Ustawienia WAka"); assertTrue(texts().toString(), texts().any { it.startsWith("WAk 1.") } && texts().contains("Powiadomienia")); picture("ustawienia")
         js("window.__before = 1"); tap("Zastosuj zmiany")
         until(60, "new add-on runs after the reload") { js("!window.__before && window.__demo === 1") == "true" }

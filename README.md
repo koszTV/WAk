@@ -260,6 +260,15 @@ The back arrow, the number pad and the circles **Nowa grupa / Nowy kontakt / Now
 
 **Quicker text.** The published speech files have no quick instructions on ARM. After the download the phone rewrites them once (`convert.h`, q5_0 to q4_0, q5_1 to q8_0) and deletes the original; files already on the phone are rewritten at the next use, without a new download. If that fails, the original is used. Measured on an ARM server with `scripts/speech-speed.py`, a 9 s message: "Dokładny" 25.9 s before, 7.9 s after, wrong words 8.3 % and 9.5 %; "Szybki" 6.4 s and 2.7 s, 19.3 % and 18.5 %. The first try rounded ties always the same way and produced nonsense; the emulator test compares the text with what was said, so it would catch that again.
 
+## WAk 1.2.1 — notifications like in WhatsApp
+
+- Profile picture of the person or group, and in groups also who wrote. The page fetches it the way WhatsApp Web does; when it is refused, the app downloads the same address, only from `*.whatsapp.net`. Kept on the phone under digests (`AvatarStore`).
+- Buttons: "Odpowiedz", "Przeczytane", "Wycisz" (8 hours, a week, always, with "Cofnij" for a minute). They act on the exact identifier, checked again in the page (`act` in `plugins/wak-notifications-v3.js`), and the result is read back instead of assumed. Muting is a setting of the WhatsApp account, so it also applies on the other phone.
+- With Ghost mode holding back receipts, "Przeczytane" sends no blue ticks. In the background, where add-ons do not run, it then only removes the notification and says so.
+- A notification disappears when the chat is read elsewhere. Each chat has one notification, also after WAk moves to the background.
+- The script of the notifications is now part of the signed pack, so it can be corrected without a new APK.
+- Add-ons without a panel ("Czysty WhatsApp", "Jednorazowe") have a plain switch in the store.
+
 ## Voice+ (scripts only)
 
 New optional add-on `voice-plus.js`, on by default; settings in WAk Hub under "Ustawienia głosówek".
