@@ -136,6 +136,17 @@
     "enabled": true
   },
   {
+    "name": "WAk zamiast WhatsApp",
+    "file": "wak-brand.js",
+    "icon": "🐧",
+    "version": "1.0",
+    "description": "Na ekranie ładowania świecący pingwin zamiast logo WhatsAppa, a zamiast nazwy „WAk”",
+    "uses": "Bierze obrazek pingwina z Theme Studio i trzyma jego kopię w telefonie. Zmienia tylko wygląd.",
+    "changes": "Pierwsza wersja.",
+    "optional": true,
+    "enabled": true
+  },
+  {
     "name": "Theme Studio",
     "file": "theme-studio.js",
     "description": "Edytor wyglądu: kolory, dymki, czcionka, tapeta, ikonki, osobny wygląd rozmowy i kopia",
