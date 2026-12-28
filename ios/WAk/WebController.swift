@@ -37,10 +37,9 @@ final class WebController: UIViewController {
         web.scrollView.isScrollEnabled = false
         web.scrollView.delegate = self
         web.allowsLinkPreview = false
-        if #available(iOS 16.4, *) { web.isInspectable = true }
+        web.isInspectable = true
         web.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(web)
-        view.keyboardLayoutGuide.usesBottomSafeArea = true
         NSLayoutConstraint.activate([
             web.leadingAnchor.constraint(equalTo: view.leadingAnchor), web.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             web.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
