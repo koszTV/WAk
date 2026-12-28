@@ -24,8 +24,39 @@
   const broken = own.broken = [], running = own.running = [];
   own.isOn = item => item.optional ? (typeof picked[item.file] === "boolean" ? picked[item.file] : item.enabled !== false) : true;
   own.pick = (file, on) => { picked[file] = on; return window.WAk.storeSet("hub", JSON.stringify(picked)); };
-  window.__wakRun = file => { const item = own.list.find(p => p.file === file), on = !!item && own.isOn(item); if (on) running.push(file); return on; };
-  window.__wakFail = (file, e) => { broken.push(file); post({ t: "log", text: "ERROR " + file + ": " + (e && e.message) }); };
+  // Dodatki czekają na listę czatów. Do tego czasu WhatsApp pokazuje swoje logowanie, którego nie ruszamy.
+  const queue = [], EARLY = new Set(["wak-brand.js"]);
+  let ready = false;
+  function start(file, code) {
+    const item = own.list.find(p => p.file === file);
+    if (file && !(item && own.isOn(item))) return;
+    try { code(); if (file) running.push(file); } catch (e) { broken.push(file || "hub"); post({ t: "log", text: "ERROR " + file + ": " + (e && e.message) }); }
+  }
+  window.__wakAdd = (file, code) => { if (ready || EARLY.has(file)) start(file, code); else queue.push([file, code]); };
+  function viewport(content) {
+    let tag = document.querySelector('meta[name="viewport"]');
+    if (!tag) { tag = document.createElement("meta"); tag.name = "viewport"; document.head?.append(tag); }
+    if (tag.content !== content) tag.content = content;
+  }
+  const LOGIN = 600; // tyle miejsca potrzebuje strona logowania
+  let wide = false;
+  function look() {
+    if (ready) return;
+    if (document.querySelector("#side, #pane-side")) {
+      ready = true; clearInterval(timer2); watch.disconnect();
+      if (wide) post({ t: "scroll", on: false });
+      viewport("width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover");
+      for (const [file, code] of queue.splice(0)) start(file, code);
+      return;
+    }
+    if (wide || !document.body) return;
+    const width = window.innerWidth;
+    if (Array.from(document.querySelectorAll("#app button, #app a, #app canvas, #app h1, #app h2, #app [role=button]")).some(el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right > width + 8; }) || document.querySelector("#app canvas, #app [data-ref]")) {
+      wide = true; viewport("width=" + LOGIN + ", viewport-fit=cover"); post({ t: "scroll", on: true });
+    }
+  }
+  const watch = new MutationObserver(() => { if (document.querySelector("#side, #pane-side")) look(); }), timer2 = setInterval(look, 400);
+  watch.observe(document, { childList: true, subtree: true });
   window.addEventListener("error", e => post({ t: "log", text: "error " + String(e.message).slice(0, 200) + " " + e.lineno }));
   own.log = text => post({ t: "log", text: String(text) });
 })();

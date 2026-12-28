@@ -37,8 +37,6 @@ run() { # name, check, mock
 case "${IOS_TRY:-all}" in
   why) # which part of the app upsets the login page
     fresh; SIMCTL_CHILD_WAK_PLAIN=1 run plain login.js
-    fresh; SIMCTL_CHILD_WAK_PLAIN=1 SIMCTL_CHILD_WAK_FREE=1 run plain-free login.js
-    fresh; SIMCTL_CHILD_WAK_FREE=1 run wak-free login.js
     fresh; run wak login.js
     exit 0 ;;
   login) fresh; run login login.js ;;

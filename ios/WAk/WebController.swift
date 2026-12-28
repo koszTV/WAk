@@ -87,9 +87,9 @@ final class WebController: UIViewController {
         var out = [WKUserScript(source: start, injectionTime: .atDocumentStart, forMainFrameOnly: true)]
         for item in list {
             guard let file = item["file"] as? String else { continue }
-            out.append(WKUserScript(source: "if(window.__wakRun&&__wakRun(\(json(file)))){try{\n\(text("plugins/" + file))\n}catch(e){__wakFail(\(json(file)),e)}}", injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+            out.append(WKUserScript(source: "window.__wakAdd&&__wakAdd(\(json(file)),()=>{\n\(text("plugins/" + file))\n});", injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         }
-        out.append(WKUserScript(source: text("js/hub.js"), injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        out.append(WKUserScript(source: "window.__wakAdd&&__wakAdd(\"\",()=>{\n\(text("js/hub.js"))\n});", injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         return out
     }
 
@@ -103,6 +103,9 @@ final class WebController: UIViewController {
             let safe = name.components(separatedBy: CharacterSet(charactersIn: "/\\:\0")).joined(separator: "_")
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(safe.isEmpty ? "WAk.json" : safe)
             if (try? data.write(to: url)) != nil { share(url) }
+        case "scroll": // the login page is longer than the screen, the chats never are
+            web.scrollView.isScrollEnabled = body["on"] as? Bool == true
+            if !web.scrollView.isScrollEnabled { web.scrollView.contentOffset = .zero }
         case "log":
             NSLog("WAK %@", String(describing: body["text"] ?? ""))
         default: break
@@ -140,8 +143,7 @@ final class WebController: UIViewController {
 
 extension WebController: UIScrollViewDelegate {
     // iOS scrolls the whole page up to a focused field although it already fits above the keyboard.
-    func scrollViewDidScroll(_ scrollView: UIScrollView) { if scrollView.contentOffset != .zero { scrollView.contentOffset = .zero } }
-    func viewForZooming(in scrollView: UIScrollView) -> UIView? { nil }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) { if !scrollView.isScrollEnabled, scrollView.contentOffset != .zero { scrollView.contentOffset = .zero } }
 }
 
 extension WebController: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {

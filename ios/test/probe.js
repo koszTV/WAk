@@ -1,6 +1,6 @@
 // Simulator only: what fails inside the page. No account, so nothing private can appear here.
 (() => {
-  const say = (window.__probe = t => { try { webkit.messageHandlers.wak.postMessage({ t: "log", text: "probe " + String(t).slice(0, 400) }); } catch (_) {} });
+  const say = (window.__probe = t => { try { webkit.messageHandlers.wak.postMessage({ t: "log", text: "probe " + String(t).replace(/\s+/g, " ").slice(0, 400) }); } catch (_) {} });
   const show = v => { try { return v instanceof Error || v?.message ? (v.name || "") + ": " + v.message + " @" + String(v.stack || "").split("\n").slice(0, 3).join(" < ").slice(0, 180) : typeof v === "object" ? JSON.stringify(v).slice(0, 200) : String(v).slice(0, 260); } catch (_) { return "?"; } };
   say("start " + location.pathname + location.search + " ready " + document.readyState + " ls " + localStorage.length + " persisted " + typeof navigator.storage?.persist + " locks " + typeof navigator.locks + " sw " + typeof navigator.serviceWorker + " opfs " + typeof navigator.storage?.getDirectory);
   let n = 0; for (const k of ["error", "warn"]) { const real = console[k]; console[k] = function (...a) { if (n++ < 60) say("console." + k + " " + a.map(show).join(" | ")); return real.apply(this, a); }; }

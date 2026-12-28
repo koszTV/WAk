@@ -17,4 +17,6 @@ for (const re of [/^link with phone number/i, /^log in with phone number|^zalogu
 await wait(1500); const box = forms()[0]?.getBoundingClientRect();
 own.log("phone form: " + text()); own.log("field at " + (box && [box.left, box.top, box.width, box.height].map(Math.round))); own.log("SHOT numer-" + (window.__wakIOS ? "wak" : "czysty")); await wait(6000);
 const kicked = /logout_reason/.test(location.search);
-return (box && box.left >= 0 && box.right <= innerWidth && !kicked ? "PASS" : "FAIL") + " phone number form " + !!box + " logged out by itself " + kicked;
+const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt"]), saved = await new Promise(ok => { const r = indexedDB.open("wak_test_key", 1); r.onupgradeneeded = () => r.result.createObjectStore("k"); r.onsuccess = () => { try { const t = r.result.transaction("k", "readwrite"); t.objectStore("k").put(key, 1); t.oncomplete = () => ok(true); t.onabort = () => ok(false); } catch (e) { ok(false); } }; r.onerror = () => ok(false); });
+own.log("a key can be stored: " + saved);
+return (box && box.left >= 0 && box.right <= innerWidth && !kicked && saved ? "PASS" : "FAIL") + " phone number form " + !!box + " logged out by itself " + kicked;
