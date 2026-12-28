@@ -234,7 +234,7 @@ class BrandTest {
         fun choose(mine: String, other: String) {
             js("window.__wakHubTools['theme-studio.js']()"); SystemClock.sleep(500L)
             js("$editor.querySelector('[data-tab=bubbles]').click()"); js("$editor.querySelector('[data-frame=out-$mine]').click()"); js("$editor.querySelector('[data-frame=in-$other]').click()")
-            if (mine == "fire") { SystemClock.sleep(600L); picture("frames-editor") }
+            if (other == "fire") { SystemClock.sleep(600L); picture("frames-editor") }
             js("$editor.querySelector('[data-act=save]').click()"); SystemClock.sleep(1200L)
             assertEquals("frames not drawn", "4", js("Array.from(document.querySelectorAll('.bub')).filter(b=>getComputedStyle(b).borderImageSource.startsWith('url(')).length"))
             picture("frames-$mine-$other")
@@ -244,7 +244,9 @@ class BrandTest {
             for (y in 0 until shot.height step 3) for (x in 0 until shot.width step 3) { val c = shot.getPixel(x, y); if (android.graphics.Color.red(c) > 225 && android.graphics.Color.green(c) in 30..200 && android.graphics.Color.blue(c) < 60) n++ }
             return n
         }
-        choose("fire", "cloud")
+        choose("cloud", "fire"); val from = SystemClock.elapsedRealtime()
+        until(30, "moving fire") { js("document.querySelectorAll('.bub[data-wak-th-flame]').length") == "2" }
+        log("fire ready after ${SystemClock.elapsedRealtime() - from + 1200} ms")
         val counts = List(14) { flameDots().also { SystemClock.sleep(90L) } }
         log("flame pixels $counts")
         assertTrue("fire not visible", counts.max() > 60); assertTrue("fire blinks", counts.min() > counts.max() * 0.6); assertTrue("fire stands still", counts.toSet().size > 1)

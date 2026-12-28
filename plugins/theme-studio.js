@@ -110,66 +110,217 @@
   const ICON_KEYS = Object.keys(ICONS).map(k => "i_" + k);
   const IMAGE_ID = /^[a-z0-9]{8,24}$/;
   // ---- ramki dymków
-  /* Ramka to jeden mały rysunek cięty na 9 części: rogi zostają, a boki się powtarzają, więc pasuje do dymka każdej wielkości.
-   * cut: ile px rysunku zajmują boki (góra, prawo, dół, lewo), out: ile z tego wystaje poza dymek, gap: odstęp od sąsiednich wiadomości. */
-  const svgUrl = (w, h, body) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`)}")`;
-  const HEART = "M0 3.2C-1.6-1.6-8-.6-8 4.2-8 8.4-3 11.4 0 14 3 11.4 8 8.4 8 4.2 8-.6 1.6-1.6 0 3.2Z";
-  function flames(phase) {
-    // Języki ognia: [środek, szerokość, wysokość, wychylenie]. Druga klatka jest trochę inna, więc ogień faluje.
-    const top = 24, sets = [
-      [[8, 15, 13, -3], [21, 14, 19, 2], [33, 13, 14, -2], [44, 15, 22, 3], [57, 14, 15, -2], [69, 13, 20, 2], [82, 15, 14, 3]],
-      [[8, 15, 17, 2], [21, 14, 14, -3], [33, 13, 19, 3], [44, 15, 16, -3], [57, 14, 21, 2], [69, 13, 14, -2], [82, 15, 18, -3]]][phase];
-    const tongue = ([x, w, h, lean], k) => { const a = w * k / 2, t = top + 2, y = top - h * k; return `M${x - a} ${t}C${x - a} ${t - h * k * .45} ${x - a * .3 + lean} ${t - h * k * .5} ${x + lean} ${y}C${x + a * .3 + lean} ${t - h * k * .35} ${x + a} ${t - h * k * .45} ${x + a} ${t}Z`; };
-    const lick = phase ? "M10 24C1 27 1 34 5 37C0 41 2 49 6 52C2 56 4 63 7 66C6 70 8 73 10 74Z" : "M10 24C3 27 0 33 4 40C1 44 0 50 5 55C2 60 4 66 8 69L10 74Z";
-    return svgUrl(90, 84, `<defs><linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff2d00"/><stop offset="1" stop-color="#ff8a00"/></linearGradient><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb300"/><stop offset="1" stop-color="#fff176"/></linearGradient></defs>` +
-      `<path fill="url(#a)" d="${sets.map(f => tongue(f, 1)).join("")}"/><path fill="#ff5a00" d="${lick}"/><path fill="#ff5a00" transform="translate(90 0) scale(-1 1)" d="${lick}"/><path fill="url(#b)" d="${sets.map(f => tongue(f, .55)).join("")}"/>`);
+  /* Każdy dymek dostaje własny rysunek na swój wymiar, więc nic się nie powtarza jak na szlaczku.
+   * out: ile px rysunek wystaje poza dymek (góra, prawo, dół, lewo), gap: odstęp od sąsiednich wiadomości. */
+  const { FRAMES, frameArt } = (() => {
+    const n1 = v => Math.round(v * 10) / 10;
+    function dice(seed) { // powtarzalne liczby losowe: ta sama wiadomość wygląda zawsze tak samo
+      let a = seed >>> 0;
+      const next = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+      return (lo = 0, hi = 1) => lo + next() * (hi - lo);
+    }
+    /** Gładka zamknięta linia przez punkty. */
+    function smooth(p) {
+      const n = p.length;
+      return "M" + p[0].map(n1) + p.map((a, i) => {
+        const z = p[(i + n - 1) % n], b = p[(i + 1) % n], c = p[(i + 2) % n];
+        return `C${n1(a[0] + (b[0] - z[0]) / 6)} ${n1(a[1] + (b[1] - z[1]) / 6)} ${n1(b[0] - (c[0] - a[0]) / 6)} ${n1(b[1] - (c[1] - a[1]) / 6)} ${n1(b[0])} ${n1(b[1])}`;
+      }).join("") + "Z";
+    }
+    /** Punkty wokół dymka co ok. step px, z kierunkiem na zewnątrz. */
+    function around(w, h, r, step) {
+      r = Math.min(r, w / 2, h / 2);
+      const list = [], line = (x0, y0, x1, y1, nx, ny) => { const n = Math.max(1, Math.round(Math.hypot(x1 - x0, y1 - y0) / step)); for (let i = 0; i < n; i++) list.push([x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, nx, ny]); };
+      const arc = (cx, cy, from) => { const n = Math.max(2, Math.round(r * 1.57 / step)); for (let i = 0; i < n; i++) { const a = from + Math.PI / 2 * i / n; list.push([cx + r * Math.cos(a), cy + r * Math.sin(a), Math.cos(a), Math.sin(a)]); } };
+      line(r, 0, w - r, 0, 0, -1); arc(w - r, r, -Math.PI / 2); line(w, r, w, h - r, 1, 0); arc(w - r, h - r, 0);
+      line(w - r, h, r, h, 0, 1); arc(r, h - r, Math.PI / 2); line(0, h - r, 0, r, -1, 0); arc(r, r, Math.PI);
+      return list;
+    }
+    const grad = (id, y0, y1, stops, x0 = 0, x1 = 0) => `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${n1(x0)}" y1="${n1(y0)}" x2="${n1(x1)}" y2="${n1(y1)}">${stops.map(([at, c, o = 1]) => `<stop offset="${at}" stop-color="${c}" stop-opacity="${o}"/>`).join("")}</linearGradient>`;
+    const blur = (id, v) => `<filter id="${id}" x="-30%" y="-60%" width="160%" height="220%"><feGaussianBlur stdDeviation="${v}"/></filter>`;
+    const box = (w, h, r, inset = 0, more = "") => `<rect x="${inset}" y="${inset}" width="${n1(w - 2 * inset)}" height="${n1(h - 2 * inset)}" rx="${Math.max(2, r - inset)}" ${more}/>`;
+    const HEART = "M0-4C-1.5-9.5-10-9.5-10-2.4-10 3.6-3.4 7.4 0 11.6 3.4 7.4 10 3.6 10-2.4 10-9.5 1.5-9.5 0-4Z";
+
+    const FRAMES = {
+      cloud: { name: "Chmura", out: [24, 18, 24, 18], gap: [15, 21], radius: 15, draw: (w, h, o, R) => {
+        const c = o.color, dark = luminance(c) < 0.06, up = [], rest = [], peak = R(0.25, 0.75) * w;
+        // Góra kłębi się wyżej, boki i spód są spokojniejsze.
+        for (let x = R(3, 8); x < w - 3;) { const r = R(8.5, 13) + 8 * Math.exp(-(((x - peak) / Math.max(30, w * 0.16)) ** 2)); up.push([x, r * 0.34, r]); x += r * R(1.2, 1.65); }
+        for (let x = R(6, 12); x < w - 5;) { const r = R(8, 14); rest.push([x, h - r * 0.45, r]); x += r * R(1.25, 1.75); }
+        for (const x of [0, w]) { const n = Math.max(1, Math.round(h / 18)); for (let i = 0; i < n; i++) { const r = Math.min(R(10.5, 14), h * 0.44); rest.push([x ? w - r * 0.4 : r * 0.4, h * (i + 0.5) / n + R(-2, 2), r]); } }
+        const all = [...rest, ...up], s = o.side === "in" ? 1 : -1, x0 = o.side === "in" ? 10 : w - 10, small = [[x0, h + 12.5, 4.4], [x0 - s * 9.5, h + 18, 2.5]];
+        const ring = (list, more, fill) => `<g fill="${fill}">${list.map(([x, y, r]) => `<circle cx="${n1(x)}" cy="${n1(y)}" r="${n1(r + more)}"/>`).join("")}</g>`;
+        const curl = up.filter(p => p[2] > 9 && R() < 0.8).map(([x, y, r]) => { const a = R(-2.75, -2.3), b = a + R(1.1, 1.7), q = r - R(2.4, 3.2); return `M${n1(x + q * Math.cos(a))} ${n1(y + q * Math.sin(a))}A${n1(q)} ${n1(q)} 0 0 1 ${n1(x + q * Math.cos(b))} ${n1(y + q * Math.sin(b))}`; }).join("");
+        return `<defs>${grad("r", -20, h + 20, [[0, mix(c, "#ffffff", dark ? 0.12 : 0.3)], [0.5, mix(c, "#ffffff", dark ? 0.42 : 0.55)], [1, mix(c, "#ffffff", dark ? 0.6 : 0.7)]])}${grad("b", -20, 14, [[0, mix(c, "#ffffff", dark ? 0.62 : 0.72)], [0.55, mix(c, "#ffffff", dark ? 0.84 : 0.88)], [1, c]])}${blur("s", 5)}${blur("t", 0.7)}</defs>
+          <g filter="url(#s)" opacity="${dark ? 0.32 : 0.4}">${ring(all, 2, dark ? "#cfdcff" : "#000")}</g>${ring([...all, ...small], 1.2, "url(#r)")}${ring([...all, ...small], 0, "url(#b)")}${box(w, h, 10, 2, 'fill="url(#b)"')}
+          <path d="${curl}" fill="none" stroke="#fff" stroke-opacity="${dark ? 0.34 : 0.4}" stroke-width="1.5" stroke-linecap="round" filter="url(#t)"/>`;
+      } },
+      fire: { name: "Ogień", out: [40, 20, 20, 20], gap: [25, 7], radius: 14, phases: 6, draw: (w, h, o, R) => {
+        const t = (o.phase || 0) * Math.PI / 3, sway = (f, a) => a * Math.sin(t + f);
+        const layers = [[], [], []], sides = [[], [], []], sizes = [1, 0.66, 0.34];
+        const tongue = (x, y, a, tall, lean, k) => { // jęzor: szeroki u dołu, wygięty, z cienkim czubkiem
+          const W = a * (0.4 + 0.6 * k), H = tall * k, d = 4, L = lean * k;
+          return `M${n1(x - W)} ${n1(y + d)}C${n1(x - W * 1.15)} ${n1(y - H * 0.28)} ${n1(x - W * 0.1 - L * 0.5)} ${n1(y - H * 0.42)} ${n1(x + L)} ${n1(y - H)}C${n1(x + L * 0.6 + W * 0.25)} ${n1(y - H * 0.62)} ${n1(x + W * 1.3)} ${n1(y - H * 0.36)} ${n1(x + W)} ${n1(y + d)}Z`;
+        };
+        for (let x = R(-1, 3), i = 0; x < w + 1; i++) {
+          const big = R() < 0.42, a = big ? R(6.5, 9.5) : R(4, 6.5), near = Math.min(1, (Math.min(x, w - x) + 9) / 20), tall = (big ? R(20, 33) : R(7, 15)) * (0.6 + 0.4 * near) * (1 + sway(R(0, 6.3), 0.2)), lean = R(-4, 4) + sway(R(0, 6.3), 3);
+          sizes.forEach((k, j) => layers[j].push(tongue(x, 2.5 + (near < 1 ? (1 - near) * 5 : 0), a, tall, lean, k)));
+          x += a * R(0.95, 1.5);
+        }
+        // Boki: krótsze jęzory liżą krawędź i zawijają się do góry.
+        const side = (x, s) => { for (let y = h - 3; y > 9;) { const a = Math.min(R(12, 20), y), p = R(6, 11) + sway(R(0, 6.3), 1.5), up = R(4, 10) + sway(R(0, 6.3), 2); sizes.forEach((k, j) => sides[j].push(`M${n1(x - s * 2.5)} ${n1(y)}C${n1(x + s * p * 0.9 * k)} ${n1(y - 1)} ${n1(x + s * p * 1.25 * k)} ${n1(y - a * 0.5)} ${n1(x + s * p * 0.7 * k)} ${n1(y - a - up * k)}C${n1(x + s * p * 0.35 * k)} ${n1(y - a * 0.6)} ${n1(x - s * 0.5)} ${n1(y - a * 0.5)} ${n1(x - s * 2.5)} ${n1(y - a * (0.35 + 0.3 * k))}Z`)); y -= a * R(0.62, 1); } };
+        side(0, -1); side(w, 1);
+        const under = around(w, h, 14, 6).map(([x, y, nx, ny]) => { const d = ny > 0.2 ? R(0.6, 3.4) * ny : 0; return [x + nx * d, y + ny * d]; });
+        const sparks = Array.from({ length: Math.round(4 + w / 34) }, () => { const f = R(0, 1), up = (f + t / 6.283) % 1, x = R(2, w - 2); return `<circle cx="${n1(x + Math.sin(up * 6 + f * 9) * 3)}" cy="${n1(-8 - up * 21)}" r="${n1(R(0.5, 1.3))}" fill="${R() < 0.5 ? "#ffd166" : "#ff8c1a"}" opacity="${n1(1 - up * 0.75)}"/>`; }).join("");
+        const l = layers.map(d => d.join("")), q = sides.map(d => d.join(""));
+        const defs = `<defs>${grad("a", -30, 12, [[0, "#ff3b00", 0.35], [0.3, "#ee2200"], [0.72, "#ff5200"], [0.9, "#ff5200", 0]])}${grad("m", -22, 11, [[0, "#ff6a00"], [0.62, "#ff9d0a"], [0.86, "#ff8a00", 0]])}${grad("y", -12, 9, [[0, "#ffb52e"], [0.5, "#ffe27a"], [0.78, "#ffc53d", 0]])}${blur("g", 4.5)}${blur("i", 4)}${blur("e", 0.35)}<clipPath id="c">${box(w, h, 14)}</clipPath></defs>`;
+          const back = `<g filter="url(#g)" opacity=".75"><path d="${l[0]}${q[0]}" fill="#ff4a00"/>${box(w, h, 14, -1, 'fill="none" stroke="#ff4a00" stroke-width="5"')}</g>
+          <path d="${smooth(under)}" fill="#ff7a14"/>${box(w, h, 13, 0.9, `fill="${o.color}"`)}
+          <g clip-path="url(#c)"><g filter="url(#i)">${box(w, h, 14, 0, 'fill="none" stroke="#ff5a00" stroke-opacity=".75" stroke-width="7"')}</g></g>`;
+          const front = `<g filter="url(#e)"><path d="${q[0]}" fill="#f43200" opacity=".92"/><path d="${q[1]}" fill="#ff7208" opacity=".9"/><path d="${q[2]}" fill="#ffb02e" opacity=".8"/><path d="${l[0]}" fill="url(#a)"/><path d="${l[1]}" fill="url(#m)"/><path d="${l[2]}" fill="url(#y)"/></g>${sparks}`;
+          return defs + (o.part === "front" ? "" : back) + (o.part === "back" ? "" : front); // poświatę wystarczy narysować raz
+      } },
+      neon: { name: "Neon", out: [22, 22, 22, 22], gap: [9, 9], radius: 18, draw: (w, h, o, R) => {
+        const [a, b] = o.accents, tube = (more, inset = 0, r = 18) => box(w, h, r, inset, `fill="none" ${more}`), L = 2 * (w + h);
+        const cut = R(0.12, 0.3) * w; // cienka druga rurka z przerwami, jak w prawdziwym szyldzie
+        return `<defs>${grad("g", 0, h, [[0, a], [0.5, mix(a, b, 0.5)], [1, b]], 0, w)}${blur("x", 6)}${blur("y", 2.2)}<clipPath id="c">${box(w, h, 18)}</clipPath></defs>
+          <g filter="url(#x)" opacity=".85">${tube('stroke="url(#g)" stroke-width="6"')}</g><g clip-path="url(#c)">${box(w, h, 18, 0, `fill="${o.color}"`)}<g filter="url(#x)" opacity=".6">${tube('stroke="url(#g)" stroke-width="7"')}</g></g>
+          <g filter="url(#y)">${tube('stroke="url(#g)" stroke-width="4"')}</g>${tube('stroke="url(#g)" stroke-width="2.6"')}${tube('stroke="#fff" stroke-opacity=".88" stroke-width="1"')}
+          ${tube(`stroke="url(#g)" stroke-opacity=".55" stroke-width=".9" stroke-linecap="round" stroke-dasharray="${n1(w * 0.42)} ${n1(cut)} ${n1(h * 0.8)} ${n1(L * 0.2)}"`, 3.6)}`;
+      } },
+      ice: { name: "Lód", out: [17, 16, 32, 16], gap: [10, 23], radius: 11, draw: (w, h, o, R) => {
+        const rim = around(w, h, 11, 7), jag = (lo, hi) => "M" + rim.map(([x, y, nx, ny]) => { const d = R(lo, hi); return `${n1(x + nx * d)} ${n1(y + ny * d)}`; }).join("L") + "Z";
+        const drops = [];
+        for (let x = R(5, 10); x < w - 5;) { const a = R(2.2, 4.6), long = R() ** 1.7 * 21 + 4 + a; drops.push([x, a, long, R(-1, 1)]); x += a + R(1.5, 3) + (R() < 0.22 ? R(6, 15) : 0) + 2; }
+        const spike = ([x, a, l, k]) => `M${n1(x - a - 1.6)} ${n1(h - 1)}C${n1(x - a * 0.8)} ${n1(h + 2)} ${n1(x - a * 0.5)} ${n1(h + l * 0.5)} ${n1(x + k)} ${n1(h + l)}C${n1(x + a * 0.5)} ${n1(h + l * 0.5)} ${n1(x + a * 0.8)} ${n1(h + 2)} ${n1(x + a + 1.6)} ${n1(h - 1)}Z`;
+        const shine = drops.filter(d => d[2] > 8).map(([x, a, l, k]) => `M${n1(x - a * 0.55)} ${n1(h + 0.5)}Q${n1(x - a * 0.3)} ${n1(h + l * 0.4)} ${n1(x + k - 0.4)} ${n1(h + l * 0.8)}L${n1(x - a * 0.05)} ${n1(h + 1)}Z`).join("");
+        const shade = drops.map(([x, a, l, k]) => `M${n1(x + a * 0.95)} ${n1(h)}Q${n1(x + a * 0.45)} ${n1(h + l * 0.5)} ${n1(x + k)} ${n1(h + l)}L${n1(x + a * 0.3)} ${n1(h)}Z`).join("");
+        const top = [], under = []; // zaspa: raz grubsza, raz cieńsza, przewiesza się przez rogi
+        for (let x = -4, f = R(0, 6), g = R(0, 6); x <= w + 4; x += 9) { const e = Math.min(1, (Math.min(x, w - x) + 6) / 16); top.push([x, 3.5 - e * (6 + 2.6 * Math.sin(x / 17 + f) + 1.8 * Math.sin(x / 7.3 + g))]); under.push([x, 3.6 + (1 - e) * 5 + 1.7 * Math.sin(x / 9 + g) + R(-0.6, 0.9)]); }
+        const snow = smooth([[-6, 7], ...top, [w + 6, 7], ...under.reverse()]);
+        const flake = () => `<circle cx="${n1(R(4, w - 4))}" cy="${n1(R() < 0.6 ? R(-15, -8) : h + R(8, 27))}" r="${n1(R(0.6, 1.5))}" fill="#f2fbff" opacity="${n1(R(0.5, 0.95))}"/>`;
+        return `<defs>${grad("r", 0, h, [[0, "#f3fcff"], [0.55, "#a9dff7"], [1, "#d9f4ff"]], 0, w * 0.4)}${grad("d", h - 1, h + 25, [[0, "#d8f4ff"], [0.35, "#9fdcf8", 0.92], [1, "#5fb9ea", 0.72]])}${grad("n", -9, 9, [[0, "#ffffff"], [0.6, "#eef8ff"], [1, "#a9cfe8"]])}${blur("i", 5)}${blur("g", 4)}${blur("k", 1.4)}<clipPath id="c">${box(w, h, 11)}</clipPath></defs>
+          <g filter="url(#g)" opacity=".45">${box(w, h, 11, 0, 'fill="none" stroke="#7fd0ff" stroke-width="5"')}</g><path d="${jag(0.4, 2.6)}" fill="url(#r)"/><path d="${drops.map(spike).join("")}" fill="url(#d)"/><path d="${shade}" fill="#2f8fc9" opacity=".34"/><path d="${shine}" fill="#fff" opacity=".85"/>
+          <path d="${jag(-2.1, -0.7)}" fill="${o.color}"/><g clip-path="url(#c)"><g filter="url(#i)">${box(w, h, 11, 0, 'fill="none" stroke="#8fd8ff" stroke-opacity=".6" stroke-width="8"')}</g><path d="${snow}" fill="#04131f" opacity=".5" transform="translate(0 2)" filter="url(#k)"/></g><path d="${snow}" fill="url(#n)"/>${Array.from({ length: Math.round(3 + w / 40) }, flake).join("")}`;
+      } },
+      slime: { name: "Szlam", out: [18, 18, 34, 18], gap: [6, 25], radius: 15, draw: (w, h, o, R) => {
+        const f = [R(0, 6), R(0, 6), R(0, 6)], rim = around(w, h, 15, 8), goo = (base, amp) => smooth(rim.map(([x, y, nx, ny], i) => { const d = base + amp * (Math.sin(i * 0.73 + f[0]) + 0.7 * Math.sin(i * 1.5 + f[1])); return [x + nx * d, y + ny * d]; }));
+        const drips = [];
+        for (let x = R(9, 20); x < w - 8;) { const a = R(2.8, 4.8), l = R() < 0.35 ? R(14, 25) : R(4, 11); drips.push([x, a, l]); x += a * 2 + R(6, 20); }
+        const drip = ([x, a, l]) => { const y = h + 1, e = y + l, n = a * 0.72; return `M${n1(x - a - 7)} ${n1(y)}C${n1(x - a - 1.5)} ${n1(y + 0.6)} ${n1(x - n)} ${n1(y + 2.5)} ${n1(x - n)} ${n1(y + Math.min(6, l * 0.5))}C${n1(x - n)} ${n1(e - a * 1.6)} ${n1(x - a)} ${n1(e - a * 1.2)} ${n1(x - a)} ${n1(e - a * 0.4)}A${n1(a)} ${n1(a)} 0 0 0 ${n1(x + a)} ${n1(e - a * 0.4)}C${n1(x + a)} ${n1(e - a * 1.2)} ${n1(x + n)} ${n1(e - a * 1.6)} ${n1(x + n)} ${n1(y + Math.min(6, l * 0.5))}C${n1(x + n)} ${n1(y + 2.5)} ${n1(x + a + 1.5)} ${n1(y + 0.6)} ${n1(x + a + 7)} ${n1(y)}V${n1(y - 5)}H${n1(x - a - 7)}Z`; };
+        const wet = drips.map(([x, a, l]) => `<ellipse cx="${n1(x - a * 0.36)}" cy="${n1(h + l - a * 0.5)}" rx="${n1(a * 0.24)}" ry="${n1(a * 0.44)}" fill="#fff" opacity=".85"/>` + (l > 12 ? `<path d="M${n1(x - a * 0.4)} ${n1(h + 4)}V${n1(h + l - a * 1.7)}" stroke="#f3ffd0" stroke-opacity=".65" stroke-width="1" stroke-linecap="round"/>` : "")).join("");
+        const long = drips.filter(d => d[2] > 13 && d[2] < 21).slice(0, 2).map(([x, a, l]) => `<ellipse cx="${n1(x)}" cy="${n1(h + l + 5.6)}" rx="1.5" ry="2.1" fill="url(#s)"/>`).join("");
+        return `<defs>${grad("s", -6, h + 27, [[0, "#d9ff66"], [0.35, "#8fe62a"], [0.75, "#54bd17"], [1, "#2f8a10"]])}${blur("g", 5)}${blur("k", 2)}${blur("t", 0.5)}<clipPath id="c">${box(w, h, 15, 1.5)}</clipPath></defs>
+          <g filter="url(#g)" opacity=".4"><path d="${goo(3, 1)}" fill="#7ee02a"/></g><path d="${goo(3.4, 1.3)}${drips.map(drip).join("")}" fill="#1f5f0a" transform="translate(0 .9)"/><path d="${goo(3.1, 1.3)}" fill="url(#s)"/><path d="${drips.map(drip).join("")}" fill="url(#s)"/>
+          <path d="${goo(-2.4, 1.1)}" fill="${o.color}"/><g clip-path="url(#c)"><path d="${goo(-1, 1.1)}" fill="none" stroke="#000" stroke-opacity=".55" stroke-width="3.4" filter="url(#k)"/></g>
+          <path d="${goo(-0.2, 1.2)}" fill="none" stroke="url(#s)" stroke-width="4.6"/><path d="${goo(1.6, 1.3)}" fill="none" stroke="#fbffe0" stroke-opacity=".8" stroke-width="1.1" stroke-linecap="round" stroke-dasharray="${n1(w * 0.3)} 7 5 ${n1(w * 0.5)} 14 ${n1(h)}" filter="url(#t)"/>${wet}${long}`;
+      } },
+      hearts: { name: "Serca", out: [22, 18, 20, 18], gap: [13, 11], radius: 18, draw: (w, h, o, R) => {
+        const one = (x, y, k, turn, op = 1) => `<g transform="translate(${n1(x)} ${n1(y)}) rotate(${n1(turn)}) scale(${n1(k * 100) / 100})" opacity="${op}"><path d="${HEART}" fill="url(#h)"/><path d="${HEART}" fill="none" stroke="#ffd3e2" stroke-opacity=".7" stroke-width=".8"/><ellipse cx="-4.6" cy="-4" rx="2.6" ry="1.7" transform="rotate(-38 -4.6 -4)" fill="#fff" opacity=".75"/></g>`;
+        const soft = Array.from({ length: Math.round(2 + w / 55) }, () => { const up = R() < 0.6; return one(R(14, w - 40), up ? R(-10, -3) : h + R(3, 9), R(0.16, 0.34), R(-28, 28), n1(R(0.45, 0.85))); }).join("");
+        const at = R() < 0.5 ? x => x : x => w - x, m = at(0) ? -1 : 1, k = R(0.85, 1.05), big = [at(w - 9), -4, k, 16 * m];
+        const gang = one(...big) + one(at(w - 27), R(-10, -7), R(0.42, 0.56), -14 * m) + one(at(w - 39), R(-4, -1), R(0.24, 0.34), 10 * m, 0.9) + one(at(4.5), h + 0.5, R(0.52, 0.68), -18 * m) + (w > 90 ? one(at(17), h + R(4, 7), R(0.3, 0.4), 12 * m) : "");
+        return `<defs><linearGradient id="h" x1=".3" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#ff9ac0"/><stop offset=".45" stop-color="#ff3d80"/><stop offset="1" stop-color="#c3124f"/></linearGradient>${grad("p", 0, h, [[0, "#ffb3cf"], [0.5, "#ff4f8b"], [1, "#ff9dc2"]], 0, w)}${blur("g", 5)}${blur("i", 5)}${blur("d", 1.6)}<clipPath id="c">${box(w, h, 18)}</clipPath></defs>
+          <g filter="url(#g)" opacity=".6">${box(w, h, 18, 0, 'fill="none" stroke="#ff4f8b" stroke-width="5"')}</g>${box(w, h, 18, 0, `fill="${o.color}"`)}<g clip-path="url(#c)"><g filter="url(#i)">${box(w, h, 18, 0, 'fill="none" stroke="#ff4f8b" stroke-opacity=".6" stroke-width="8"')}</g></g>${box(w, h, 18, 0.7, 'fill="none" stroke="url(#p)" stroke-width="1.5"')}
+          ${soft}<g filter="url(#d)" opacity=".45" transform="translate(0 1.6)"><path d="${HEART}" transform="translate(${n1(big[0])} -4) rotate(${n1(big[3])}) scale(${n1(k * 100) / 100})" fill="#30000f"/></g>${gang}`;
+      } }
+    };
+    const accentsOf = accent => [accent || "#34d399", accent ? mix(accent, "#ffffff", 0.45) : "#38bdf8"];
+    /** Rysunek ramki jako adres obrazka. */
+    function frameArt(id, w, h, o) {
+      const [t, r, b, l] = FRAMES[id].out, W = w + l + r, H = h + t + b;
+      const body = FRAMES[id].draw(w, h, { ...o, accents: accentsOf(o.accent) }, dice(o.seed || 1)).replace(/>\s+</g, "><");
+      return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="${-l} ${-t} ${W} ${H}">${body}</svg>`)}`;
+    }
+    return { FRAMES, frameArt };
+  })();
+  const frameLook = { in: null, out: null }; // ramki tej rozmowy: { id, side, color, accent }
+  const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  /** Style ramki. paint: selektor dymka, at(n): ten sam w n-tej klatce ognia. Sam rysunek wstawia paintFrame jako --wak-fr. */
+  const FRAME_VARS = ["", 1, 2, 3, 4, 5].map(n => "--wak-fr" + n);
+  for (const name of FRAME_VARS) try { CSS.registerProperty({ name, syntax: "*", inherits: false }); } catch (_) {} // długi rysunek nie przechodzi na wszystko w środku dymka
+  const FRAME_PSEUDO = FRAME_VARS.map(name => name + ":inherit").join(";");
+  function frameCss(id, paint, at) {
+    const f = FRAMES[id];
+    return [`${paint}{border-image:var(--wak-fr) 0 fill / 0 / ${f.out.map(v => v + "px").join(" ")} stretch;border-radius:${f.radius}px !important;box-shadow:none !important}`,
+      ...Array.from({ length: at && f.phases ? f.phases - 1 : 0 }, (_, i) => `${at(i + 1)}{border-image-source:var(--wak-fr${i + 1},var(--wak-fr))}`)];
   }
-  const FRAMES = {
-    cloud: { name: "Chmura", cut: [26, 26, 35, 26], out: [9, 9, 18, 9], gap: [9, 15], radius: 14, repeat: "round", draw: (c, a, side) => {
-      // Obłoczki różnej wielkości, a w rogu dwa małe jak przy myśleniu.
-      const puffs = [[13.5, 14.5, 13], [39, 14.5, 13], [61, 14.5, 10], [83.5, 14.5, 13], [13.5, 39, 13], [83.5, 39, 13], [13.5, 64.5, 13], [36, 64, 10], [58, 64.5, 13], [83.5, 64.5, 13]];
-      const small = side === "in" ? [[7, 81, 4], [2.6, 87.4, 2.2]] : [[90, 81, 4], [94.4, 87.4, 2.2]];
-      const dark = luminance(c) < 0.06, edge = mix(c, "#ffffff", dark ? 0.72 : 0.84), line = mix(c, "#ffffff", dark ? 0.32 : 0.45);
-      const puff = (list, less, fill) => list.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r - less}" fill="${fill}"/>`).join("");
-      return [svgUrl(97, 90, `<defs><radialGradient id="p"><stop offset=".45" stop-color="${c}"/><stop offset="1" stop-color="${edge}"/></radialGradient></defs>${puff([...puffs, ...small], 0, line)}${puff(puffs, 1.3, "url(#p)")}${puff(small, 1.3, edge)}<rect x="9" y="9" width="79" height="60" rx="10" fill="${c}"/>`)];
-    } },
-    fire: { name: "Ogień", cut: [28, 14, 10, 14], out: [24, 8, 4, 8], gap: [21, 5], radius: 12, repeat: "round stretch", shadow: "inset 0 0 0 1.5px #ff7a18,0 0 12px rgba(255,96,0,.6)", draw: () => [flames(0), flames(1)] },
-    neon: { name: "Neon", cut: [26, 26, 26, 26], out: [8, 8, 8, 8], gap: [6, 6], radius: 18, repeat: "stretch", draw: (c, a) => {
-      const ring = (w, o) => `<rect x="8" y="8" width="80" height="80" rx="18" fill="none" stroke="url(#g)" stroke-width="${w}" stroke-opacity="${o}"/>`;
-      return [svgUrl(96, 96, `<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="8" y1="8" x2="88" y2="88"><stop offset="0" stop-color="${a[0]}"/><stop offset="1" stop-color="${a[1]}"/></linearGradient></defs>${ring(14, .07)}${ring(10, .12)}${ring(6, .25)}${ring(2, 1)}`)];
-    } },
-    ice: { name: "Lód", cut: [16, 14, 26, 14], out: [7, 4, 20, 4], gap: [7, 18], radius: 10, repeat: "round stretch", shadow: "inset 0 0 0 1.5px #a5e8ff,0 0 9px rgba(125,211,252,.45)", draw: () => {
-      const drip = (x, w, h) => `M${x - w / 2} 62C${x - w / 2} 66 ${x - w * .16} ${62 + h * .5} ${x} ${62 + h}C${x + w * .16} ${62 + h * .5} ${x + w / 2} 66 ${x + w / 2} 62Z`;
-      const list = [[9, 9, 11], [18, 9, 18], [27, 9, 10], [36, 9, 15], [45, 9, 9], [54, 9, 19], [63, 9, 12], [72, 9, 16], [81, 9, 9]];
-      return [svgUrl(90, 82, `<defs><linearGradient id="i" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e8fbff"/><stop offset="1" stop-color="#57c4f5" stop-opacity=".85"/></linearGradient></defs>` +
-        `<path fill="url(#i)" d="${list.map(d => drip(...d)).join("")}"/><path fill="#fff" fill-opacity=".8" d="${list.map(([x, w, h]) => `M${x - 2.4} 62L${x - .8} ${62 + h * .55}L${x - .6} 62Z`).join("")}"/>` +
-        `<path fill="#f4fdff" d="M4 12C2 5 9 2 14 4C18 0 26 1 29 4C34 1 41 1 45 4C50 0 57 1 60 4C65 1 73 0 76 4C82 1 89 6 86 12C82 9 79 11 76 10C70 13 65 9 60 10C55 13 50 9 45 10C40 13 34 9 29 10C24 13 19 9 14 10C10 10 7 9 4 12Z"/>`)];
-    } },
-    slime: { name: "Szlam", cut: [16, 14, 30, 14], out: [5, 4, 22, 4], gap: [5, 20], radius: 14, repeat: "round stretch", shadow: "inset 0 0 0 1.5px #7ee02a,0 0 9px rgba(126,224,42,.4)", draw: () => {
-      const drips = [[7, 9, 8], [18, 8, 17], [29, 10, 6], [40, 8, 13], [51, 9, 20], [62, 10, 7], [73, 8, 15], [83, 9, 9]];
-      const body = "M0 55" + "H90V60" + drips.slice().reverse().map(([x, w, h]) => `Q${x + w / 2 + .5} 60 ${x + w / 2} ${62}V${60 + h - w / 2}A${w / 2} ${w / 2} 0 0 1 ${x - w / 2} ${60 + h - w / 2}V62Q${x - w / 2 - .5} 60 ${x - w / 2 - 1} 60`).join("") + "H0Z";
-      return [svgUrl(90, 84, `<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a6f04a"/><stop offset="1" stop-color="#4fae12"/></linearGradient></defs><path fill="url(#s)" d="${body.replace("M0 55", "M0 57").replace("H90V60", "H90V60")}"/>` +
-        `<path stroke="#efffd0" stroke-opacity=".85" stroke-width="1.6" stroke-linecap="round" fill="none" d="${drips.filter(d => d[2] > 10).map(([x, w, h]) => `M${x - 1.8} 62V${60 + h - w / 2}`).join("")}"/>` +
-        `<path fill="#7ee02a" d="M2 11C2 4 10 3 16 5H74C80 3 88 4 88 11C84 7 80 8 74 8H16C10 8 6 7 2 11Z"/>`)];
-    } },
-    hearts: { name: "Serca", cut: [26, 26, 26, 26], out: [13, 13, 15, 13], gap: [11, 12], radius: 18, repeat: "space", shadow: "inset 0 0 0 1.5px #ff6fa5,0 0 9px rgba(255,90,150,.4)", draw: () => {
-      const heart = (x, y, k, turn, fill) => `<path transform="translate(${x} ${y}) rotate(${turn}) scale(${k})" fill="${fill}" stroke="#fff" stroke-opacity=".55" stroke-width=".9" d="${HEART}"/>`;
-      return [svgUrl(112, 78, heart(13, 6, 1.05, -18, "#ff3d7f") + heart(98, 8, .62, 16, "#ff9cc2") + heart(14, 61, .62, 12, "#ff9cc2") + heart(100, 59, 1.05, 14, "#ff3d7f") + heart(42, 9, .42, -10, "#ff6fa5") + heart(70, 60, .42, 12, "#ff6fa5"))];
-    } }
-  };
-  const frameArt = (id, side, color, accent) => FRAMES[id].draw(color, [accent || "#34d399", accent ? mix(accent, "#ffffff", 0.45) : "#38bdf8"], side);
-  /** Style ramki. paint: selektor elementu, na którym narysowany jest dymek, phase: ten sam w drugiej klatce ognia. */
-  function frameCss(id, side, paint, color, accent, phase) {
-    const f = FRAMES[id], [t, r, b, l] = f.cut, art = frameArt(id, side, color, accent);
-    return [`${paint}{border-image:${art[0]} ${t} ${r} ${b} ${l} / ${t}px ${r}px ${b}px ${l}px / ${f.out.map(v => v + "px").join(" ")} ${f.repeat};border-radius:${f.radius}px !important;box-shadow:${f.shadow || "none"} !important}`,
-      ...(art[1] && phase ? [`${phase}{border-image-source:${art[1]}}`] : [])];
+  const hash = text => Array.from(text || "").reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7);
+  /** Wstawia rysunek na wymiar dymka. Ogień dostaje dodatkowo gotowe obrazki kolejnych klatek, bo rysowanie ich na żywo męczyłoby telefon. */
+  const painted = new WeakMap(), burning = new Set();
+  function wipeFrame(el) {
+    const old = painted.get(el);
+    if (!old) return;
+    old.gone = true;
+    el.removeAttribute("data-wak-th-flame");
+    old.urls.forEach(url => URL.revokeObjectURL(url));
+    painted.delete(el);
+    burning.delete(el);
+    waiting.delete(el);
+    for (const name of FRAME_VARS) el.style.removeProperty(name);
+  }
+  function paintFrame(el, look, seed, still) {
+    const w = el.offsetWidth, h = el.offsetHeight;
+    if (!look || w < 20 || h < 14) { if (!look) wipeFrame(el); return; }
+    const key = [look.id, look.side, w, h, look.color, look.accent || ""].join(), old = painted.get(el);
+    if (old?.key === key && el.style.getPropertyValue("--wak-fr")) return;
+    wipeFrame(el);
+    const mine = { key, urls: [], gone: false }, art = (phase, part) => frameArt(look.id, w, h, { ...look, seed, phase, part });
+    painted.set(el, mine);
+    el.style.setProperty("--wak-fr", `url("${art(0)}")`);
+    const { phases, out } = FRAMES[look.id];
+    if (!phases || still || calm?.matches) return;
+    mine.burn = () => ignite(el, mine, art, w + out[1] + out[3], h + out[0] + out[2], phases);
+    clearTimeout(igniteWait);
+    igniteWait = setTimeout(igniteNext, 220); // przewijanie ma pierwszeństwo
+    waiting.add(el);
+  }
+  /** Klatki powstają po kolei i tylko dla dymków, które widać. */
+  const waiting = new Set();
+  let igniteWait = 0, igniting = false;
+  const seenNow = el => { const at = el.getBoundingClientRect(); return el.isConnected && at.bottom > -40 && at.top < innerHeight + 40 && at.width > 0; };
+  async function igniteNext() {
+    if (igniting) return;
+    igniting = true;
+    for (const el of [...waiting]) {
+      const mine = painted.get(el);
+      if (!mine?.burn || mine.warm) { waiting.delete(el); continue; }
+      if (document.hidden || !seenNow(el)) continue; // wróci, gdy dymek się pokaże
+      waiting.delete(el);
+      try { await mine.burn(); } catch (_) {} // zostaje nieruchomy ogień
+    }
+    igniting = false;
+    burn();
+    if ([...waiting].some(seenNow)) igniteSoon();
+  }
+  async function ignite(el, mine, art, W, H, phases) {
+    const k = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(3e5 / (W * H))), warm = [];
+    const load = async src => { const pic = new Image(); pic.src = src; await pic.decode(); return pic; }, back = await load(art(0, "back"));
+    for (let i = 0; i < phases && !mine.gone; i++) {
+      const front = await load(art(i, "front"));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(W * k); canvas.height = Math.round(H * k);
+      const ctx = canvas.getContext("2d");
+      for (const pic of [back, front]) ctx.drawImage(pic, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise(ok => canvas.toBlob(ok));
+      if (!blob || mine.gone) return;
+      const url = URL.createObjectURL(blob), ready = new Image();
+      mine.urls.push(url);
+      ready.src = url;
+      await ready.decode(); // bez tego pierwsza podmiana klatki mogłaby mignąć
+      warm.push(ready);
+    }
+    if (mine.gone) return;
+    mine.warm = warm;
+    mine.urls.forEach((url, i) => el.style.setProperty("--wak-fr" + (i || ""), `url("${url}")`));
+    burning.add(el);
   }
 
   /** "mix": każda rozmowa dostaje swoją ramkę, zawsze tę samą. key to skrót identyfikatora rozmowy. */
   const MIX = "mix";
   function frameOf(t, side, key) {
     const id = t[side + "Frame"], names = Object.keys(FRAMES);
-    return id === MIX ? names[Array.from(key || "").reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % names.length] : id;
+    return id === MIX ? names[hash(key) % names.length] : id;
   }
   const DEFAULTS = Object.freeze({
     ...Object.fromEntries(ICON_KEYS.map(k => [k, null])), lock: true, wall: null, dim: 20,
@@ -776,13 +927,14 @@
     }
     for (const side of ["in", "out"]) {
       const id = frameOf(t, side, host ? chatNow : activeKey);
+      frameLook[side] = id ? { id, side, color: t[side] || seen[side] || COLORS[side].base, accent: t.accent } : null;
       if (!id) continue;
-      const own = `[data-wak-th-b="${side}"]`, f = FRAMES[id], color = t[side] || seen[side] || COLORS[side].base;
-      const paint = at => [`${own}:not([data-wak-th-k="before"],[data-wak-th-k="after"])`, `${own}[data-wak-th-k="before"]::before`, `${own}[data-wak-th-k="after"]::after`].map(q => `${at} ${q}`).join();
-      rules.push(...frameCss(id, side, paint(on), color, t.accent, paint(on + "[data-wak-th-flame]")),
+      const own = `[data-wak-th-b="${side}"]`, f = FRAMES[id];
+      rules.push(`${on} ${own}[data-wak-th-k="before"]::before,${on} ${own}[data-wak-th-k="after"]::after{${FRAME_PSEUDO}}`);
+      const paint = (at, more = "") => [`${own}${more}:not([data-wak-th-k="before"],[data-wak-th-k="after"])`, `${own}${more}[data-wak-th-k="before"]::before`, `${own}${more}[data-wak-th-k="after"]::after`].map(q => `${at} ${q}`).join();
+      rules.push(...frameCss(id, paint(on), n => paint(on, `[data-wak-th-flame="${n}"]`)),
         `${on} ${own}[data-wak-th-corner]{border-radius:${f.radius}px !important}`, `${on} [data-wak-th-tail="${side}"]{visibility:hidden !important}`,
         `${on} [data-wak-th-row="${side}"]{padding-top:${f.gap[0]}px !important;padding-bottom:${f.gap[1]}px !important}`);
-      if (side === "in" && f.repeat !== "stretch") rules.push(`${on} [data-wak-th-typing][data-wak-th-b]{border-image-repeat:repeat !important}`); // za wąski na cały wzór
     }
     const family = FONTS[t.font][1];
     if (family) rules.push(`${on} :is(#app,#wak-bottom-nav),${on} :is(#app,#wak-bottom-nav) :not(code,pre,code *,pre *){font-family:${family} !important}`);
@@ -836,31 +988,75 @@
     if (style.textContent !== css) keepBottom(() => { style.textContent = css; });
     root.classList.toggle("wak-th-on", !!css);
     if (css) mark();
-    burn();
+    drawFrames();
   }
   /** Ramki zajmują trochę miejsca, więc rozmowa stojąca na końcu ma na nim zostać. */
-  function keepBottom(change) {
-    let box = Array.from(document.querySelectorAll('#main [data-wak-th-row], #main .message-in, #main .message-out')).at(-1)?.parentElement;
+  let scroller = null;
+  function chatScroller() {
+    const row = Array.from(document.querySelectorAll('#main [data-wak-th-row], #main .message-in, #main .message-out')).at(-1);
+    if (row && scroller?.isConnected && scroller.contains(row)) return scroller;
+    let box = row?.parentElement;
     while (box && box.id !== "main" && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
-    const end = box && box.id !== "main" && box.scrollTop > 0 && box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    return scroller = box && box.id !== "main" ? box : null;
+  }
+  function keepBottom(change) {
+    const box = chatScroller(), end = box && box.scrollTop > 0 && box.scrollHeight - box.scrollTop - box.clientHeight < 40;
     change();
     if (end && box.scrollHeight - box.scrollTop - box.clientHeight > 1) box.scrollTop = box.scrollHeight;
   }
-  /** Ogień ma dwie klatki. Rusza się tylko w widocznej rozmowie, a przy słabej baterii stoi. */
-  let flame = 0;
-  const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  /** Ogień rusza się tylko, gdy go widać, a przy słabej baterii stoi. */
+  let flame = 0, flameAt = 0;
   function burn() {
-    const t = host ? draft : current(), want = (["in", "out"].some(side => frameOf(t, side, host ? chatNow : activeKey) === "fire") || !!host && sampleFrame("in") === "fire") && !document.hidden && !calm?.matches;
+    const want = burning.size > 0 && !document.hidden;
     if (want === !!flame) return;
     clearInterval(flame);
     flame = want ? setInterval(() => {
-      if (!host && !root.classList.contains("wak-mode-chat") || t.liveSave && window.__wakLive?.state?.().low) return;
-      root.toggleAttribute("data-wak-th-flame");
-      sample?.toggleAttribute("data-flame", root.hasAttribute("data-wak-th-flame"));
-    }, 260) : 0;
-    if (!want) root.removeAttribute("data-wak-th-flame");
+      if (!burning.size) { burn(); return; }
+      if (!host && !root.classList.contains("wak-mode-chat") || (host ? draft : current()).liveSave && window.__wakLive?.state?.().low) return;
+      flameAt = (flameAt + 1) % FRAMES.fire.phases;
+      for (const el of burning) if (seenNow(el)) el.setAttribute("data-wak-th-flame", flameAt);
+    }, 115) : 0;
   }
-  document.addEventListener("visibilitychange", burn);
+  /** Dymki blisko ekranu mają rysunek, dalsze czekają. Zmiana wielkości (zdjęcie, tłumaczenie) rysuje ramkę od nowa. */
+  const near = new Set();
+  let frameKnown = new WeakSet(), frameNear = null, frameRoot = null;
+  const frameSide = el => frameLook[el.getAttribute("data-wak-th-b")] || null;
+  const frameSeed = el => hash(el.closest("[data-id]")?.getAttribute("data-id") || "pisze");
+  const drawFrame = el => paintFrame(el, frameSide(el), frameSeed(el));
+  /** Margines liczy się tylko względem tego, co się przewija, dlatego obserwator pilnuje listy wiadomości, a nie okna. */
+  function watchNear(box) {
+    frameNear?.disconnect();
+    frameSize.disconnect();
+    frameKnown = new WeakSet();
+    frameRoot = box;
+    frameNear = new IntersectionObserver(list => {
+      for (const e of list) if (e.isIntersecting) { near.add(e.target); drawFrame(e.target); } else { near.delete(e.target); wipeFrame(e.target); }
+      burn();
+    }, { root: box, rootMargin: "600px 0px" });
+  }
+  const frameSize = new ResizeObserver(list => { for (const e of list) if (near.has(e.target)) drawFrame(e.target); burn(); });
+  function drawFrames() {
+    if (!frameLook.in && !frameLook.out) {
+      if (frameNear) { near.forEach(wipeFrame); near.clear(); frameNear.disconnect(); frameSize.disconnect(); frameNear = null; burn(); }
+      return;
+    }
+    const box = chatScroller();
+    if (!frameNear || box !== frameRoot) watchNear(box);
+    const view = box?.getBoundingClientRect() || { top: 0, bottom: innerHeight };
+    for (const el of document.querySelectorAll("#main [data-wak-th-b]")) {
+      if (frameKnown.has(el)) continue;
+      frameKnown.add(el);
+      const at = el.getBoundingClientRect();
+      if (at.bottom > view.top - 600 && at.top < view.bottom + 600) near.add(el); // nowy dymek ma ramkę od pierwszej klatki
+      frameNear.observe(el);
+      frameSize.observe(el);
+    }
+    near.forEach(drawFrame);
+    burn();
+  }
+  const igniteSoon = () => { if (!waiting.size) return; clearTimeout(igniteWait); igniteWait = setTimeout(igniteNext, 220); };
+  document.addEventListener("scroll", igniteSoon, { capture: true, passive: true });
+  document.addEventListener("visibilitychange", () => { burn(); igniteSoon(); });
 
   // ------------------------------- oznaczanie dymków i tła (bez czytania treści)
   // Budowa dymka zmienia się między wersjami WhatsAppa, więc szukamy warstwy, która go
@@ -1382,6 +1578,7 @@
     const { inFrame, outFrame } = host ? draft : current(), fresh = (inFrame || outFrame) && rows.some(row => !row.hasAttribute("data-wak-th-row") && (tries.get(row) || 0) < 4);
     const all = () => { rows.forEach(markBubble); markTyping(main); };
     if (fresh || inFrame) keepBottom(all); else all();
+    if (inFrame || outFrame) drawFrames();
     if ((host ? draft : current()).quote) {
       rows.forEach(row => markQuote(row));
       const foot = main.querySelector("footer"), above = foot?.previousElementSibling; // cytat nad polem pisania
@@ -1578,8 +1775,8 @@
     .reply{display:none;min-width:150px}.sample[data-quote] .reply{display:block}.sample[data-quote] :is(.voice,.early){display:none}
     .cite{border-left:4px solid var(--quote);background:rgba(0,0,0,.2);border-radius:7px;padding:4px 9px;margin:-2px -5px 4px;font-size:13px}.cite b{display:block;color:var(--quote);font-weight:500}.cite span{opacity:.7}
     .frames{display:flex;gap:8px;overflow-x:auto;margin:4px 0 12px;padding-bottom:4px}
-    .frames button{flex:none;width:94px;height:112px;border-radius:14px;background:#0d1520;border:2px solid transparent;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;font-size:13.5px}
-    .frames [aria-pressed=true]{border-color:#7dd3fc}.frames i{font-style:normal;width:58px;height:30px;margin-top:29px;border-radius:9px;background:var(--b);color:var(--bt);display:grid;place-items:center;font-size:14px}.frames span{margin-bottom:6px}
+    .frames button{flex:none;width:94px;height:120px;border-radius:14px;background:#0d1520;border:2px solid transparent;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;font-size:13.5px}
+    .frames [aria-pressed=true]{border-color:#7dd3fc}.frames i{font-style:normal;width:58px;height:30px;margin-top:36px;border-radius:9px;background:var(--b);color:var(--bt);display:grid;place-items:center;font-size:14px}.frames span{margin-bottom:6px}
     .people .row{min-height:52px}.people input{width:100%;box-sizing:border-box;margin:4px 0 8px}
     .voice{display:flex;align-items:center;gap:9px}
     .voice i{height:4px;width:96px;border-radius:2px;background:linear-gradient(90deg,var(--accent) 45%,rgba(140,150,160,.55) 45%)}
@@ -1675,6 +1872,7 @@
     draft = { ...current() };
     apply(draft);
     window.__wakLive?.preview(null, null);
+    sample.querySelectorAll(".msg").forEach(wipeFrame);
     host.remove();
     host = shadow = sample = sheet = null;
     unlockTimer = setTimeout(unlockInputs, 700); // dopiero po spóźnionym powrocie WhatsAppa do pola
@@ -1706,7 +1904,7 @@
     root.classList.add("wak-theme-open");
     sample = buildSample();
     sheet = make("section", { class: "sheet", "aria-label": "Theme Studio" });
-    shadow.append(make("style", {}, UI_CSS), make("style", { id: "thumb-css" }), make("style", { id: "frame-css" }), sample, sheet);
+    shadow.append(make("style", {}, UI_CSS), make("style", {}, Object.keys(FRAMES).flatMap(k => frameCss(k, `.frames .in-${k},.frames .out-${k}`)).join("\n")), make("style", { id: "frame-css" }), sample, sheet);
     updateSample([]);
     render();
     return true;
@@ -1813,13 +2011,17 @@
     }
     // Te same style wpisane drugi raz wczytywałyby rysunki od nowa i ramki by mignęły.
     const write = (id, css) => { const el = shadow.getElementById(id); if (el.textContent !== css) el.textContent = css; };
-    write("thumb-css", ["in", "out"].flatMap(side => Object.keys(FRAMES).flatMap(k => frameCss(k, side, `.frames .${side}-${k}`, v(side), draft.accent))).join("\n"));
     write("frame-css", ["in", "out"].flatMap(side => {
       const id = sampleFrame(side);
-      return id ? [...frameCss(id, side, `.msg.${side}`, v(side), draft.accent, `.sample[data-flame] .msg.${side}`), `.msg.${side}{margin:${FRAMES[id].gap[0] - 2}px 0 ${FRAMES[id].gap[1] - 2}px}`, `.msg.${side}.tail::before{display:none}.msg.${side}.hit{outline:none}`] : [];
+      return id ? [...frameCss(id, `.msg.${side}`, n => `.msg.${side}[data-wak-th-flame="${n}"]`), `.msg.${side}{margin:${FRAMES[id].gap[0] - 3}px 0 ${FRAMES[id].gap[1] - 3}px}`, `.msg.${side}.tail::before{display:none}.msg.${side}.hit{outline:none}`] : [];
     }).join("\n"));
-    burn();
     sample.toggleAttribute("data-quote", tab === "bubbles");
+    sample.querySelectorAll(".msg").forEach((el, i) => {
+      const side = el.classList.contains("in") ? "in" : "out", id = sampleFrame(side);
+      paintFrame(el, id && { id, side, color: v(side), accent: draft.accent }, 41 + i * 97);
+    });
+    paintThumbs();
+    burn();
     sample.querySelector(".title").textContent = scope === "chat" ? chatName : "Przykładowy czat";
     peekLive();
     point(changed);
@@ -2078,6 +2280,15 @@
         row.querySelectorAll("button").forEach((b, i) => b.setAttribute("aria-pressed", String(chosen() === list[i][0])));
       } }, make("i", { class: `${side}-${id || "none"}` }, id === MIX ? "🎲" : "Aa"), make("span", {}, name))));
     return row;
+  }
+  /** Miniatury są nieruchome i przemalowują się tylko po zmianie koloru dymka. */
+  function paintThumbs() {
+    if (!sheet) return;
+    const real = effective(draft);
+    for (const el of sheet.querySelectorAll(".frames i")) {
+      const [side, id] = el.className.split("-");
+      if (FRAMES[id]) paintFrame(el, { id, side, color: real[side] || seen[side] || COLORS[side].base, accent: draft.accent }, 5, true);
+    }
   }
   const ALL_FRAMES = Object.entries(FRAMES).map(([id, f]) => [id, f.name]);
   function framesView() {

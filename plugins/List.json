@@ -182,9 +182,9 @@
     "optional": true,
     "enabled": true,
     "icon": "🎨",
-    "version": "2.8",
+    "version": "2.9",
     "uses": "Zapisuje w telefonie Twój wygląd, tapety i ikonki.",
-    "changes": "Ramki dla osób i opcja „Każdy inna”, wyraźniejsza chmura, podgląd ramek bez zasłaniania."
+    "changes": "Ramki narysowane od nowa: prawdziwe płomienie, kłębiasta chmura, sople, szlam, neon i serca. Każdy dymek inny."
   },
   {
     "name": "Żywe tapety",
