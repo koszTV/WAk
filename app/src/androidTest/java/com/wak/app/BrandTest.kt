@@ -93,13 +93,17 @@ class BrandTest {
         return shown
     }
 
-    /** The penguin sits above the list; the floating one is hidden all the time and returns when there is no button. */
-    @Test fun penguinAboveTheList() {
+    private fun openList() {
         js("""(() => { document.querySelectorAll('body > div').forEach(d => { if (!String(d.id).startsWith('wak')) d.remove(); });
             const svg = '<svg width="24" height="24" viewBox="0 0 24 24"><path fill="currentColor" d="M10 3h4v4h-4z"/></svg>', b = l => '<button aria-label="' + l + '" style="width:40px;height:40px;border:0;background:none;color:#fff">' + svg + '</button>';
             const app = document.createElement('div'); app.id = 'app'; app.innerHTML = '<div id="side" style="position:fixed;inset:0;background:#000"><header style="display:flex;height:60px;align-items:center"><h1 style="flex:1">WhatsApp</h1><div style="display:flex">' + b('Menu') + b('Nowy czat') + '</div></header><div id="pane-side"></div></div>';
             document.body.prepend(app); })()""")
         until(15, "button above the list") { js("document.getElementById('wak-hub-top')?.offsetWidth > 0") == "true" }
+    }
+
+    /** The penguin sits above the list; the floating one is hidden all the time and returns when there is no button. */
+    @Test fun penguinAboveTheList() {
+        openList()
         SystemClock.sleep(2500L)
         repeat(24) { assertFalse("floating penguin came back after ${it * 250} ms", floating()); SystemClock.sleep(250L) }
         picture("list")
@@ -251,9 +255,7 @@ class BrandTest {
 
     /** The dot on the penguin: counted by the app from the list of versions, gone after the update. */
     @Test fun penguinShowsUpdates() {
-        openMockChat()
-        js("document.getElementById('main').parentElement.remove()")
-        until(30, "penguin in the list") { js("!!document.getElementById('wak-hub-top')") == "true" }
+        openList()
         assertEquals("no list read yet", "0", js("WAk.packNews()"))
         fun <T> field(of: Any, name: String): T = @Suppress("UNCHECKED_CAST") (of.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(of) as T)
         val repository = field<PluginPackRepository>(activity, "packRepository"); val pack = field<PluginPack>(activity, "activePack")

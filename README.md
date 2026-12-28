@@ -274,6 +274,11 @@ The back arrow, the number pad and the circles **Nowa grupa / Nowy kontakt / Now
 
 **Quicker text.** The published speech files have no quick instructions on ARM. After the download the phone rewrites them once (`convert.h`, q5_0 to q4_0, q5_1 to q8_0) and deletes the original; files already on the phone are rewritten at the next use, without a new download. If that fails, the original is used. Measured on an ARM server with `scripts/speech-speed.py`, a 9 s message: "Dokładny" 25.9 s before, 7.9 s after, wrong words 8.3 % and 9.5 %; "Szybki" 6.4 s and 2.7 s, 19.3 % and 18.5 %. The first try rounded ties always the same way and produced nonsense; the emulator test compares the text with what was said, so it would catch that again.
 
+## WAk 1.3.1 — a dot when an update waits
+
+- `WAk.packNews()` tells the page how many updates wait in the Hub; `hub-button.js` then draws a blue dot on the penguin. The app reads only the signed list of versions, at most once in three hours and only while it is on the screen. No script is downloaded or changed until the user accepts it in the Hub. It is native because the page of WhatsApp allows no connection to GitHub.
+- Theme Studio 2.8 (script): frames around messages, also different for each person. The choice is stored under a digest of the chat, without names.
+
 ## WAk 1.3.0 — wallpapers that follow the phone
 
 - The only native change since 1.2.1 is `TiltSensor`: `WAk.tilt()` answers with the tilt from the gravity sensor, because the real WhatsApp page did not receive `deviceorientation` on a phone. No permission is needed, nothing is stored or sent, and the sensor runs only while a wallpaper is drawn.
