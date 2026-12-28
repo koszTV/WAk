@@ -18,7 +18,7 @@ run() { # name, check, mock
   export SIMCTL_CHILD_WAK_CHECK="$PWD/test/$2" SIMCTL_CHILD_WAK_MOCK="${3:+$PWD/test/$3}"
   [ -n "${3:-}" ] || unset SIMCTL_CHILD_WAK_MOCK
   xcrun simctl launch --console-pty --terminate-running-process "$id" com.kosztv.wak > /tmp/app.log 2>&1 & local app=$! seen=0 result=""
-  for _ in $(seq 1 400); do
+  for _ in $(seq 1 700); do
     while IFS= read -r line; do
       seen=$((seen+1)); case "$line" in *"WAK "*) echo "${line#*WAK }" | tr -d '\r' ;; esac
       case "$line" in

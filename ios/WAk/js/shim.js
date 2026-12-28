@@ -12,6 +12,7 @@
   const answer = name => Object.hasOwn(files, name) ? files[name] : "";
   window.WAk = {
     toast, hubTools: () => true, setOverlayOpen() {}, reload: () => location.reload(),
+    speechState: () => '{"supported":false,"ready":false}', // zamiana głosówek na tekst jest na razie tylko na Androidzie
     openManager: () => window.__wakOpenHub?.(),
     storeGet: name => answer(String(name)),
     storeSet: (name, value) => { if (!/^[a-z][a-z0-9-]{0,39}$/.test(name) || String(value).length > 9e6) return false; files[name] = String(value); post({ t: "store", name, value: String(value) }); return true; },

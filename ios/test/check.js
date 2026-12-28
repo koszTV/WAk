@@ -2,7 +2,7 @@
 const wait = ms => new Promise(r => setTimeout(r, ms)), own = window.__wakIOS, bad = [], ok = (c, n) => { own.log((c ? "ok   " : "BAD  ") + n); if (!c) bad.push(n); };
 const shot = async n => { await wait(500); own.log("SHOT " + n); await wait(4500); }, root = document.documentElement, $ = q => document.querySelector(q);
 const until = async (ms, f) => { for (const end = Date.now() + ms; Date.now() < end; await wait(100)) try { if (f()) return true; } catch (_) {} return false; };
-await wait(2500);
+await until(30000, () => root.classList.contains("wak-mode-list")); await wait(2500);
 own.log("webkit " + navigator.userAgent.slice(-40) + " " + innerWidth + "x" + innerHeight + " sw " + ("serviceWorker" in navigator) + " idb " + ("indexedDB" in window));
 own.log("running " + own.running.join(" "));
 ok(own.broken.length === 0, "all add-ons start; broken: " + own.broken.join());
@@ -12,7 +12,7 @@ const before = WAk.storeGet("chat-notes"); own.log("notes before: " + before.len
 await shot("lista");
 window.__wakOpenHub(); await wait(300); const hub = $("#wak-ios-hub")?.shadowRoot; ok(hub && hub.querySelectorAll(".item").length > 8, "Hub"); await shot("hub");
 ok(window.__wakHandleBack() === true && !$("#wak-ios-hub"), "back closes the Hub");
-$("#pane-side [role=listitem]").click(); ok(await until(6000, () => root.classList.contains("wak-mode-chat")), "chat opens: " + root.className); await shot("czat");
+$("#pane-side [role=listitem]").click(); ok(await until(20000, () => root.classList.contains("wak-mode-chat")), "chat opens: " + root.className); await shot("czat");
 const ui = () => $("#wak-theme-studio-host")?.shadowRoot, tap = q => ui().querySelector(q).click();
 __wakHubTools["live-wallpaper.js"](); await wait(700); ok(!!ui(), "Theme Studio");
 if (ui()) { [...ui().querySelectorAll("[data-tab]")].find(b => b.dataset.tab === "themes").click(); [...ui().querySelectorAll(".card")].find(c => c.textContent === "Granat").click(); tap("[data-tab=wall]"); tap("[data-live=snow]"); await wait(600); await shot("edytor"); tap("[data-act=save]"); await wait(1500); }

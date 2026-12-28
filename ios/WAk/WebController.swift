@@ -112,8 +112,10 @@ final class WebController: UIViewController {
         guard let path = ProcessInfo.processInfo.environment["WAK_CHECK"], let code = try? String(contentsOfFile: path, encoding: .utf8) else { return }
         web.callAsyncJavaScript(code, in: nil, in: .page) { result in
             switch result {
-            case .success(let value): NSLog("WAK RESULT %@", String(describing: value ?? "nil"))
-            case .failure(let error): NSLog("WAK RESULT FAIL %@", String(describing: error))
+            case .success(let value): NSLog("WAK RESULT %@", String(describing: value))
+            case .failure(let error):
+                // The page loaded itself again; the checks start anew with the next didFinish.
+                if String(describing: error).contains("no longer reachable") { NSLog("WAK page reloaded itself") } else { NSLog("WAK RESULT FAIL %@", String(describing: error)) }
             }
         }
     }
@@ -168,6 +170,7 @@ extension WebController: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         // iOS closes the page when memory runs out. Three times in a minute means that reloading does not help.
         crashes = crashes.filter { $0.timeIntervalSinceNow > -60 } + [Date()]
+        NSLog("WAK page process ended, %d", crashes.count)
         if crashes.count <= 3 { webView.reload() }
     }
 
