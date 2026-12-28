@@ -128,8 +128,10 @@
     cloud: { name: "Chmura", cut: [26, 26, 35, 26], out: [9, 9, 18, 9], gap: [9, 15], radius: 14, repeat: "round", draw: (c, a, side) => {
       // Obłoczki różnej wielkości, a w rogu dwa małe jak przy myśleniu.
       const puffs = [[13.5, 14.5, 13], [39, 14.5, 13], [61, 14.5, 10], [83.5, 14.5, 13], [13.5, 39, 13], [83.5, 39, 13], [13.5, 64.5, 13], [36, 64, 10], [58, 64.5, 13], [83.5, 64.5, 13]];
-      const small = side === "in" ? [[7, 81, 4], [2.6, 87.4, 2.2]] : [[90, 81, 4], [94.4, 87.4, 2.2]], all = (list, less) => list.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r - less}"/>`).join("");
-      return [svgUrl(97, 90, `<g fill="${mix(c, "#ffffff", 0.5)}">${all([...puffs, ...small], 0)}</g><g fill="${c}">${all([...puffs, ...small], 1.2)}<rect x="9" y="9" width="79" height="60" rx="10"/></g>`)];
+      const small = side === "in" ? [[7, 81, 4], [2.6, 87.4, 2.2]] : [[90, 81, 4], [94.4, 87.4, 2.2]];
+      const dark = luminance(c) < 0.06, edge = mix(c, "#ffffff", dark ? 0.72 : 0.84), line = mix(c, "#ffffff", dark ? 0.32 : 0.45);
+      const puff = (list, less, fill) => list.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r - less}" fill="${fill}"/>`).join("");
+      return [svgUrl(97, 90, `<defs><radialGradient id="p"><stop offset=".45" stop-color="${c}"/><stop offset="1" stop-color="${edge}"/></radialGradient></defs>${puff([...puffs, ...small], 0, line)}${puff(puffs, 1.3, "url(#p)")}${puff(small, 1.3, edge)}<rect x="9" y="9" width="79" height="60" rx="10" fill="${c}"/>`)];
     } },
     fire: { name: "Ogień", cut: [28, 14, 10, 14], out: [24, 8, 4, 8], gap: [21, 5], radius: 12, repeat: "round stretch", shadow: "inset 0 0 0 1.5px #ff7a18,0 0 12px rgba(255,96,0,.6)", draw: () => [flames(0), flames(1)] },
     neon: { name: "Neon", cut: [26, 26, 26, 26], out: [8, 8, 8, 8], gap: [6, 6], radius: 18, repeat: "stretch", draw: (c, a) => {
@@ -163,6 +165,12 @@
       ...(art[1] && phase ? [`${phase}{border-image-source:${art[1]}}`] : [])];
   }
 
+  /** "mix": każda rozmowa dostaje swoją ramkę, zawsze tę samą. key to skrót identyfikatora rozmowy. */
+  const MIX = "mix";
+  function frameOf(t, side, key) {
+    const id = t[side + "Frame"], names = Object.keys(FRAMES);
+    return id === MIX ? names[Array.from(key || "").reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % names.length] : id;
+  }
   const DEFAULTS = Object.freeze({
     ...Object.fromEntries(ICON_KEYS.map(k => [k, null])), lock: true, wall: null, dim: 20,
     live: null, livePower: 60, liveVoice: true, liveTilt: false, liveMove: 20, liveSave: true,
@@ -212,7 +220,7 @@
     if (raw.pattern === false) out.pattern = false;
     if (raw.lock === false) out.lock = false;
     if (Object.hasOwn(LIVE, raw.live)) out.live = raw.live;
-    for (const key of ["outFrame", "inFrame"]) if (Object.hasOwn(FRAMES, raw[key])) out[key] = raw[key];
+    for (const key of ["outFrame", "inFrame"]) if (Object.hasOwn(FRAMES, raw[key]) || key === "inFrame" && raw[key] === MIX) out[key] = raw[key];
     if (Number.isFinite(raw.liveMove)) out.liveMove = clamp(Math.round(raw.liveMove / 10) * 10, 0, 100);
     if (Number.isFinite(raw.livePower)) out.livePower = clamp(Math.round(raw.livePower / 10) * 10, 20, 100);
     if (raw.liveVoice === false) out.liveVoice = false;
@@ -308,12 +316,12 @@
   /** Wygląd zapisany dla otwartej rozmowy albo wspólny. */
   const current = () => lookOf(activeKey);
   function follow() {
-    if (!Object.keys(state.chats).length) return;
+    if (!Object.keys(state.chats).length && state.theme.inFrame !== MIX) return;
     const id = activeChat();
     if (!id || id === activeKey) return;
-    const before = JSON.stringify(current());
+    const look = () => JSON.stringify([current(), frameOf(current(), "in", activeKey)]), before = look();
     activeKey = id;
-    if (!host && JSON.stringify(current()) !== before) apply(current());
+    if (!host && look() !== before) apply(current());
   }
   let draft = { ...state.theme };
 
@@ -767,7 +775,7 @@
         `${on} [data-wak-th-b] .wak-media-el{border-radius:${Math.max(0, t.radius - 3)}px !important}`);
     }
     for (const side of ["in", "out"]) {
-      const id = t[side + "Frame"];
+      const id = frameOf(t, side, host ? chatNow : activeKey);
       if (!id) continue;
       const own = `[data-wak-th-b="${side}"]`, f = FRAMES[id], color = t[side] || seen[side] || COLORS[side].base;
       const paint = at => [`${own}:not([data-wak-th-k="before"],[data-wak-th-k="after"])`, `${own}[data-wak-th-k="before"]::before`, `${own}[data-wak-th-k="after"]::after`].map(q => `${at} ${q}`).join();
@@ -842,7 +850,7 @@
   let flame = 0;
   const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)");
   function burn() {
-    const t = host ? draft : current(), want = [t.outFrame, t.inFrame].includes("fire") && !document.hidden && !calm?.matches;
+    const t = host ? draft : current(), want = (["in", "out"].some(side => frameOf(t, side, host ? chatNow : activeKey) === "fire") || !!host && sampleFrame("in") === "fire") && !document.hidden && !calm?.matches;
     if (want === !!flame) return;
     clearInterval(flame);
     flame = want ? setInterval(() => {
@@ -1567,11 +1575,12 @@
     .msg.in.tail{border-top-left-radius:0}.msg.in.tail::before{left:-8px;clip-path:polygon(0 0,100% 0,100% 100%)}
     .msg.out.tail{border-top-right-radius:0}.msg.out.tail::before{right:-8px;clip-path:polygon(0 0,100% 0,0 100%)}
     .msg time{font-size:11px;opacity:.7;margin-left:9px;float:right;margin-top:5px}
-    .reply{display:none;min-width:150px}.sample[data-quote] .reply{display:block}.sample[data-quote] .voice{display:none}
+    .reply{display:none;min-width:150px}.sample[data-quote] .reply{display:block}.sample[data-quote] :is(.voice,.early){display:none}
     .cite{border-left:4px solid var(--quote);background:rgba(0,0,0,.2);border-radius:7px;padding:4px 9px;margin:-2px -5px 4px;font-size:13px}.cite b{display:block;color:var(--quote);font-weight:500}.cite span{opacity:.7}
     .frames{display:flex;gap:8px;overflow-x:auto;margin:4px 0 12px;padding-bottom:4px}
-    .frames button{flex:none;width:94px;height:92px;border-radius:14px;background:#0d1520;border:2px solid transparent;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;font-size:13.5px}
-    .frames [aria-pressed=true]{border-color:#7dd3fc}.frames i{font-style:normal;width:58px;height:30px;margin-top:27px;border-radius:9px;background:var(--b);color:var(--bt);display:grid;place-items:center;font-size:14px}.frames span{margin-bottom:5px}
+    .frames button{flex:none;width:94px;height:112px;border-radius:14px;background:#0d1520;border:2px solid transparent;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;font-size:13.5px}
+    .frames [aria-pressed=true]{border-color:#7dd3fc}.frames i{font-style:normal;width:58px;height:30px;margin-top:29px;border-radius:9px;background:var(--b);color:var(--bt);display:grid;place-items:center;font-size:14px}.frames span{margin-bottom:6px}
+    .people .row{min-height:52px}.people input{width:100%;box-sizing:border-box;margin:4px 0 8px}
     .voice{display:flex;align-items:center;gap:9px}
     .voice i{height:4px;width:96px;border-radius:2px;background:linear-gradient(90deg,var(--accent) 45%,rgba(140,150,160,.55) 45%)}
     .write{display:flex;align-items:center;gap:8px;padding:7px 12px 9px;flex:none;position:relative}
@@ -1658,7 +1667,11 @@
       toast(store() ? done : "Nie udało się zapisać wyglądu");
     } else if (dirty()) toast("Cofnięto niezapisane zmiany");
     scope = "all";
-    incoming = null;
+    incoming = person = null;
+    adding = false;
+    query = "";
+    const page = host;
+    host = null; follow(); host = page; // osoba mogła dostać ramkę w tym edytorze
     draft = { ...current() };
     apply(draft);
     window.__wakLive?.preview(null, null);
@@ -1693,7 +1706,7 @@
     root.classList.add("wak-theme-open");
     sample = buildSample();
     sheet = make("section", { class: "sheet", "aria-label": "Theme Studio" });
-    shadow.append(make("style", {}, UI_CSS), make("style", { id: "frame-css" }), sample, sheet);
+    shadow.append(make("style", {}, UI_CSS), make("style", { id: "thumb-css" }), make("style", { id: "frame-css" }), sample, sheet);
     updateSample([]);
     render();
     return true;
@@ -1741,9 +1754,9 @@
       make("div", { "data-screen": "chat" },
         box("bar", "bar", iconPart("back"), face("P"), box("who", "bar font", make("b", { class: "title" }, "Przykładowy czat"), make("small", {}, "Tylko podgląd, nic nie wysyła")),
           iconPart("note"), iconPart("video"), iconPart("call"), iconPart("more")),
-        box("talk", "chat pattern wall dim live livePower", say("in tail", "Hej, jak wygląda nowy motyw?", "19:52"), say("out tail", "Zobacz sam 🙂", "19:53"),
+        box("talk", "chat pattern wall dim live livePower", say("in tail early", "Hej, jak wygląda nowy motyw?", "19:52"), say("out tail early", "Zobacz sam 🙂", "19:53"),
           box("msg in voice", "in inFrame radius", glyph("play"), make("i", { "data-k": "accent" }), "0:14"),
-          box("msg in reply", "in inFrame radius font scale", make("div", { class: "cite", "data-k": "quote" }, make("b", {}, "Ty"), make("span", {}, "Zobacz sam 🙂")), "Ładny!", make("time", {}, "19:53")), say("out", "Tak będą wyglądać Twoje wiadomości, także te dłuższe.", "19:54")),
+          box("msg in reply tail", "in inFrame radius font scale", make("div", { class: "cite", "data-k": "quote" }, make("b", {}, "Ty"), make("span", {}, "Zobacz sam 🙂")), "Ładny!", make("time", {}, "19:53")), say("out", "Tak będą wyglądać Twoje wiadomości, także te dłuższe.", "19:54")),
         box("write", "chat", box("field", "surface", iconPart("attach"), iconPart("emoji"), make("span", {}, "Wpisz wiadomość"), iconPart("tpl")),
           make("div", { class: "round", "data-i": "mic", "data-k": "i_mic i_send send accent" }, glyph("mic")))),
       make("div", { "data-screen": "list" },
@@ -1766,11 +1779,11 @@
   function point(keys) {
     if (!sample || screen === "page") return;
     const list = [].concat(keys);
-    if (!list.length) return;
+    sample.querySelectorAll(".hit").forEach(el => el.classList.remove("hit"));
+    if (!list.length || list.every(k => /Frame$/.test(k))) { sample.querySelector(".tip").classList.remove("show"); return; } // ramkę widać od razu, obwódka i napis by ją zasłoniły
     const whole = list.length > 3;
     const other = !whole && !partsOf(list[0]).length && ["chat", "list", "calls"].find(s => sample.querySelector(`:scope > [data-screen="${s}"] [data-k~="${list[0]}"]`));
     if (other) setScreen(other);
-    sample.querySelectorAll(".hit").forEach(el => el.classList.remove("hit"));
     if (!whole) list.flatMap(partsOf).filter((el, _, all) => !all.some(o => o !== el && o.contains(el))).forEach(el => el.classList.add("hit"));
     const tip = sample.querySelector(".tip");
     tip.textContent = whole ? "Cały motyw" : "Zmieniasz: " + list.map(k => NAMES[k]).join(", ");
@@ -1798,12 +1811,15 @@
       el.classList.toggle("own", !!url);
       el.style.backgroundImage = url ? `url("${url}")` : "";
     }
-    shadow.getElementById("frame-css").textContent = ["in", "out"].flatMap(side => {
-      const id = draft[side + "Frame"], color = v(side), small = Object.keys(FRAMES).flatMap(k => frameCss(k, side, `.frames .${side}-${k}`, color, draft.accent));
-      if (!id) return small;
-      return [...small, ...frameCss(id, side, `.msg.${side}`, color, draft.accent, `.sample[data-flame] .msg.${side}`), `.msg.${side}{margin:${FRAMES[id].gap[0] - 2}px 0 ${FRAMES[id].gap[1] - 2}px}`, `.msg.${side}.tail::before{display:none}`];
-    }).join("\n");
-    sample.toggleAttribute("data-quote", tab === "bubbles" && scope === "all");
+    // Te same style wpisane drugi raz wczytywałyby rysunki od nowa i ramki by mignęły.
+    const write = (id, css) => { const el = shadow.getElementById(id); if (el.textContent !== css) el.textContent = css; };
+    write("thumb-css", ["in", "out"].flatMap(side => Object.keys(FRAMES).flatMap(k => frameCss(k, side, `.frames .${side}-${k}`, v(side), draft.accent))).join("\n"));
+    write("frame-css", ["in", "out"].flatMap(side => {
+      const id = sampleFrame(side);
+      return id ? [...frameCss(id, side, `.msg.${side}`, v(side), draft.accent, `.sample[data-flame] .msg.${side}`), `.msg.${side}{margin:${FRAMES[id].gap[0] - 2}px 0 ${FRAMES[id].gap[1] - 2}px}`, `.msg.${side}.tail::before{display:none}.msg.${side}.hit{outline:none}`] : [];
+    }).join("\n"));
+    burn();
+    sample.toggleAttribute("data-quote", tab === "bubbles");
     sample.querySelector(".title").textContent = scope === "chat" ? chatName : "Przykładowy czat";
     peekLive();
     point(changed);
@@ -2046,19 +2062,68 @@
     ]
   };
 
+  /** Osoba, której ramkę właśnie ustawiasz: { id, name }. Podgląd pokazuje wtedy jej ramkę. */
+  let person = null, adding = false, query = "";
+  const ownFrame = id => state.chats[id] && Object.hasOwn(state.chats[id], "inFrame");
+  function sampleFrame(side) {
+    if (side === "in" && person && scope === "all" && tab === "bubbles") return ownFrame(person.id) ? state.chats[person.id].inFrame : frameOf(draft, "in", person.id);
+    return frameOf(draft, side, chatNow || "wzór");
+  }
+  function frameRow(side, list, chosen, pick, label) {
+    const real = effective(draft), color = real[side] || seen[side] || COLORS[side].base;
+    const row = make("div", { class: "frames", role: "group", "aria-label": label, style: `--b:${color};--bt:${textOn(color)}` }, ...list.map(([id, name]) =>
+      make("button", { type: "button", "data-frame": `${side}-${id || "none"}`, "aria-pressed": String(chosen() === id), onclick: () => {
+        pick(id);
+        // Bez rysowania zakładki od nowa: lista zostaje na miejscu i nic nie miga.
+        row.querySelectorAll("button").forEach((b, i) => b.setAttribute("aria-pressed", String(chosen() === list[i][0])));
+      } }, make("i", { class: `${side}-${id || "none"}` }, id === MIX ? "🎲" : "Aa"), make("span", {}, name))));
+    return row;
+  }
+  const ALL_FRAMES = Object.entries(FRAMES).map(([id, f]) => [id, f.name]);
   function framesView() {
-    const real = effective(draft), rowOf = side => {
-      const key = side + "Frame", color = real[side] || seen[side] || COLORS[side].base;
-      return make("div", { class: "frames", role: "group", "aria-label": NAMES[key], style: `--b:${color};--bt:${textOn(color)}` }, ...[[null, { name: "Bez ramki" }], ...Object.entries(FRAMES)].map(([id, f]) =>
-        make("button", { type: "button", "data-frame": `${side}-${id || "none"}`, "aria-pressed": String(draft[key] === id), onclick: e => {
-          const at = e.currentTarget.parentElement.scrollLeft;
-          preview({ [key]: id }); render();
-          const list = sheet.querySelector(`[data-frame="${side}-none"]`)?.parentElement;
-          if (list) list.scrollLeft = at;
-        } }, make("i", { class: `${side}-${id || "none"}` }, "Aa"), make("span", {}, f.name))));
-    };
-    return [make("h3", {}, NAMES.outFrame), rowOf("out"), make("h3", {}, NAMES.inFrame), rowOf("in"),
+    const one = (side, list) => frameRow(side, list, () => draft[side + "Frame"], id => preview({ [side + "Frame"]: id }), NAMES[side + "Frame"]);
+    return [make("h3", {}, NAMES.outFrame), one("out", [[null, "Bez ramki"], ...ALL_FRAMES]),
+      make("h3", {}, NAMES.inFrame), one("in", [[null, "Bez ramki"], ...(scope === "all" ? [[MIX, "Każdy inna"]] : []), ...ALL_FRAMES]),
+      ...(scope === "all" ? peopleView() : []),
       make("p", { class: "note" }, "Ramki widzisz tylko Ty, na swoim telefonie. Chmura bierze kolor dymka, a neon kolor główny.")];
+  }
+  /** Rozmowy z listy WhatsAppa. Nazwy są tylko do pokazania; zapisuje się sam skrót identyfikatora i ramka. */
+  function people() {
+    try {
+      const list = chatList(), models = list?.getModelsArray?.() || list?._models || [];
+      return Array.from(models, chat => ({ id: chatId(chat), name: cleanName(chat.formattedTitle || chat.name || ""), t: Number(chat.t) || 0, kind: String(chat.id?.server || chat.id?._serialized || chat.id || "") }))
+        .filter(p => p.id && p.name && !/broadcast|newsletter/.test(p.kind)).sort((a, b) => b.t - a.t);
+    } catch (_) { return []; }
+  }
+  function setPersonFrame(id, frame) {
+    const { inFrame, ...rest } = state.chats[id] || {};
+    if (frame !== "same") rest.inFrame = frame;
+    if (Object.keys(rest).length) state.chats[id] = rest; else delete state.chats[id];
+    if (!store()) toast("Nie udało się zapisać ramki");
+    updateSample([]);
+  }
+  function peopleView() {
+    const all = people(), names = new Map(all.map(p => [p.id, p.name])), mine = Object.keys(state.chats).filter(ownFrame);
+    const open = id => { const on = person?.id !== id; person = on ? { id, name: names.get(id) || "Rozmowa" } : null; adding = false; query = ""; updateSample([]); render(); };
+    const rows = [...new Set([...mine, ...(person ? [person.id] : [])])].flatMap(id => {
+      const frame = ownFrame(id) ? state.chats[id].inFrame : "same", title = f => f === "same" ? "Jak u wszystkich" : f ? FRAMES[f]?.name || "Każdy inna" : "Bez ramki", text = make("small", {}, title(frame));
+      const row = make("button", { type: "button", class: "row", "data-person": id, "aria-expanded": String(person?.id === id), onclick: () => open(id) }, make("span", { class: "t" }, make("b", {}, names.get(id) || person?.id === id && person.name || "Rozmowa"), text), make("span", { "aria-hidden": "true" }, person?.id === id ? "▴" : "▾"));
+      if (person?.id !== id) return [row];
+      return [row, frameRow("in", [["same", "Jak wszyscy"], [null, "Bez ramki"], ...ALL_FRAMES], () => ownFrame(id) ? state.chats[id].inFrame : "same", f => { setPersonFrame(id, f); text.textContent = title(f); }, "Ramka: " + person.name)];
+    });
+    const found = make("div", {});
+    const fill = () => {
+      const q = query.trim().toLowerCase(), hits = all.filter(p => !mine.includes(p.id) && p.name.toLowerCase().includes(q)).slice(0, 25);
+      found.replaceChildren(...hits.map(p => make("button", { type: "button", class: "row", "data-pick": p.id, onclick: () => open(p.id) }, make("span", { class: "t" }, make("b", {}, p.name)))),
+        ...(hits.length ? [] : [make("p", { class: "note" }, "Nie ma takiej rozmowy.")]));
+    };
+    if (adding) fill();
+    return [make("h3", {}, "Ramki dla osób"), make("div", { class: "people" },
+      ...rows,
+      all.length ? make("button", { type: "button", class: "ghost", style: "width:100%;margin:6px 0", "data-act": "add-person", onclick: () => { adding = !adding; person = null; query = ""; updateSample([]); render(); } }, adding ? "Zamknij listę" : "Wybierz osobę")
+        : make("p", { class: "note" }, "Wejdź w rozmowę, otwórz edytor i wybierz u góry „Tylko: …”."),
+      ...(adding ? [make("input", { type: "text", placeholder: "Szukaj po nazwie", "aria-label": "Szukaj osoby", autocomplete: "off", spellcheck: false, oninput: e => { query = e.target.value; fill(); } }), found] : []),
+      rows.length || adding ? make("p", { class: "note" }, "Ramka osoby zapisuje się od razu i jest ważniejsza niż wspólna. Zmienia tylko jej wiadomości.") : null)];
   }
   function oldWallsView() {
     loadOldWalls();
@@ -2103,7 +2168,7 @@
       ...(chatNow ? [make("div", { class: "seg scope", role: "group", "aria-label": "Dla kogo" }, ...[["all", "Wszystkie rozmowy"], ["chat", "Tylko: " + chatName]].map(([key, title]) =>
         make("button", { type: "button", "data-scope": key, "aria-pressed": String(scope === key), onclick: () => setScope(key) }, title)))] : []),
       make("div", { class: "tabs", role: "tablist" }, ...TABS.filter(([key]) => scope === "all" || ["themes", "wall", "bubbles"].includes(key)).map(([key, title]) => make("button", { type: "button", role: "tab", "data-tab": key,
-        "aria-selected": String(tab === key), onclick: () => { tab = key; openColor = openIcon = ""; updateSample([]); render(); } }, title))),
+        "aria-selected": String(tab === key), onclick: () => { tab = key; openColor = openIcon = ""; person = null; adding = false; updateSample([]); render(); } }, title))),
       body,
       make("footer", {}, make("button", { type: "button", "data-act": "cancel", onclick: () => close(false) }, "Anuluj"),
         make("button", { type: "button", class: "save", "data-act": "save", onclick: () => close(true) }, "Zapisz")));

@@ -1043,6 +1043,10 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun hubTools(): Boolean = true
 
+        /** Updates that wait in the Hub; the penguin above the chats shows a dot. */
+        @JavascriptInterface
+        fun packNews(): Int = packRepository.waiting(activePack)
+
         /** Only shows a question; the user decides. */
         @JavascriptInterface
         fun offerCalls() {
@@ -1156,6 +1160,18 @@ class MainActivity : AppCompatActivity() {
         wakFeatures.onActivityResume()
         openPendingNotificationChat()
         if (notificationsReady()) webView.evaluateJavascript("window.__wakNotificationsV3?.scan?.()", null)
+        bgHandler.postDelayed(newsCheck, 15_000L)
+    }
+
+    /** At most once in three hours, and only while the app is on the screen. */
+    @Volatile private var newsAt = 0L
+    private val newsCheck = Runnable {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (isAppInBackground || (newsAt != 0L && now - newsAt < 3 * 3_600_000L)) return@Runnable
+        newsAt = now
+        Thread {
+            runCatching { packRepository.askForNews() }.onFailure { newsAt = now - 3 * 3_600_000L + 10 * 60_000L } // no internet: again in ten minutes
+        }.start()
     }
 
     override fun onStop() {
@@ -1166,6 +1182,7 @@ class MainActivity : AppCompatActivity() {
         tilt.visible(false)
         if (!isChangingConfigurations) KeepAliveService.setUiVisible(false)
         callAudioRoute?.release()
+        bgHandler.removeCallbacks(newsCheck)
         bgHandler.removeCallbacks(bgHeartbeatRunnable)
         bgHandler.post(bgHeartbeatRunnable)
         wakFeatures.onActivityStop()

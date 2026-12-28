@@ -14,6 +14,8 @@
     #${ID} svg{width:24px;height:24px;display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
     #${ID}[data-place="over"]{position:fixed;z-index:3}
     html:not(.wak-mode-list) #${ID}[data-place="over"],html.wak-tab-calls #${ID}[data-place="over"],html.wak-overlay-open #${ID}[data-place="over"],html.wak-prof-on #${ID}[data-place="over"]{display:none}
+    #${ID}[data-place="in"]{position:relative}
+    #${ID}[data-news]::after{content:"";position:absolute;right:4px;top:4px;width:9px;height:9px;border-radius:50%;background:#38bdf8;box-shadow:0 0 0 2px #0b141a,0 0 7px rgba(56,189,248,.8);pointer-events:none}
     #${ID}:active{opacity:.55}#${ID}:focus-visible{outline:2px solid #7dd3fc}`;
   (document.head || root).append(style);
 
@@ -87,7 +89,17 @@
   new MutationObserver(later).observe(root, { attributes: true, attributeFilter: ["class"] });
   window.addEventListener("wak-screen", scan);
   document.addEventListener("visibilitychange", signal);
-  setInterval(() => { scan(); signal(); }, 1000);
+  /** Niebieska kropka, gdy w Hubie czeka aktualizacja. Liczy ją aplikacja, od wersji 1.3.1. */
+  let beat = 0;
+  function news() {
+    if (!btn || typeof window.WAk.packNews !== "function") return;
+    let n = 0;
+    try { n = Number(window.WAk.packNews()) || 0; } catch (_) {}
+    if (btn.hasAttribute("data-news") === n > 0) return;
+    btn.toggleAttribute("data-news", n > 0);
+    btn.setAttribute("aria-label", n > 0 ? "Otwórz WAk Hub, są aktualizacje" : "Otwórz WAk Hub");
+  }
+  setInterval(() => { scan(); signal(); if (beat++ % 3 === 0) news(); }, 1000);
   Object.defineProperty(window, "__wakHubInList", { value: active });
   scan();
   signal();

@@ -145,8 +145,24 @@ internal class PluginPackRepository(private val context: Context) {
     @Volatile private var found: Pair<Long, PluginPack?>? = null
     fun recent(): PluginPack? = found?.takeIf { android.os.SystemClock.elapsedRealtime() - it.first < 30 * 60_000L }?.second
 
+    // ------------------------------------------------ the dot on the penguin
+    @Volatile private var index: PackIndex? = null
+    @Volatile private var counted: Triple<PackIndex, PluginPack, Int>? = null
+
+    /** Reads only the signed list of versions. No script is downloaded, so nothing new can run. */
+    fun askForNews() { index = fetchIndex() }
+
+    /** How many updates wait for what is on this phone, by the last list that was read. */
+    fun waiting(pack: PluginPack): Int {
+        val list = index ?: return 0
+        counted?.let { if (it.first === list && it.second === pack) return it.third }
+        return waiting(pack, list, apkVersion).also { counted = Triple(list, pack, it) }
+    }
+
+    private fun fetchIndex() = PackIndex.open(fetchBytes(INDEX, MAX_METADATA), PackIndex.ownCertificates(context))
+
     private fun fetchNew(): PluginPack? {
-        val index = PackIndex.open(fetchBytes(INDEX, MAX_METADATA), PackIndex.ownCertificates(context))
+        val index = fetchIndex().also { this.index = it }
         if (index.apk < apkVersion) return null // this APK already carries newer scripts
         index.requireFor(apkVersion, prefs.getLong("serial", 0L))
         val revision = index.revision
@@ -260,6 +276,14 @@ internal class PluginPackRepository(private val context: Context) {
         // Written only by the delivery job after all tests, signed with the key of the APK. It names the
         // revision of the scripts, so it does not matter on which branch they are developed.
         private const val INDEX = "https://raw.githubusercontent.com/koszTV/WAk/wak-packs/pack.json"
+        /** The basic scripts count as one. Add-ons that are not on the phone do not count: nobody has to install them. */
+        internal fun waiting(pack: PluginPack, index: PackIndex, apkVersion: Long): Int {
+            if (index.apk < apkVersion) return 0 // this APK already carries newer scripts
+            if (index.minApk > apkVersion) return 1 // the Hub then says that a new APK is needed
+            fun old(e: PackPlugin) = index.files[e.file]?.let { it != sha256(e.bytes) } == true
+            return pack.entries.count { it.optional && old(it) } + if (pack.base.any(::old)) 1 else 0
+        }
+
         internal fun savedForApk(saved: Long, current: Long) = saved == current
 
         private const val RAW = "https://raw.githubusercontent.com/koszTV/WAk"

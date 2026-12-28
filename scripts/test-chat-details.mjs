@@ -34,7 +34,7 @@ ${msg('last', 'out', '')}</div>
 <div id="spin"><div style="width:40px;height:40px;margin:0 auto;background:#333"><svg width="20" height="20"></svg></div></div></div>
 <footer><div contenteditable="true">pole</div></footer></div></div>
 <script>const wait = ms => new Promise(r => setTimeout(r, ms)), check = (ok, why) => { if (!ok) throw Error(why); }, $ = q => document.querySelector(q), css = (el, p, ps) => getComputedStyle(el, ps)[p];
-window.WAk = { toast() {}, hubTools: () => true };
+window.WAk = { toast() {}, hubTools: () => true }; const MODELS = [['Ola', '481@c.us', 5], ['Tata', '482@c.us', 9], ['Klasa', '483@g.us', 3], ['Kanał', '484@newsletter', 10]].map(([n, i, t]) => ({ id: { _serialized: i, server: i.split('@')[1] }, formattedTitle: n, t })); let active = MODELS[0]; window.require = n => n === 'WAWebCollections' ? { Chat: { getActive: () => active, getModelsArray: () => MODELS } } : null;
 const T = ${JSON.stringify(typing)}, KEY = 'wak_theme_studio_v1', BASE = { in: '#363533', out: '#000000', radius: 24 };
 localStorage.setItem(KEY, JSON.stringify({ v: 1, theme: START, saved: [], chats: {} }));</script>
 <script>try { ${plugin} } catch (e) { window.failed = e.message; }</script>
@@ -77,6 +77,14 @@ localStorage.setItem(KEY, JSON.stringify({ v: 1, theme: START, saved: [], chats:
     for (let i = 0; i < 3; i++) { const add = list.firstElementChild.cloneNode(true); add.querySelectorAll('*').forEach(e => [...e.attributes].filter(a => a.name.startsWith('data-wak')).forEach(a => e.removeAttribute(a.name))); add.querySelector('[data-id]').dataset.id = 'n' + i; list.append(add); mid.scrollTop = 1e6; await until(() => add.querySelector('[data-wak-th-b]')); await wait(50); check(end() < 2 && css(add.querySelector('[data-wak-th-b]'), 'borderImageSource').startsWith('url('), 'new message ' + i + ' away from the end ' + end()); }
     const dots = await put(T.sibling); await until(() => dots.dataset.wakThB); check(css(dots, 'borderImageSource').startsWith('url(') && css($('#slot svg'), 'visibility') === 'hidden', 'typing bubble without the frame'); await put('');
     mid.scrollTop = 20; window.__wakHubTools['theme-studio.js'](); tap('[data-tab=bubbles]'); tap('[data-frame=in-none]'); await wait(50); check(css(bub, 'borderImageSource') === 'none' && css(row, 'paddingTop') === pad && !document.documentElement.hasAttribute('data-wak-th-flame'), 'frame did not go away'); check(end() > 50, 'scrolled chat jumped to the end'); tap('[data-act=cancel]'); await wait(50); check(css(bub, 'borderImageSource').startsWith('url('), 'cancel lost the frame');
+    // people: each may have own frame, chosen from the list of chats; it beats the common one and stays with that person
+    const saved = () => JSON.parse(localStorage.getItem(KEY)), src = () => css(bub, 'borderImageSource'), go = async i => { active = MODELS[i]; await put(''); await put('<i></i>'); await wait(120); }, common = src();
+    window.__wakHubTools['theme-studio.js'](); tap('[data-tab=bubbles]'); check(!ui().querySelector('.hit') && css(ui().querySelector('.early'), 'display') === 'none', 'preview'); tap('[data-act=add-person]');
+    const names = () => [...ui().querySelectorAll('[data-pick]')].map(e => e.textContent); check(names().join() === 'Tata,Ola,Klasa', 'people ' + names()); const find = ui().querySelector('.people input'); find.value = 'tat'; find.dispatchEvent(new Event('input')); check(names().join() === 'Tata', 'search');
+    tap('[data-pick]'); tap('.people [data-frame=in-hearts]'); check(css(ui().querySelector('.msg.in'), 'borderImageSource').includes('ff3d7f') && !ui().querySelector('.hit'), 'frame of a person not in the preview'); check(Object.values(saved().chats).map(c => c.inFrame).join() === 'hearts' && !JSON.stringify(saved()).includes('Tata') && !JSON.stringify(saved()).includes('48'), 'what is stored for a person'); tap('[data-act=cancel]');
+    await go(1); await until(() => src().includes('ff3d7f')); check(src().includes('ff3d7f'), 'frame of a person not in the chat'); await go(0); await until(() => src() === common); check(!src().includes('ff3d7f'), 'frame of a person in another chat');
+    window.__wakHubTools['theme-studio.js'](); tap('[data-tab=bubbles]'); tap('.people [data-person]'); tap('.people [data-frame=in-same]'); check(Object.keys(saved().chats).length === 0, 'person not removed'); tap('[data-frame=in-mix]'); tap('[data-act=save]'); check(saved().theme.inFrame === 'mix', 'mix not saved');
+    const looks = []; for (const i of [0, 1, 2, 0]) { await go(i); await wait(300); looks.push(src()); } check(looks.every(l => l.startsWith('url(')) && looks[0] === looks[3], 'mix'); await wait(50);
   }
   document.body.dataset.result = 'pass';
 } catch (e) { document.body.dataset.result = 'fail'; document.body.dataset.reason = e.message; } fetch('/done'); })();</script><img src="/hold" style="position:absolute" alt=""></body></html>`;
@@ -101,5 +109,5 @@ try {
     clearTimeout(limit); server.close(); server.closeAllConnections();
     assert.match(out, /<body[^>]*data-result="pass"/, name + ': ' + (/<body[^>]*>/.exec(out) || ['no page'])[0]);
   }
-  console.log('Chat details: typing bubble in five builds has the theme, tail and margin of other bubbles; "Ty" in quotes has its own colour, foreign quotes, buttons and plain text untouched; six frames, moving fire, the chat stays at its end.');
+  console.log('Chat details: typing bubble in five builds has the theme, tail and margin of other bubbles; "Ty" in quotes has its own colour, foreign quotes, buttons and plain text untouched; six frames, moving fire, the chat stays at its end; own frames of people.');
 } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }

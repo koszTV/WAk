@@ -182,9 +182,9 @@
     "optional": true,
     "enabled": true,
     "icon": "🎨",
-    "version": "2.7",
+    "version": "2.8",
     "uses": "Zapisuje w telefonie Twój wygląd, tapety i ikonki.",
-    "changes": "Ramki wiadomości: chmura, ogień, neon, lód, szlam i serca. Zakładka Dymki."
+    "changes": "Ramki dla osób i opcja „Każdy inna”, wyraźniejsza chmura, podgląd ramek bez zasłaniania."
   },
   {
     "name": "Żywe tapety",

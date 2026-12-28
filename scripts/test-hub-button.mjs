@@ -12,8 +12,8 @@ const html = `<!doctype html><html class="wak-v62 wak-mode-list"><head><meta cha
 <script>
 const I = d => '<svg width="24" height="24" viewBox="0 0 24 24"><path fill="currentColor" d="' + d + '"/></svg>', wait = ms => new Promise(r => setTimeout(r, ms)), check = (ok, why) => { if (!ok) throw Error(why); };
 const app = document.getElementById('app'), root = document.documentElement;
-let hub = 0, hidden = [];
-window.WAk = { openManager: () => hub++, setOverlayOpen: v => hidden.push(v), setHubIcon() {}, hubTools: () => true, toast() {} };
+let hub = 0, hidden = [], waiting = 0;
+window.WAk = { packNews: () => waiting, openManager: () => hub++, setOverlayOpen: v => hidden.push(v), setHubIcon() {}, hubTools: () => true, toast() {} };
 const list = '<div id="side"><header class="top"><h1>WAk</h1><div class="acts"><div id="m1"><button aria-label="Menu" id="menu">' + I('M10 3h4v4h-4z') + '</button></div><div><button aria-label="Nowy czat" id="newchat">' + I('M4 4h16v12H4z') + '</button></div></div></header><div id="pane-side"><div role="listitem">Ola</div></div></div>';
 const person = (n, named) => '<div class="row"><b>' + n + '</b><button class="v"' + (named ? ' aria-label="Rozmowa wideo"' : '') + '>' + I('M3 7h11v10H3z') + '</button><button class="c"' + (named ? ' aria-label="Rozmowa głosowa"' : '') + '>' + I('M5 4h4l2 5z') + '</button></div>';
 const calls = '<div id="calls"><header class="top"><h1>Połączenia</h1><div class="acts"><button aria-label="Menu" id="cmenu">' + I('M10 3h4v4h-4z') + '</button><button class="green" aria-label="Nowe połączenie" id="cnew">' + I('M5 4h4l2 5z') + '</button></div></header><button id="all" style="width:120px">' + I('M0 0h9v9z') + 'Zobacz wszystkie</button>' + person('Ola', true) + person('Jan', false) + '</div>';
@@ -28,6 +28,8 @@ localStorage.setItem('wak_theme_studio_v1', JSON.stringify({ v: 1, theme: { icon
   check(b()?.dataset.place === 'in' && b().parentElement.className === 'acts' && b().nextElementSibling.id === 'm1', 'button place');
   check(r(b()).right <= r($('menu')).left + 1 && Math.abs(r(b()).top - r($('menu')).top) < 3 && r($('newchat')).right <= 384, 'button beside the menu');
   b().click(); check(hub === 1, 'Hub not opened');
+  const dot = () => getComputedStyle(b(), '::after').content !== 'none'; await wait(3300); check(!dot(), 'dot without an update'); waiting = 2; await wait(3300); check(dot() && b().getAttribute('aria-label').includes('aktualizacje') && getComputedStyle(b(), '::after').backgroundColor === 'rgb(56, 189, 248)', 'no dot for an update');
+  waiting = 0; await wait(3300); check(!dot(), 'dot stays after the update'); window.WAk.packNews = undefined; await wait(3300); check(!dot(), 'older app');
   const own = el => getComputedStyle(el).backgroundImage.includes('url('); check(own(b()), 'own penguin picture not on the button');
   // the page draws its header again
   document.querySelector('.acts').innerHTML = document.querySelector('.acts').innerHTML.replace(/<button id="wak-hub-top".*?<\\/button>/, ''); await wait(700); check(document.querySelectorAll('#wak-hub-top').length === 1 && b().dataset.place === 'in', 'after a redraw');
@@ -57,5 +59,5 @@ try {
     '--virtual-time-budget=60000', '--user-data-dir=' + join(dir, 'profile'), '--dump-dom', 'file://' + join(dir, 'page.html')], { encoding: 'utf8', timeout: 90000, maxBuffer: 8 * 1024 * 1024 });
   const body = (/<body[^>]*>/.exec(res.stdout || '') || ['no page'])[0];
   assert.match(body, /data-result="pass"/, body);
-  console.log('Hub button: beside the menu, survives a redraw, floating penguin hidden and back when needed; icons of the calls screen shared with the chat.');
+  console.log('Hub button: beside the menu, blue dot only while an update waits, survives a redraw, floating penguin hidden and back when needed; icons of the calls screen shared with the chat.');
 } finally { rmSync(dir, { recursive: true, force: true }); }

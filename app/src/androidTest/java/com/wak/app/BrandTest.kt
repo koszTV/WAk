@@ -248,4 +248,22 @@ class BrandTest {
         js("localStorage.removeItem('wak_theme_studio_v1');indexedDB.deleteDatabase('wak_theme_images')")
         log("RESULT frames: six frames drawn, the fire moves without blinking")
     }
+
+    /** The dot on the penguin: counted by the app from the list of versions, gone after the update. */
+    @Test fun penguinShowsUpdates() {
+        openMockChat()
+        js("document.getElementById('main').parentElement.remove()")
+        until(30, "penguin in the list") { js("!!document.getElementById('wak-hub-top')") == "true" }
+        assertEquals("no list read yet", "0", js("WAk.packNews()"))
+        fun <T> field(of: Any, name: String): T = @Suppress("UNCHECKED_CAST") (of.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(of) as T)
+        val repository = field<PluginPackRepository>(activity, "packRepository"); val pack = field<PluginPack>(activity, "activePack")
+        fun read(change: Set<String>) = repository.javaClass.getDeclaredField("index").apply { isAccessible = true }
+            .set(repository, PackIndex("a".repeat(40), 9_999_999_999L, repository.apkVersion, 25, pack.entries.associate { it.file to if (it.file in change) "0".repeat(64) else PluginPackRepository.sha256(it.bytes) }))
+        val dot = "getComputedStyle(document.getElementById('wak-hub-top'),'::after').content!=='none'"
+        read(emptySet()); assertEquals("0", js("WAk.packNews()")); SystemClock.sleep(3500L); assertEquals("false", js(dot))
+        read(setOf("theme-studio.js", "mobile-view-v68.js", "modal-fix.js")); assertEquals("2", js("WAk.packNews()"))
+        until(15, "blue dot") { js(dot) == "true" }; picture("dot")
+        read(emptySet()); until(15, "dot gone") { js(dot) == "false" }
+        log("RESULT dot: shown while updates wait, gone after them")
+    }
 }

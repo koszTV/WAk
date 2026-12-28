@@ -103,6 +103,17 @@ class PluginPackTest {
         assertEquals(next.codes(), all.codes()); assertEquals(0, all.news(next).count)
     }
 
+    @Test fun dotCountsOnlyWhatIsOnThePhone() {
+        val now = packOf(entry("base1.js", "1", false), entry("base2.js", "1", false), entry("voice.js", "1"), entry("theme.js", "1"), entry("mine.js", "1"))
+        fun list(vararg code: Pair<String, String>, apk: Long = 28, minApk: Long = 25) = PackIndex("a".repeat(40), 100, apk, minApk, code.associate { (f, c) -> f to PluginPackRepository.sha256(c.toByteArray()) })
+        val same = arrayOf("base1.js" to "1", "base2.js" to "1", "voice.js" to "1", "theme.js" to "1")
+        fun count(index: PackIndex) = PluginPackRepository.waiting(now, index, 28)
+        assertEquals("nothing new; an add-on that nobody installed does not count", 0, count(list(*same, "extra.js" to "1", "List.json" to "x")))
+        assertEquals("both basic scripts are one update", 2, count(list("base1.js" to "2", "base2.js" to "2", "voice.js" to "2", "theme.js" to "1")))
+        assertEquals("this APK is newer than the list", 0, count(list("voice.js" to "2", apk = 27)))
+        assertEquals("a new APK is needed", 1, count(list(*same, apk = 30, minApk = 29)))
+    }
+
     @Test fun storageOfAddons() {
         val dir = java.nio.file.Files.createTempDirectory("wak-store").toFile()
         try {
