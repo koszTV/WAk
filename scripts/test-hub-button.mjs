@@ -19,7 +19,7 @@ const person = (n, named) => '<div class="row"><b>' + n + '</b><button class="v"
 const calls = '<div id="calls"><header class="top"><h1>Połączenia</h1><div class="acts"><button aria-label="Menu" id="cmenu">' + I('M10 3h4v4h-4z') + '</button><button class="green" aria-label="Nowe połączenie" id="cnew">' + I('M5 4h4l2 5z') + '</button></div></header><button id="all" style="width:120px">' + I('M0 0h9v9z') + 'Zobacz wszystkie</button>' + person('Ola', true) + person('Jan', false) + '</div>';
 localStorage.setItem('wak_theme_studio_v1', JSON.stringify({ v: 1, theme: { icon: '#112233', i_more: 'e:⚙️', i_video: 'e:🎥', i_call: 'e:☎️', i_callnew: 'e:➕', i_hub: 'e:🚀', i_note: 'e:📌' }, saved: [], seen: {}, chats: {} }));
 </script>
-<script>try{${plugin('hub-button.js')}}catch(e){window.failed=e.message}</script><script>try{${plugin('theme-studio.js')}}catch(e){window.failed=e.message}</script><script>
+<script>const HUB = ${JSON.stringify(plugin('hub-button.js'))};</script><script>try{${plugin('hub-button.js')}}catch(e){window.failed=e.message}</script><script>try{${plugin('theme-studio.js')}}catch(e){window.failed=e.message}</script><script>
 (async () => { try {
   check(!window.failed, window.failed);
   await wait(300); check(hidden.at(-1) === true && !document.getElementById('wak-hub-top'), 'floating penguin over the loading screen');
@@ -45,8 +45,18 @@ localStorage.setItem('wak_theme_studio_v1', JSON.stringify({ v: 1, theme: { icon
   check(!slot($('all')) && own($('cmenu')) && own($('cnew')), 'pictures at the top');
   $('calls').remove(); root.classList.remove('wak-tab-calls'); await wait(900);
   check(!document.querySelector('[data-wak-th-calls]') && slot($('menu')) === 'listmore' && b().dataset.place === 'in', 'back to the chats');
+  // phone, 28 December: WhatsApp keeps the history of calls in the same #pane-side as the chats, and the icons stayed white there
+  const pane = $('pane-side'), chatsHere = pane.innerHTML, show = async h => { root.classList.remove('wak-tab-calls'); pane.innerHTML = h; await wait(400); root.classList.add('wak-tab-calls'); window.dispatchEvent(new Event('wak-screen')); await wait(1000); };
+  await show('<div><span>Ulubione</span></div>' + person('Samuel', true) + person('Barbara', false) + '<div><span>Ostatnie</span></div><div role="listitem">Romek Wychodzące</div>');
+  check([...pane.querySelectorAll('.v')].every(e => slot(e) === 'video' && own(e)) && [...pane.querySelectorAll('.c')].every(e => slot(e) === 'call' && own(e)), 'icons of calls inside #pane-side ' + [...pane.querySelectorAll('.v, .c')].map(e => slot(e) + '/' + own(e) + '/' + Math.round(r(e).left) + ',' + Math.round(r(e).top)));
+  await show('<div role="listitem"><img width="20" height="20"><span title="Ostatnie">Ostatnie</span></div>' + person('czat', false)); check(!pane.querySelector('[data-wak-th-i]'), 'a list of chats taken for calls');
+  pane.innerHTML = chatsHere; root.classList.remove('wak-tab-calls'); await wait(900); check(localStorage.getItem('wak_hub_in_list') === '1', 'button not remembered');
   // without the buttons beside it the floating one comes back
-  document.querySelector('.top').remove(); await wait(8000); hidden = []; await wait(2500); check(!hidden.length, 'no way to the Hub');
+  document.querySelector('.top').remove(); await wait(8000); hidden = []; await wait(2500); check(!hidden.length, 'no way to the Hub'); check(localStorage.getItem('wak_hub_in_list') === '0', 'still remembered');
+  // opened from a notification, straight in a chat: the list was not seen yet, so the last known answer counts
+  const start = async known => { localStorage.setItem('wak_hub_in_list', known); delete window.__wakHubInList; const f = document.createElement('iframe'); f.srcdoc = '<html class="wak-mode-chat"><body><div id="app"><div id="side"></div><div id="main"></div></div></body></html>'; document.body.append(f); await wait(300);
+    const signals = []; f.contentWindow.WAk = { openManager() {}, setOverlayOpen: v => signals.push(v) }; f.contentWindow.eval(HUB); await wait(1500); f.remove(); return signals.length; };
+  check(await start('1') >= 1, 'floating penguin over a chat opened from a notification'); check(await start('0') === 0, 'no penguin at all when the button never fitted');
   document.body.setAttribute('data-result', 'pass');
 } catch (e) { document.body.setAttribute('data-result', 'fail'); document.body.setAttribute('data-reason', e.message); } })();
 </script></body></html>`;

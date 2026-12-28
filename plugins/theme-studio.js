@@ -1050,7 +1050,7 @@
     frameKnown = new WeakSet();
     frameRoot = box;
     frameNear = new IntersectionObserver(list => {
-      for (const e of list) if (e.isIntersecting) { near.add(e.target); drawFrame(e.target); } else { near.delete(e.target); wipeFrame(e.target); }
+      for (const e of list) if (e.isIntersecting) { near.add(e.target); drawFrame(e.target); } else if (e.boundingClientRect.height || !e.target.isConnected) { near.delete(e.target); wipeFrame(e.target); } // cały czat schowany na chwilę: ramki zostają
       burn();
     }, { root: box, rootMargin: "600px 0px" });
   }
@@ -1537,13 +1537,22 @@
     }
     return { el: null, left: 0 };
   }
+  /** WhatsApp trzyma historię połączeń w tym samym pojemniku co listę czatów. Zdradzają ją nagłówki poza wierszami. */
+  let historyAt = -9999, historyOf = null, history = false;
+  function historyIn(pane) {
+    if (pane === historyOf && performance.now() - historyAt < 60) return history;
+    historyOf = pane;
+    historyAt = performance.now();
+    return history = Array.from(pane.querySelectorAll("h1, h2, h3, span, div")).slice(0, 400).some(el => !el.childElementCount && /^\s*(ulubione|ostatnie|favou?rites|recent)\s*$/i.test(el.textContent) && !el.querySelector("svg") && !el.closest("[title]") &&
+      !(el.closest('[role="listitem"], [role="row"]')?.querySelector("img")));
+  }
   /** "list": ekran z listą czatów, "calls": Połączenia, "": nie wiadomo. Po budowie strony, bo podczas wjeżdżania
    *  WhatsApp wyłącza dotyk i sprawdzanie punktem trafia w ekran pod spodem. */
   function screenOf(btn) {
     const pane = document.getElementById("pane-side"), own = btn.closest("[data-wak-ctf-host], [data-wak-ctf-header], [data-wak-ctf-body]");
     if (own && !own.contains(pane)) return "calls";
     if (!pane) return "";
-    if (pane.contains(btn)) return "list";
+    if (pane.contains(btn)) return historyIn(pane) ? "calls" : "list";
     let part = btn;
     while (part.parentElement && !part.parentElement.contains(pane)) part = part.parentElement;
     if (!part.parentElement || part.parentElement.id === "app") return "";

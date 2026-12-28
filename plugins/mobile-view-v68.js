@@ -4631,7 +4631,8 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
      return;
    }
 
-   const inPaneSide = target.closest("#pane-side");
+   // W Połączeniach WhatsApp używa tego samego miejsca na historię rozmów: dotknięcie wpisu nie otwiera czatu.
+   const inPaneSide = activeTab !== "calls" && target.closest("#pane-side");
    if (inPaneSide) {
      if (target.closest("button")) return;
      const row = target.closest('[role="listitem"], [role="row"], [role="gridcell"]');

@@ -27,8 +27,27 @@ const check = (ok, why) => { if (!ok) throw Error(why); };
   check(document.documentElement.classList.contains('wak-mode-chat'), 'chat not open');
   const own = () => document.getElementById('wak-call-bar');
   check(!own() && !document.documentElement.classList.contains('wak-call-open'), 'call elements without a call');
-  talk = true;
   const where = ${JSON.stringify(where)};
+  if (where.startsWith('ring')) { // recording of 28 December: somebody calls while a chat is open; the window has no red picture button, nobody talks yet and its column is hidden
+    const [, place, look] = where.split(' '), did = [], text = look === 'text';
+    const button = (id, name, colour) => '<button id="' + id + '" ' + (text ? '' : 'aria-label="' + name + '"') + ' style="width:' + (text ? 110 : 56) + 'px;height:44px;background:' + colour + '">' + (text ? '<span>' + name + '</span>' : '<svg width="18" height="18"></svg>') + '</button>';
+    const win = make('<div id="win" style="height:240px;color:#fff;background:#222;border-radius:20px"><div id="say"><b>Romek</b><span>Przychodząca rozmowa wideo</span></div><div id="bts">' + button('no', 'Odrzuć', text ? '#333' : 'rgb(234, 0, 56)') + button('yes', text ? 'Odbierz' : 'Zaakceptuj', '#0a0') + '</div></div>');
+    if (place === 'column') { const col = make('<div class="col"></div>'); col.append(win); document.querySelector('.ws').append(col); } else document.querySelector(place).append(win);
+    for (const id of ['no', 'yes']) win.querySelector('#' + id).onclick = () => did.push(id);
+    await wait(2600);
+    for (const id of ['no', 'yes']) { const r = document.getElementById(id).getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); check(r.width > 0 && hit?.closest('#' + id), 'ringing: cannot reach ' + id); }
+    check(document.querySelector('#main footer').offsetWidth > 300 && document.documentElement.classList.contains('wak-call-open') && !own(), 'ringing: chat lost or two windows'); check(!did.length, 'answered or declined by itself');
+    document.getElementById('no').click(); check(did.join() === 'no', 'decline');
+    win.querySelector('#bts').remove(); win.querySelector('#say').innerHTML = '<span>Rozmowa zakończona</span>'; await wait(1500);
+    const box = win.getBoundingClientRect(), main = document.querySelector('#main').getBoundingClientRect(); check(box.height <= 90 && box.width > 200, 'after the call the window is too big: ' + box.height); check(main.width > 300 && main.height > 400 && document.documentElement.classList.contains('wak-mode-chat'), 'after the call the chat is gone');
+    check(!document.documentElement.classList.contains('wak-call-open'), 'still a call'); win.querySelector('#say').innerHTML = ''; await wait(1500); check(!win.offsetHeight, 'empty window stays');
+    win.innerHTML = '<b>Ola</b>dzwoni' + '<div id="bts">' + button('no', 'Odrzuć', 'rgb(234, 0, 56)') + button('yes', 'Odbierz', '#0a0') + '</div>'; await wait(2600); check(document.getElementById('yes').offsetHeight > 0, 'next call in the same window'); win.remove(); await wait(1200);
+    check(!document.querySelector('[data-wak-call-root],[data-wak-call-window]') && !own(), 'not cleaned up');
+    // a question with "Odrzuć" that is not about a call stays where it is
+    const ask = make('<div id="ask" style="position:fixed;left:20px;top:200px;width:300px;height:90px">Plik od nieznanej osoby<button>Odrzuć</button><button>Zaakceptuj</button></div>'); document.body.append(ask); await wait(1500); check(!ask.closest('[data-wak-call-root]') && !document.querySelector('[data-wak-call-root]'), 'foreign question taken for a call');
+    document.body.setAttribute('data-result', 'pass'); return;
+  }
+  talk = true;
   if (where !== 'none') {
     const win = make('<div id="win" style="' + (where === 'column' ? '' : 'position:fixed;left:8px;bottom:6px;width:340px;') + 'height:110px;color:#fff;background:#222"><b>Ola</b><button style="width:60px;height:32px;background:rgb(234, 0, 56)"><svg width="18" height="18"></svg></button></div>');
     win.querySelector('button').onclick = () => { ended++; talk = false; win.remove(); };
@@ -68,7 +87,7 @@ const check = (ok, why) => { if (!ok) throw Error(why); };
 const browser = [process.env.CHROMIUM_BIN, 'chromium', 'google-chrome', 'google-chrome-stable', 'chromium-browser'].filter(Boolean)
   .find(c => spawnSync(c, ['--version'], { stdio: 'ignore' }).status === 0);
 assert.ok(browser, 'Install Chromium or set CHROMIUM_BIN');
-for (const where of ['body', '#sidecol', '#side', '.rail', 'column', 'none']) {
+for (const where of ['body', '#sidecol', '#side', '.rail', 'column', 'none', 'ring column text', 'ring column icons', 'ring #sidecol text', 'ring #side icons', 'ring body text', 'ring .rail icons']) {
   const dir = mkdtempSync(join(tmpdir(), 'wak-call-window-'));
   try {
     writeFileSync(join(dir, 'page.html'), page(where));
@@ -77,4 +96,4 @@ for (const where of ['body', '#sidecol', '#side', '.rail', 'column', 'none']) {
     assert.match(res.stdout, /<body[^>]*data-result="pass"/, where + ': ' + (/<body[^>]*>/.exec(res.stdout) || ['no page'])[0]);
   } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
 }
-console.log('Call window: hang-up reachable wherever WhatsApp mounts it, own bar when it is missing, never hangs up by itself.');
+console.log('Call window: hang-up reachable wherever WhatsApp mounts it, own bar when it is missing, never hangs up by itself; an incoming call can be answered and declined over an open chat, and leaves no empty screen.');

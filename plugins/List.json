@@ -157,10 +157,10 @@
     "name": "Pingwin nad listą czatów",
     "file": "hub-button.js",
     "icon": "🐧",
-    "version": "1.1",
+    "version": "1.2",
     "description": "Hub otwierasz zwykłym przyciskiem obok trzech kropek, a pływający pingwin znika",
     "uses": "Dodaje jeden przycisk na liście czatów. Po wyłączeniu wraca pływający pingwin.",
-    "changes": "Przycisk widoczny od pierwszej chwili.",
+    "changes": "Pływający pingwin nie pojawia się w czacie otwartym z powiadomienia.",
     "optional": true,
     "enabled": true
   },
@@ -183,9 +183,9 @@
     "optional": true,
     "enabled": true,
     "icon": "🎨",
-    "version": "3.3",
+    "version": "3.4",
     "uses": "Zapisuje w telefonie Twój wygląd, tapety i ikonki.",
-    "changes": "Podczas przewijania wszystkie wiadomości, zdjęcia i filmy od razu mają Twój kolor i ramkę. Trzy kropki pisania to zwykły dymek."
+    "changes": "Ikonki kamery i słuchawki także na liście Połączenia. Ramki nie znikają na moment po zamknięciu rozmowy."
   },
   {
     "name": "Żywe tapety",

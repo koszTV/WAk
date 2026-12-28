@@ -55,6 +55,9 @@
     [data-wak-call-window]{max-width:calc(100vw - 12px) !important;translate:var(--wak-call-x,0px) var(--wak-call-y,0px) !important;visibility:visible !important;pointer-events:auto !important}
     [data-wak-call-window="dock"]{position:fixed !important;left:8px !important;right:8px !important;top:auto !important;bottom:var(--wak-call-b,72px) !important;width:auto !important;height:auto !important;
       min-width:0 !important;min-height:0 !important;max-height:60vh !important;margin:0 !important;transform:none !important;translate:none !important;opacity:1 !important;z-index:9700 !important;overflow:auto !important}
+    [data-wak-call-window="over"]{position:fixed !important;left:8px !important;right:8px !important;top:auto !important;bottom:var(--wak-call-b,72px) !important;width:auto !important;height:auto !important;
+      min-width:0 !important;min-height:0 !important;max-height:84px !important;margin:0 !important;transform:none !important;translate:none !important;z-index:9700 !important;overflow:hidden !important}
+    [data-wak-call-window="gone"]{display:none !important}
     html.wak-v62 .wak-pane-hide:has([data-wak-call-root]):not([data-wak-call-root]),html.wak-v62.wak-mode-chat #side:has([data-wak-call-root]),html.wak-v62.wak-mode-list #main:has([data-wak-call-root]){
       position:absolute !important;width:0 !important;height:0 !important;min-width:0 !important;overflow:visible !important;visibility:hidden !important;pointer-events:none !important}
     html.wak-v62 :is(.wak-rail-col,[data-wak-lrf-rail]):not(#wak-none):has([data-wak-call-root]){opacity:1 !important;overflow:visible !important;visibility:hidden !important;z-index:9700 !important}
@@ -106,6 +109,37 @@
       if (s > score) { best = btn; score = s; }
     }
     return best;
+  }
+  /** Ktoś dzwoni: okno z odrzuceniem i odebraniem. Rozmowa jeszcze nie trwa, a okno bywa w ukrytej kolumnie,
+   *  więc szukamy go po obu przyciskach naraz, także niewidocznego. */
+  const ACCEPT = /odbierz|akceptuj|przyjmij|accept|answer|^\s*(wideo|video|dołącz|join)\s*$/i, ABOUT = /połącz|rozmow|dzwoni|wideo|video|\bcall/i, RING = /przychodząc|dzwoni|incoming|calling/i;
+  const labels = btn => (names(btn) + " " + btn.textContent.slice(0, 60)).replace(/\s+/g, " ");
+  function rings(btn) {
+    if (btn.closest('#pane-side, #main, [role="row"], [role="listitem"], [id^="wak-"]')) return false;
+    const no = DECLINE.test(labels(btn)), red = !no && endScore(btn) === 2;
+    if (!no && !red) return false;
+    const top = outer(btn), text = top ? textOf(top) : "";
+    if (!top || text.length > 400) return false;
+    if (red) return RING.test(text);
+    return ABOUT.test(text + " " + Array.from(top.querySelectorAll("[aria-label]"), e => e.getAttribute("aria-label")).join(" ")) &&
+      Array.from(top.querySelectorAll('button, [role="button"]')).some(other => other !== btn && !other.contains(btn) && (ACCEPT.test(labels(other)) || ACCEPT.test(other.textContent)));
+  }
+  const findRing = () => Array.from(document.querySelectorAll('button, [role="button"]')).find(rings) || null;
+  /** Sam napis, bez opisów rysunków. */
+  function textOf(el) {
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, n => n.parentElement?.closest("svg, style, script") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT);
+    let text = "";
+    while (walk.nextNode() && text.length < 500) text += " " + walk.currentNode.data;
+    return text.replace(/\s+/g, " ").trim();
+  }
+  const OVER = /zakończ|nieodebran|odrzucon|bez odpowiedzi|brak odpowiedzi|zajęt|ended|missed|declined|no answer|busy/i;
+  let lostAt = 0;
+  /** Po rozmowie WhatsApp zostawia na chwilę okno z samym napisem, a potem puste. Bez opieki zajęłoby cały ekran. */
+  function afterwards(root) {
+    const text = textOf(root);
+    if (!text) return root.querySelector("[data-wak-call-window]") || root.hasAttribute("data-wak-call-window") && root.childElementCount ? "gone" : ""; // okno usunięte: nie ma czego pilnować
+    if (OVER.test(text) && text.length < 160) return "over";
+    return performance.now() - lostAt < 1500 ? "keep" : "";
   }
   /** Właściwe okienko wewnątrz (czasem przezroczystej, pełnoekranowej) warstwy. */
   function panelOf(btn, top) {
@@ -165,9 +199,19 @@
     clearTimeout(timer);
     timer = 0;
     const inCall = talking();
-    if (!end?.isConnected || !endScore(end)) end = findEnd(inCall);
+    if (!end?.isConnected || !(endScore(end) || rings(end))) {
+      end = findEnd(inCall) || findRing();
+      if (end && rings(end)) console.log("[WAk Rozmowa] ktoś dzwoni; okno " + (shows(end) ? "widoczne" : "było ukryte")); // bez nazwisk
+    }
     const top = end && outer(end), old = document.querySelector("[data-wak-call-root]");
-    if (old && old !== top) clear("data-wak-call-root", "data-wak-call-window");
+    let after = "";
+    if (old && !top && !inCall) {
+      lostAt ||= performance.now();
+      after = afterwards(old);
+      const box = document.querySelector("[data-wak-call-window]");
+      if (after === "over" || after === "gone") (box || old).setAttribute("data-wak-call-window", after);
+    } else lostAt = 0;
+    if (old && old !== top && !after && !(inCall && !top)) clear("data-wak-call-root", "data-wak-call-window");
     const floor = floorTop(), below = Math.round(innerHeight - floor + 8) + "px";
     if ((top || bar || inCall) && root.style.getPropertyValue("--wak-call-b") !== below) root.style.setProperty("--wak-call-b", below);
     if (top) {
@@ -178,6 +222,7 @@
         panel = full ? null : panelOf(end, top) || top;
         panel?.setAttribute("data-wak-call-window", "");
       }
+      if (/^(over|gone)$/.test(panel?.getAttribute("data-wak-call-window") || "")) panel.setAttribute("data-wak-call-window", ""); // następna rozmowa w tym samym oknie
       if (panel) {
         if (panel.getAttribute("data-wak-call-window") === "") {
           nudge(panel, floor);
@@ -194,7 +239,7 @@
     const open = visible || !!bar;
     if (root.classList.contains("wak-call-open") !== open) root.classList.toggle("wak-call-open", open);
     if (open) try { window.WAk?.setOverlayOpen?.(true); } catch (_) {} // pingwin nie może zasłaniać rozłączania
-    if (end || inCall) timer = setTimeout(place, 900);
+    if (end || inCall || after) timer = setTimeout(place, end || inCall ? 900 : 300);
   }
   let queued = 0, looked = -9999;
   new MutationObserver(records => {

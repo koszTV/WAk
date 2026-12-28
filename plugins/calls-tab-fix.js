@@ -863,10 +863,19 @@
         runCallsTabActivation();
       } else {
         const wasOnCalls = callsTabWanted || !!activeHostEl;
-        deactivateCallsOverlay();
-        if (wasOnCalls) {
-          ensureLeftCallsToTab(kind);
-        }
+        const leave = () => {
+          deactivateCallsOverlay();
+          if (wasOnCalls) ensureLeftCallsToTab(kind);
+        };
+        if (wasOnCalls && kind === "settings" && typeof document.startViewTransition === "function") {
+          // Pod Połączeniami leży lista czatów. Chowamy je dopiero, gdy przeglądarka trzyma już obraz, inaczej lista mignie.
+          callsTabWanted = false;
+          clearPendingTimers();
+          let gone = false;
+          const once = () => { if (gone) return; gone = true; window.removeEventListener("wak-screen", once); if (!callsTabWanted) leave(); };
+          window.addEventListener("wak-screen", once);
+          setTimeout(once, 260);
+        } else leave();
       }
     }
   }, true);
@@ -883,7 +892,7 @@
       if (el.childElementCount < 6 && ITEM.test((el.textContent || "").replace(/\s+/g, " ").trim()) && !el.closest("#" + SHEET) && isVisible(el) && ++hits > 1) return true;
     return false;
   }
-  let menuAtTouch = false, rowTurn = 0;
+  let menuAtTouch = false, rowTurn = 0, menuRow = null;
   function callRowOf(target) {
     if (!rootEl.classList.contains("wak-tab-calls") || rootEl.classList.contains("wak-mode-chat") || target.closest('#main, #wak-bottom-nav, [id^="wak-"], [role="menu"], [role="dialog"], input, [contenteditable="true"]')) return null;
     for (let el = target; el && el.id !== "app" && el !== document.body; el = el.parentElement) {
@@ -924,7 +933,9 @@
   window.addEventListener("click", e => {
     if (own || !e.target?.closest) return;
     const row = callRowOf(e.target);
-    if (!row || menuAtTouch || arrowOf(row)?.contains(e.target)) return; // strzałka działa sama, a z otwartym menu dotknięcie tylko je zamyka
+    if (!row || arrowOf(row)?.contains(e.target)) return; // strzałka działa sama
+    if (menuAtTouch && (!menuRow?.isConnected || menuRow === row)) { menuRow = null; return; } // drugie dotknięcie tego samego wpisu tylko zamyka menu
+    menuRow = row;
     openRow(row, ++rowTurn);
   }, true);
   async function openRow(row, turn) {
@@ -935,6 +946,7 @@
       ["menu kontekstowe", () => { const r = row.getBoundingClientRect(); row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, view: window, clientX: r.right - 60, clientY: r.top + r.height / 2, button: 2 })); }]
     ];
     await pause(40);
+    if (menuAtTouch) await soon(400, () => !callMenu()); // menu poprzedniego wpisu właśnie się zamyka
     const arrow = await soon(300, () => row.isConnected && arrowOf(row)); // pojawia się dopiero po dotknięciu
     for (const [what, go] of ways) {
       if (stale() || callMenu()) return;
@@ -1045,6 +1057,23 @@
     }
   }
 
+  /** Długa nazwa kończyła się w pół litery. Ucina ją element bez wielokropka, więc go dostaje. */
+  const fitted = new WeakMap();
+  function fitNames() {
+    if (!rootEl.classList.contains("wak-tab-calls") || rootEl.classList.contains("wak-mode-chat")) return;
+    const host = activeHostEl?.isConnected ? activeHostEl : document.getElementById("app");
+    for (const name of Array.from(host?.querySelectorAll('[role="listitem"] span[title], [role="row"] span[title], [role="listitem"] span[dir], [role="button"] span[dir]') || []).slice(0, 120)) {
+      if (name.closest("#main, #wak-bottom-nav") || name.querySelector("span[title], span[dir]") || !name.offsetWidth || !name.textContent.trim()) continue;
+      const at = name.getBoundingClientRect();
+      let edge = Infinity;
+      for (let el = name, i = 0; el && i < 6 && el.offsetHeight < 110; el = el.parentElement, i++) if (getComputedStyle(el).overflowX !== "visible") edge = Math.min(edge, el.getBoundingClientRect().right);
+      const wide = Math.max(at.width, name.scrollWidth), room = Math.floor(edge - at.left), key = room + "/" + name.textContent;
+      if (!(room > 40) || wide <= room + 1 || fitted.get(name) === key) continue;
+      fitted.set(name, key);
+      for (const [k, v] of Object.entries({ display: "inline-block", "max-width": room + "px", overflow: "hidden", "text-overflow": "ellipsis", "white-space": "nowrap", "vertical-align": "bottom" })) name.style.setProperty(k, v, "important");
+    }
+  }
+
   function hookBack() {
     if (window.__wakHandleBack && window.__wakHandleBack.__ctfV7Wrapped) return;
     const prev = window.__wakHandleBack;
@@ -1075,7 +1104,7 @@
       attributes: true,
       attributeFilter: ["class"]
     });
-    setInterval(keepCallsPanelAlive, 350);
+    setInterval(() => { keepCallsPanelAlive(); fitNames(); }, 350);
     console.log("[WAk Calls Tab Fix v7] Aktywny!");
   }
 

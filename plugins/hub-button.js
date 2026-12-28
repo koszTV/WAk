@@ -7,7 +7,12 @@
   if (window.__wakHubInList || typeof window.WAk?.openManager !== "function") return;
   const ID = "wak-hub-top", TAP = 'button, [role="button"], a, [tabindex]', NS = "http://www.w3.org/2000/svg", root = document.documentElement;
   const born = performance.now();
-  let btn = null, missing = 0, good = false;
+  let btn = null, missing = 0, good = false, judged = false;
+  // Po powiadomieniu WAk otwiera się od razu w czacie i listy jeszcze nie widział. Wtedy liczy się to, co było ostatnio.
+  const MEMORY = "wak_hub_in_list";
+  let before = false;
+  try { before = localStorage.getItem(MEMORY) === "1"; } catch (_) {}
+  const judge = yes => { good = yes; if (judged && before === yes) return; judged = true; before = yes; try { localStorage.setItem(MEMORY, yes ? "1" : "0"); } catch (_) {} };
 
   const style = document.createElement("style");
   style.textContent = `#${ID}{box-sizing:border-box;flex:0 0 40px;width:40px;height:40px;min-width:0;margin:0;padding:8px;border:0;border-radius:50%;background-color:transparent;color:#fff;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;align-self:center}
@@ -76,11 +81,11 @@
   function scan() {
     if (!onList()) return;
     const near = neighbours();
-    if (near.length && near.length <= 3) { good = place(near[0], near.at(-1)); missing = 0; }
-    else if (!btn?.isConnected || !btn.offsetWidth) { if (++missing >= 6) good = false; }
+    if (near.length && near.length <= 3) { judge(place(near[0], near.at(-1))); missing = 0; }
+    else if (!btn?.isConnected || !btn.offsetWidth) { if (++missing >= 6) judge(false); }
   }
   /** Czy pływający pingwin ma być schowany. Podczas ładowania najwyżej 20 sekund. */
-  const active = () => good || (!document.getElementById("side") && performance.now() - born < 20000);
+  const active = () => good || !judged && before || (!document.getElementById("side") && performance.now() - born < 20000);
   const signal = () => { if (active() && document.visibilityState !== "hidden") try { window.WAk.setOverlayOpen(true); } catch (_) {} };
 
   let queued = 0;

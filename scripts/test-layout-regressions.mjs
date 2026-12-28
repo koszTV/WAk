@@ -103,6 +103,12 @@ ws.append(side(), main());
     document.body.append(el('<div data-animate-modal-backdrop="true"><div role="dialog" data-animate-modal-popup="true" style="background:#1d1f1f"><div id="inner" style="background:#0b1014;height:200px"><h1>Informacje</h1><div>Widoczność w czatach dla: Moje kontakty</div><div>Czas trwania</div></div><div style="height:80px"><button>OK</button></div></div></div>'));
     await wait(800);
     check(getComputedStyle(document.getElementById('inner')).backgroundColor === 'rgba(0, 0, 0, 0)', 'two backgrounds in the About window');
+    document.querySelector('[data-animate-modal-backdrop]').remove();
+
+    // Phone, 28 December: the history of calls stands in #pane-side, and a chat with the same person was open before. A tap on a call must not open that chat.
+    await swap(side(), main()); document.querySelector('#wak-bottom-nav [data-tab=chats]').click(); await wait(700); __wakHandleBack(); await wait(700);
+    document.querySelector('#wak-bottom-nav [data-tab=calls]').click(); await wait(900); document.querySelector('#pane-side').innerHTML = '<div role="listitem" id="callrow"><span title="Romek Przykładowy">Romek Przykładowy</span><div>Wychodzące</div></div>'; await wait(500);
+    check(__wakDiag().mode === 'list', 'calls not shown: ' + __wakDiag().mode); document.getElementById('callrow').click(); let chatSeen = 0; for (let i = 0; i < 30; i++) { if (__wakDiag().mode !== 'list') chatSeen++; await wait(50); } check(chatSeen === 0, 'a tap on a call opened the chat');
     document.body.setAttribute('data-result', 'pass');
   } catch (e) { document.body.setAttribute('data-result', 'fail'); document.body.setAttribute('data-reason', e.message); }
 })();
