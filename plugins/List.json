@@ -182,9 +182,9 @@
     "optional": true,
     "enabled": true,
     "icon": "🎨",
-    "version": "2.5",
+    "version": "2.6",
     "uses": "Zapisuje w telefonie Twój wygląd, tapety i ikonki.",
-    "changes": "Zapisywanie tapety do pliku i Poprzednie tapety: podmienione zdjęcie nie przepada."
+    "changes": "Dymek pisania z trzema kropkami w Twoim motywie, kolor „Ty” w odpowiedziach i nowe brązy."
   },
   {
     "name": "Żywe tapety",

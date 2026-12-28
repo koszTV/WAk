@@ -36,11 +36,11 @@ const print = host => host.shadowRoot.querySelector('canvas').toDataURL();
   check(!live() && !state().running && queue.size === 0, 'works without being asked');
   __wakHubTools['live-wallpaper.js'](); check(q('[data-live=snow]') && q('.sample').dataset.screen === 'chat', 'the Hub button leads to the choice');
   tap('[data-live=snow]'); await wait(300);
-  const peek = q('.talk wak-live'); check(peek && ink(peek) > 20, 'nothing in the preview'); check(live(), 'not shown behind the editor');
+  const peek = q('wak-live'); check(peek && ink(peek) > 20, 'nothing in the preview'); check(live(), 'not shown behind the editor');
   tap('[data-act=cancel]'); await wait(100); check(!live() && !state().running && getComputedStyle($('#main')).isolation === 'auto', 'cancel leaves it');
   // opened from the list of chats, where no chat exists yet
   const open = $('#main'), place = open.parentElement; open.remove(); await wait(50);
-  __wakHubTools['live-wallpaper.js'](); tap('[data-live=snow]'); await wait(200); const alone = q('.talk wak-live'); check(alone && ink(alone) > 20, 'nothing in the preview without an open chat');
+  __wakHubTools['live-wallpaper.js'](); tap('[data-live=snow]'); await wait(200); const alone = q('wak-live'); check(alone && ink(alone) > 20, 'nothing in the preview without an open chat');
   const still = print(alone); await wait(200); check(print(alone) !== still, 'the preview stands still without an open chat'); tap('[data-act=cancel]'); await wait(100); check(!state().running, 'the preview goes on after closing'); place.append(open); await wait(50);
   __wakHubTools['live-wallpaper.js'](); tap('[data-live=snow]'); tap('[data-act=save]'); await wait(300);
   check(live() && live().parentElement === $('#main') && ink(live()) > 40, 'no snow in the chat'); check(!ui(), 'editor open');

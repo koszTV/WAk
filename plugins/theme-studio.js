@@ -61,7 +61,8 @@
     chat: { label: "Tło rozmowy", hint: "Ekran czatu", base: "#0b141a", max: 0.09 },
     icon: { label: "Ikony", hint: "Paski i pole pisania", base: "#aebac1" },
     out: { label: "Wiadomości wysłane", hint: "Twoje dymki", base: "#144d37" },
-    in: { label: "Wiadomości odebrane", hint: "Dymki rozmówcy", base: "#1f2c34" }
+    in: { label: "Wiadomości odebrane", hint: "Dymki rozmówcy i dymek pisania", base: "#1f2c34" },
+    quote: { label: "„Ty” w odpowiedziach", hint: "Twoje imię i pasek, gdy ktoś Cię cytuje", base: "#dba686" }
   };
   const FONTS = {
     default: ["Domyślna", ""],
@@ -111,7 +112,7 @@
   const DEFAULTS = Object.freeze({
     ...Object.fromEntries(ICON_KEYS.map(k => [k, null])), lock: true, wall: null, dim: 20,
     live: null, livePower: 60, liveVoice: true, liveTilt: false, liveMove: 20, liveSave: true,
-    accent: null, send: null, fab: null, top: null, app: null, bar: null, surface: null, chat: null, icon: null, out: null, in: null,
+    accent: null, send: null, fab: null, top: null, app: null, bar: null, surface: null, chat: null, icon: null, out: null, in: null, quote: null,
     pattern: true, radius: null, font: "default", scale: 100
   });
   const PRESETS = [
@@ -700,6 +701,9 @@
       rules.push(`${on} [data-wak-th-tail="${side}"],${on} [data-wak-th-tail="${side}"] path{color:${color} !important;fill:${color} !important}`);
       if (text === DARK_TEXT) rules.push(`${b} :is(span,div,p):not(a, a *){color:${text} !important}`);
     }
+    if (t.quote) rules.push(`${on} [data-wak-th-q~="name"]{color:${t.quote} !important}`, `${on} [data-wak-th-q~="bar"]{background-color:${t.quote} !important}`, `${on} [data-wak-th-q~="edge"]{border-left-color:${t.quote} !important}`,
+      `${on} [data-wak-th-q~="before"]::before,${on} [data-wak-th-q~="after"]::after{background-color:${t.quote} !important}`);
+    if (t.in && textOn(t.in) === DARK_TEXT) rules.push(`${on} [data-wak-th-typing] > *{filter:brightness(.45) !important}`); // szare kropki na jasnym dymku
     if (t.radius !== null) {
       const r = t.radius + "px";
       rules.push(`${on} [data-wak-th-b],${on} [data-wak-th-k="before"]::before,${on} [data-wak-th-k="after"]::after{border-radius:${r} !important}`,
@@ -827,7 +831,10 @@
     const rect = found.getBoundingClientRect();
     found.setAttribute("data-wak-th-b", sideOf(row, rect, rowRect));
     found.setAttribute("data-wak-th-k", kind);
-    for (const svg of row.querySelectorAll("svg")) {
+    markTails(row, found, rect);
+  }
+  function markTails(scope, found, rect) {
+    for (const svg of scope.querySelectorAll("svg")) {
       const holder = svg.closest("[data-icon]"), r = svg.getBoundingClientRect();
       const named = /tail/i.test((holder?.getAttribute("data-icon") || "") + (svg.querySelector("title")?.textContent || ""));
       const beside = r.width > 0 && r.width <= 14 && r.height <= 20 && Math.abs(r.top - rect.top) <= 4 &&
@@ -835,6 +842,82 @@
       if (!named && !beside) continue;
       svg.setAttribute("data-wak-th-tail", found.getAttribute("data-wak-th-b"));
       found.setAttribute("data-wak-th-corner", "");
+    }
+  }
+  /** Dymek z trzema kropkami. WhatsApp rysuje go za listą wiadomości, więc nie dostawał koloru, zaokrąglenia ani miejsca przy brzegu.
+   *  Poznajemy go po położeniu za ostatnią wiadomością, małym rozmiarze i braku napisu. */
+  const typingStyle = document.createElement("style");
+  typingStyle.textContent = `html.wak-v62.wak-mode-chat #main [data-wak-th-typing-row="8"]{padding-left:8px !important;margin-left:0 !important}html.wak-v62.wak-mode-chat #main [data-wak-th-typing-row="0"]{padding-left:0 !important;margin-left:0 !important}`;
+  (document.head || root).append(typingStyle);
+  let typing = null, typingTimers = [], typingNote = "";
+  function typingPlaces(main) {
+    const places = new Set(), last = Array.from(main.querySelectorAll(ROW)).at(-1);
+    if (last?.matches('[role="row"]') && !last.querySelector("[data-id], .message-in, .message-out, [data-pre-plain-text]")) places.add(last);
+    for (let el = last; el && el !== main; el = el.parentElement) for (let n = el.nextElementSibling; n; n = n.nextElementSibling) if (!n.matches("footer, header, [id^='wak-']") && !n.querySelector("footer, header")) places.add(n);
+    for (const tail of main.querySelectorAll('[data-icon*="tail-in"]')) if (!tail.closest(ROW)) places.add(tail.parentElement);
+    return places;
+  }
+  function markTyping(main, again) {
+    if (!again) { typingTimers.forEach(clearTimeout); typingTimers = []; }
+    if (!main || typing?.isConnected && main.contains(typing) && !typing.textContent.trim()) return;
+    if (typing) for (const el of [typing, ...document.querySelectorAll("[data-wak-th-typing-row]")]) for (const name of ["b", "k", "corner", "typing", "typing-row"]) el.removeAttribute("data-wak-th-" + name);
+    typing = null;
+    const area = main.getBoundingClientRect(), places = area.width >= 100 ? typingPlaces(main) : new Set();
+    let waiting = false;
+    for (const place of places) {
+      if (place.textContent.trim()) continue;
+      let found = null, kind = "", size = 0;
+      for (const el of [place, ...place.querySelectorAll("div, span")].slice(0, 60)) {
+        const w = el.offsetWidth, h = el.offsetHeight, at = el.getBoundingClientRect();
+        if (w < 28 || w > 150 || h < 20 || h > 64 || w * h <= size || at.right > area.left + area.width / 2 || el.closest('button, [role="button"]')) continue;
+        const k = paintKind(el);
+        if (k) { found = el; kind = k; size = w * h; }
+      }
+      if (!found) { waiting ||= !!place.querySelector("svg, canvas, span, div"); continue; }
+      typing = found;
+      found.setAttribute("data-wak-th-typing", "");
+      found.setAttribute("data-wak-th-b", "in"); // dalej działa jak zwykły dymek rozmówcy
+      found.setAttribute("data-wak-th-k", kind);
+      markTails(place, found, found.getBoundingClientRect());
+      const wide = [];
+      for (let el = found; el && el !== main && !(el.querySelector(ROW) && el !== place); el = el.parentElement) {
+        const cs = getComputedStyle(el);
+        if (el !== found && parseFloat(cs.paddingLeft) > 14 || parseFloat(cs.marginLeft) > 14) wide.unshift(el);
+      }
+      wide.forEach((el, i) => el.setAttribute("data-wak-th-typing-row", i || el === found ? "0" : "8"));
+      return;
+    }
+    if (waiting && again) typingNote = [...places].filter(el => !el.textContent.trim() && el.offsetHeight).flatMap(el => [el, ...el.querySelectorAll("*")]).slice(0, 14).map(el => { // do raportu: same znaczniki i wymiary
+      const cs = getComputedStyle(el), at = el.getBoundingClientRect();
+      return `${el.tagName.toLowerCase()} ${Math.round(at.width)}x${Math.round(at.height)} x=${Math.round(at.left)} ${cs.backgroundColor}`;
+    }).join(" > ");
+    if (waiting && !again) typingTimers = [120, 400, 900].map(ms => setTimeout(() => markTyping(document.getElementById("main"), true), ms)); // dymek rośnie z animacją
+  }
+  /** Własne imię i pasek w cytacie. Sprawdzamy tylko, czy podpis to dokładnie "Ty". */
+  const quoteTries = new WeakMap();
+  function markQuote(area, always) {
+    const n = quoteTries.get(area) || 0;
+    if (area.querySelector('[data-wak-th-q~="name"]') || n >= 4 && !always) return;
+    quoteTries.set(area, n + 1);
+    for (const name of Array.from(area.querySelectorAll("span, div")).slice(0, 160)) {
+      if (name.childElementCount || !/^\s*(Ty|You)\s*$/.test(name.textContent) || name.closest('.selectable-text, .quoted-mention, [contenteditable="true"]')) continue;
+      const left = name.getBoundingClientRect().left;
+      for (let el = name.parentElement, i = 0; el && el !== area.parentElement && i < 7; el = el.parentElement, i++) {
+        const cs = getComputedStyle(el), edge = parseFloat(cs.borderLeftWidth);
+        let bar = null, kind = "";
+        if (edge >= 2 && edge <= 8 && alpha(cs.borderLeftColor) > 0.5) { bar = el; kind = "edge"; }
+        for (const pseudo of bar ? [] : ["before", "after"]) {
+          const ps = getComputedStyle(el, "::" + pseudo), w = parseFloat(ps.width);
+          if (ps.content !== "none" && ps.content !== "normal" && w >= 2 && w <= 8 && parseFloat(ps.height) >= 20 && alpha(ps.backgroundColor) > 0.5) { bar = el; kind = pseudo; break; }
+        }
+        bar ||= Array.from(el.querySelectorAll("div, span")).slice(0, 40).find(x => x.offsetWidth >= 2 && x.offsetWidth <= 8 && x.offsetHeight >= 20 && x.getBoundingClientRect().left < left && alpha(getComputedStyle(x).backgroundColor) > 0.5);
+        if (bar) {
+          name.setAttribute("data-wak-th-q", "name");
+          bar.setAttribute("data-wak-th-q", kind || "bar");
+          return;
+        }
+        if (el.hasAttribute("data-wak-th-b")) break;
+      }
     }
   }
   /** Warstwy tła rozmowy. "wall" to delikatny wzorek, "photo" to kolorowa tapeta z motywu
@@ -1196,13 +1279,21 @@
       sizeWatch.observe(watched = main);
     }
     markIcons(main);
-    messageRows(main).forEach(markBubble);
+    const rows = messageRows(main);
+    rows.forEach(markBubble);
+    markTyping(main);
+    if ((host ? draft : current()).quote) {
+      rows.forEach(row => markQuote(row));
+      const foot = main.querySelector("footer"), above = foot?.previousElementSibling; // cytat nad polem pisania
+      for (const el of [foot, above]) if (el && !el.querySelector(ROW)) markQuote(el, true);
+    }
   }
 
   /** Budowa dymka do zgłoszenia błędu: znaczniki, wymiary i kolory. Nigdy treść ani numery. */
   function report() {
     const main = document.getElementById("main"), lines = ["Theme Studio 1.2 · " + (navigator.userAgent.match(/Chrome\/\d+/) || ["?"])[0]];
     const rows = main ? messageRows(main) : [];
+    lines.push("dymek pisania: " + (typing ? "rozpoznany" : typingNote || "nie było"));
     lines.push("wiersze: " + rows.length + " · oznaczone: " + (main?.querySelectorAll("[data-wak-th-b]").length || 0));
     lines.push("wysuwany ekran: " + (Array.from(document.querySelectorAll('[data-wak-th-i^="d"],[data-wak-th-i^="n"]'), e => e.dataset.wakThI).join(",") || "brak"));
     for (const pic of Array.from(document.querySelectorAll("#app .wak-pane-full svg")).filter(el => { const r = el.getBoundingClientRect(); return !el.closest("#main") && r.width && r.top >= 0 && r.bottom < 260; }).slice(0, 8)) {
@@ -1255,7 +1346,7 @@
     }
   }
 
-  let markFrame = 0, lessons = 0, followTimer = 0;
+  let markFrame = 0, typingFrame = 0, lessons = 0, followTimer = 0;
   new MutationObserver(records => {
     if (host) lockInputs(); // WhatsApp mógł narysować pole pisania od nowa
     if (records.some(r => r.addedNodes.length && r.target.closest?.("#app"))) {
@@ -1265,6 +1356,7 @@
     }
     const on = root.classList.contains("wak-th-on");
     if (on && hot() && records.some(r => r.addedNodes.length && r.target.closest?.("#app") && !r.target.closest("#main, #pane-side, [id^='wak-']"))) { markScreens(); hotCount = 0; } // przed klatką, nie po niej
+    if (!on && !typingFrame && records.some(r => r.addedNodes.length && r.target.closest?.("#main"))) typingFrame = requestAnimationFrame(() => { typingFrame = 0; markTyping(document.getElementById("main")); });
     if (markFrame) return;
     if (!on && (seen.out || lessons >= 30)) return;
     const main = document.getElementById("main");
@@ -1371,7 +1463,7 @@
     .who b,.who small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.who small{display:block}
     .ic{color:var(--icon)}
     .face{width:38px;height:38px;border-radius:50%;background:#64748b;color:#fff;display:grid;place-items:center;font-weight:600;flex:none}
-    .sample [data-screen=chat]{background:linear-gradient(var(--shade),var(--shade)),var(--wall) center top/cover no-repeat,var(--chat)}
+    .sample [data-screen=chat]{position:relative;isolation:isolate;background:linear-gradient(var(--shade),var(--shade)),var(--wall) center top/cover no-repeat,var(--chat)}
     .own{background-position:center !important;background-size:25px !important;background-repeat:no-repeat !important}.own>*,svg.own *{visibility:hidden}
     .talk{flex:1;min-height:0;position:relative;isolation:isolate;display:flex;flex-direction:column;justify-content:flex-end;gap:5px;padding:8px 14px;overflow:hidden}
     .talk::before{content:"";position:absolute;inset:0;opacity:var(--pattern);
@@ -1383,6 +1475,8 @@
     .msg.in.tail{border-top-left-radius:0}.msg.in.tail::before{left:-8px;clip-path:polygon(0 0,100% 0,100% 100%)}
     .msg.out.tail{border-top-right-radius:0}.msg.out.tail::before{right:-8px;clip-path:polygon(0 0,100% 0,0 100%)}
     .msg time{font-size:11px;opacity:.7;margin-left:9px;float:right;margin-top:5px}
+    .reply{display:none;min-width:150px}.sample[data-quote] .reply{display:block}.sample[data-quote] .voice{display:none}
+    .cite{border-left:4px solid var(--quote);background:rgba(0,0,0,.2);border-radius:7px;padding:4px 9px;margin:-2px -5px 4px;font-size:13px}.cite b{display:block;color:var(--quote);font-weight:500}.cite span{opacity:.7}
     .voice{display:flex;align-items:center;gap:9px}
     .voice i{height:4px;width:96px;border-radius:2px;background:linear-gradient(90deg,var(--accent) 45%,rgba(140,150,160,.55) 45%)}
     .write{display:flex;align-items:center;gap:8px;padding:7px 12px 9px;flex:none;position:relative}
@@ -1407,7 +1501,8 @@
     .msg.hit,.round.hit,.count.hit,.ic.hit{outline-offset:2px}
   `;
   const SWATCHES = ["#21c063", "#14b8a6", "#38bdf8", "#6366f1", "#c084fc", "#f472b6", "#fb7185", "#f97316",
-    "#facc15", "#84cc16", "#000000", "#141414", "#1f2c34", "#17457a", "#5b2a92", "#7f1d3a"];
+    "#facc15", "#84cc16", "#000000", "#141414", "#1f2c34", "#17457a", "#5b2a92", "#7f1d3a",
+    "#dba686", "#a16b4c", "#5c3d2e", "#3b2a22", "#363533", "#8596a0", "#e9edef", "#ef4444"];
   const TABS = [["themes", "Motywy"], ["colors", "Kolory"], ["wall", "Tapeta"], ["bubbles", "Dymki"], ["icons", "Ikony"], ["text", "Tekst"]];
   let host = null, shadow = null, sample = null, sheet = null, tab = "themes", openColor = "", openIcon = "", busy = false, low = false, screen = "chat";
 
@@ -1552,7 +1647,8 @@
         box("bar", "bar", iconPart("back"), face("P"), box("who", "bar font", make("b", { class: "title" }, "Przykładowy czat"), make("small", {}, "Tylko podgląd, nic nie wysyła")),
           iconPart("note"), iconPart("video"), iconPart("call"), iconPart("more")),
         box("talk", "chat pattern wall dim live livePower", say("in tail", "Hej, jak wygląda nowy motyw?", "19:52"), say("out tail", "Zobacz sam 🙂", "19:53"),
-          box("msg in voice", "in radius", glyph("play"), make("i", { "data-k": "accent" }), "0:14"), say("out", "Tak będą wyglądać Twoje wiadomości, także te dłuższe.", "19:54")),
+          box("msg in voice", "in radius", glyph("play"), make("i", { "data-k": "accent" }), "0:14"),
+          box("msg in reply", "in radius font scale", make("div", { class: "cite", "data-k": "quote" }, make("b", {}, "Ty"), make("span", {}, "Zobacz sam 🙂")), "Ładny!", make("time", {}, "19:53")), say("out", "Tak będą wyglądać Twoje wiadomości, także te dłuższe.", "19:54")),
         box("write", "chat", box("field", "surface", iconPart("attach"), iconPart("emoji"), make("span", {}, "Wpisz wiadomość"), iconPart("tpl")),
           make("div", { class: "round", "data-i": "mic", "data-k": "i_mic i_send send accent" }, glyph("mic")))),
       make("div", { "data-screen": "list" },
@@ -1593,7 +1689,7 @@
     const soft = draft.accent ? mix(draft.accent, v("app"), 0.26) : "#103529";
     const vars = { app: v("app"), bar: v("bar"), chat: v("chat"), surface: v("surface"), icon: v("icon"), accent: v("accent"), "accent-t": textOn(v("accent")), plain: draft.top || draft.icon || "#f1f5f7",
       ...Object.fromEntries(["send", "fab", "top"].flatMap(k => [[k, v(k)], [k + "-t", textOn(v(k))]])),
-      soft, "soft-t": draft.accent ? mix(draft.accent, "#ffffff", 0.35) : "#d9fdd3", in: v("in"), "in-t": textOn(v("in")), out: v("out"), "out-t": textOn(v("out")),
+      soft, "soft-t": draft.accent ? mix(draft.accent, "#ffffff", 0.35) : "#d9fdd3", in: v("in"), "in-t": textOn(v("in")), quote: v("quote"), out: v("out"), "out-t": textOn(v("out")),
       r: (draft.radius ?? 8) + "px", k: draft.scale / 100, pattern: draft.pattern && !wall ? 0.07 : 0,
       wall: wall ? `url("${wall.url}")` : "none", shade: `rgba(0,0,0,${wall ? draft.dim / 100 : 0})`, font: FONTS[draft.font][1] || "Roboto, system-ui, sans-serif" };
     for (const [name, value] of Object.entries(vars)) sample.style.setProperty("--" + name, value);
@@ -1607,6 +1703,7 @@
       el.classList.toggle("own", !!url);
       el.style.backgroundImage = url ? `url("${url}")` : "";
     }
+    sample.toggleAttribute("data-quote", tab === "bubbles" && scope === "all");
     sample.querySelector(".title").textContent = scope === "chat" ? chatName : "Przykładowy czat";
     peekLive();
     point(changed);
@@ -1614,7 +1711,7 @@
   /** Animacja w podglądzie, tylko gdy widać w nim rozmowę. */
   const peekLive = () => {
     const cfg = sample && screen === "chat" ? liveConfig(draft) : null;
-    window.__wakLive?.preview(cfg ? sample.querySelector(".talk") : null, cfg);
+    window.__wakLive?.preview(cfg ? sample.querySelector(':scope > [data-screen="chat"]') : null, cfg); // cały ekran rozmowy, także za polem pisania
   };
   function setScreen(next) {
     screen = next;
@@ -1626,7 +1723,7 @@
   function goTo(key) {
     if (scope === "chat" && !["chat", "in", "out", "wall", "dim", "pattern", "radius", "live", "livePower"].includes(key)) { toast("To ustawienie jest wspólne dla wszystkich rozmów"); return; }
     low = false;
-    tab = scope === "chat" && key === "chat" ? "wall" : key.startsWith("i_") ? "icons" : ["in", "out", "radius"].includes(key) ? "bubbles" : ["font", "scale"].includes(key) ? "text" : "colors";
+    tab = scope === "chat" && key === "chat" ? "wall" : key.startsWith("i_") ? "icons" : ["in", "out", "quote", "radius"].includes(key) ? "bubbles" : ["font", "scale"].includes(key) ? "text" : "colors";
     openColor = COLORS[key] ? key : "";
     openIcon = key.startsWith("i_") ? key.slice(2) : "";
     updateSample([]);
@@ -1833,7 +1930,7 @@
     icons: () => [make("p", { class: "note" }, "Dotknij przycisku, który chcesz zmienić. Kolor zwykłych ikon ustawisz w zakładce Kolory."),
       ...Object.keys(ICONS).filter(k => !ICONS[k].app || hubReady()).flatMap(iconRow),
       hubReady() ? null : make("p", { class: "note" }, "Pingwina zmienisz po zainstalowaniu WAk 1.1.18."), make("p", { class: "note" }, "Ikonka się nie zmienia? Skopiuj raport i wyślij go do poprawki."), reportButton()].filter(Boolean),
-    bubbles: () => scope === "chat" ? ["out", "in"].flatMap(colorRow) : ["out", "in"].flatMap(colorRow).concat(
+    bubbles: () => scope === "chat" ? ["out", "in"].flatMap(colorRow) : ["out", "in", "quote"].flatMap(colorRow).concat(
       make("h3", {}, "Zaokrąglenie dymków"),
       slider("Rogi", draft.radius ?? 8, 0, 24, 1, " px", v => preview({ radius: v })),
       make("button", { type: "button", class: "ghost", onclick: () => { preview({ radius: null }); render(); } }, "Zaokrąglenie bez zmian"),
