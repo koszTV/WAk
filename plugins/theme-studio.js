@@ -184,6 +184,7 @@
   const pick = (obj, keys) => Object.fromEntries(keys.filter(k => Object.hasOwn(obj, k)).map(k => [k, obj[k]]));
   const normalizeChat = raw => raw && typeof raw === "object" ? pick(normalize(raw), CHAT_KEYS.filter(k => Object.hasOwn(raw, k))) : {};
   const plain = v => !!v && typeof v === "object" && !Array.isArray(v);
+  const OLD_MAX = 6; // tyle poprzednich tapet zostaje w telefonie
   function parseState(raw) {
     const saved = Array.isArray(raw?.saved) ? raw.saved.slice(0, 12)
       .map(it => ({ name: cleanName(it?.name), theme: normalize(it?.theme) })).filter(it => it.name) : [];
@@ -191,7 +192,8 @@
     const chats = Object.fromEntries(Object.entries(plain(raw?.chats) ? raw.chats : {}).slice(0, 200).filter(([id]) => CHAT_ID.test(id))
       .map(([id, look]) => [id, normalizeChat(look)]).filter(([, look]) => Object.keys(look).length));
     const bak = Number.isFinite(raw?.bak?.at) && typeof raw.bak.sig === "string" ? { at: raw.bak.at, sig: raw.bak.sig.slice(0, 20) } : null;
-    return { theme: normalize(raw?.theme), saved, seen, chats, bak };
+    const old = Array.isArray(raw?.old) ? [...new Set(raw.old.filter(id => typeof id === "string" && IMAGE_ID.test(id)))].slice(0, OLD_MAX) : [];
+    return { theme: normalize(raw?.theme), saved, seen, chats, bak, old };
   }
   let hadState = false;
   function load() {
@@ -202,7 +204,7 @@
   }
   const allThemes = () => [state.theme, ...state.saved.map(it => it.theme), ...Object.values(state.chats)];
   function store() {
-    const data = { v: 1, theme: state.theme, saved: state.saved, seen: state.seen, chats: state.chats, bak: state.bak };
+    const data = { v: 1, theme: state.theme, saved: state.saved, seen: state.seen, chats: state.chats, bak: state.bak, old: state.old };
     // Drugi zapis: WhatsApp przy wylogowaniu może wyczyścić pierwszy.
     table("readwrite", st => st.put(data, MIRROR)).catch(() => {});
     try { localStorage.setItem(KEY, JSON.stringify(data)); return true; } catch (_) { return false; }
@@ -310,7 +312,7 @@
     if (!hadState) { // pierwszy zapis zniknął, a drugi został
       try {
         const copy = await table("readonly", st => st.get(MIRROR));
-        if (plain(copy) && !host) { Object.assign(state, parseState(copy)); hadState = true; store(); readPageVars(); follow(); }
+        if (plain(copy) && !host) { Object.assign(state, parseState(copy)); hadState = true; savedWalls = wallsNow(); store(); readPageVars(); follow(); }
       } catch (_) {}
     }
     const ids = [...new Set(allThemes().flatMap(usedImages))];
@@ -320,10 +322,63 @@
     apply(host ? draft : current());
     if (host) updateSample([]);
   }
-  /** Usuwa obrazy, których nie używa żaden zapisany motyw. */
+  // Podmieniona tapeta nie znika od razu: czeka w "Poprzednich tapetach", bo oryginału może już nie być w galerii.
+  const wallsNow = () => new Set(allThemes().map(t => t.wall).filter(Boolean));
+  let savedWalls = wallsNow();
+  function keepOldWalls() {
+    const now = wallsNow(), gone = [...savedWalls].filter(id => !now.has(id)), before = state.old.join();
+    savedWalls = now;
+    let films = 0;
+    state.old = [...new Set([...gone, ...state.old])].filter(id => !now.has(id) && !(images.get(id)?.film && ++films > 2)).slice(0, OLD_MAX); // filmy są duże, więc najwyżej dwa
+    if (state.old.join() !== before) store();
+  }
+  /** Miniatury poprzednich tapet wczytują się dopiero w zakładce Tapeta, żeby nie spowalniać startu. */
+  let loadingOld = false;
+  const unread = new Set(); // błąd odczytu nie kasuje tapety, tylko czeka do następnego uruchomienia
+  async function loadOldWalls() {
+    const missing = state.old.filter(id => !images.has(id) && !unread.has(id));
+    if (!missing.length || loadingOld) return;
+    loadingOld = true;
+    for (const id of missing) {
+      try {
+        const item = await table("readonly", st => st.get(id));
+        if (item?.blob) await remember(id, item); else state.old = state.old.filter(x => x !== id);
+      } catch (_) { unread.add(id); }
+    }
+    loadingOld = false;
+    if (host && tab === "wall") render();
+  }
+  /** Tapeta jako zwykły plik w telefonie, w folderze Pobrane/WAk. */
+  const FILM_SAVE_MAX = 30e6; // większy plik nie przejdzie przez most do aplikacji
+  async function saveWall(id) {
+    if (typeof window.WAk?.saveBase64File !== "function") { toast("Ta wersja WAka nie umie zapisywać plików"); return; }
+    try {
+      const item = await table("readonly", st => st.get(id));
+      if (!item?.blob) { toast("Nie ma już tej tapety w pamięci"); return; }
+      const d = new Date(), two = n => String(n).padStart(2, "0"), film = item.film instanceof Blob ? item.film : null;
+      const name = `WAk-tapeta-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}_${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
+      if (film && film.size <= FILM_SAVE_MAX) {
+        const type = /^video\/[\w.+-]+$/.test(film.type) ? film.type : "video/mp4";
+        const data = await toDataUrl(film.slice(0, film.size, type));
+        window.WAk.saveBase64File(data, name + (type === "video/webm" ? ".webm" : type === "video/quicktime" ? ".mov" : ".mp4"), type);
+        return;
+      }
+      if (film) toast("Film jest za duży, więc zapisuję z niego zdjęcie");
+      const src = await createImageBitmap(item.blob), canvas = document.createElement("canvas"), ctx = canvas.getContext("2d");
+      canvas.width = src.width; canvas.height = src.height;
+      ctx.fillStyle = COLORS.chat.base; // JPG nie ma przezroczystości
+      ctx.fillRect(0, 0, src.width, src.height);
+      ctx.drawImage(src, 0, 0);
+      const blob = await new Promise(ok => canvas.toBlob(ok, "image/jpeg", 0.95));
+      if (!blob) throw new Error("obraz");
+      window.WAk.saveBase64File(await toDataUrl(blob), name + ".jpg", "image/jpeg"); // o wyniku mówi aplikacja
+    } catch (_) { toast("Nie udało się zapisać tapety"); }
+  }
+  /** Usuwa obrazy, których nie używa żaden zapisany motyw i których nie ma w poprzednich tapetach. */
   async function dropUnused() {
+    keepOldWalls();
     if (!images.size) return;
-    const used = new Set([...allThemes(), ...(host ? [draft] : [])].flatMap(usedImages));
+    const used = new Set([...[...allThemes(), ...(host ? [draft] : [])].flatMap(usedImages), ...state.old]);
     for (const [id, item] of images) {
       if (used.has(id)) continue;
       images.delete(id);
@@ -368,7 +423,7 @@
     } finally { URL.revokeObjectURL(src); }
   }
   async function keepImage(item) {
-    const known = new Set([MIRROR, ...images.keys(), ...allThemes().flatMap(usedImages)]);
+    const known = new Set([MIRROR, ...images.keys(), ...allThemes().flatMap(usedImages), ...state.old]);
     for (const old of await table("readonly", st => st.getAllKeys())) if (!known.has(old)) await table("readwrite", st => st.delete(old)); // po przerwanej edycji
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8).padEnd(6, "0");
     await table("readwrite", st => st.put(item, id));
@@ -1290,6 +1345,9 @@
     .card[aria-pressed=true]{border-color:#7dd3fc}
     .mini{display:block;height:46px;border-radius:9px;margin-bottom:7px;padding:7px;position:relative}
     .mini i{position:absolute;height:12px;border-radius:7px}
+    .olds{display:flex;gap:8px;overflow-x:auto;margin:6px 0 4px;padding-bottom:4px}.olds>div{flex:none;width:76px;text-align:center}
+    .oldwall{display:block;width:76px;height:112px;border-radius:12px;background:#1b2638 center/cover no-repeat;position:relative;padding:0}
+    .oldwall span{position:absolute;left:6px;bottom:6px;font-size:11.5px;background:rgba(0,0,0,.65);color:#fff;border-radius:6px;padding:1px 6px}
     .note{color:#93a3b8;font-size:12.5px;margin:6px 4px}
     .chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}
     .chips button{padding:0 14px;border-radius:12px;background:#1b2638;font-size:15px;border:2px solid transparent}
@@ -1763,8 +1821,10 @@
         filmOf(draft) ? make("p", { class: "note", "data-film": "" }, "Film gra bez dźwięku, w kółko i tylko w otwartej rozmowie. Krótki zużywa mniej baterii. W kopii wyglądu zapisze się z niego samo zdjęcie.") : null,
         images.has(draft.wall) ? null : make("p", { class: "note" }, "Nie ma już tego zdjęcia w pamięci. Wybierz je jeszcze raz."),
         slider("Ciemniej", draft.dim, 0, 80, 5, "%", v => preview({ dim: v })),
-        make("button", { type: "button", class: "ghost", style: "width:100%;margin:4px 0 8px", "data-act": "wall-off", onclick: () => { preview({ wall: null }); render(); } }, "Usuń tapetę")
+        make("button", { type: "button", class: "ghost", style: "width:100%;margin:4px 0 8px", "data-act": "wall-off", onclick: () => { preview({ wall: null }); render(); } }, "Usuń tapetę"),
+        images.has(draft.wall) ? make("button", { type: "button", class: "ghost", style: "width:100%;margin:0 0 8px", "data-act": "wall-save", onclick: () => saveWall(draft.wall) }, "Zapisz tapetę w telefonie") : null
       ].filter(Boolean) : []),
+      ...oldWallsView(),
       make("p", { class: "note" }, (scope === "chat" ? "Tapeta będzie tylko w tej rozmowie" : "Tapeta jest w tle każdej rozmowy") + " i zostaje w tym telefonie. Rozmówca go nie widzi."),
       ...(scope === "chat" ? colorRow("chat") : chatNow ? [] : [make("p", { class: "note" }, "Chcesz inne tło w jednej rozmowie? Wejdź w nią i otwórz edytor stamtąd.")]),
       ...liveView(),
@@ -1789,6 +1849,16 @@
     ]
   };
 
+  function oldWallsView() {
+    loadOldWalls();
+    const list = state.old.filter(id => images.has(id) && id !== draft.wall);
+    if (!list.length) return [];
+    return [make("h3", {}, "Poprzednie tapety"), make("div", { class: "olds" }, ...list.map((id, i) => make("div", {},
+      make("button", { type: "button", class: "oldwall", "data-old": id, "aria-label": `Poprzednia tapeta ${i + 1}`, style: `background-image:url("${images.get(id).url}")`,
+        onclick: () => { preview({ wall: id }); render(); } }, images.get(id).film ? make("span", {}, "Film") : null),
+      make("button", { type: "button", class: "del", "aria-label": `Usuń poprzednią tapetę ${i + 1}`, onclick: () => { state.old = state.old.filter(x => x !== id); store(); dropUnused(); render(); } }, "✕")))),
+      make("p", { class: "note" }, "Dotknij, żeby wróciła. Zostaje 6 ostatnich, w tym najwyżej 2 filmy.")];
+  }
   function liveView() {
     const title = make("h3", {}, "Animacja w tle");
     if (!window.__wakLive) return [title, make("p", { class: "note" }, "Zainstaluj i włącz w Hubie dodatek „Żywe tapety”.")];

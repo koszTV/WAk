@@ -182,9 +182,9 @@
     "optional": true,
     "enabled": true,
     "icon": "🎨",
-    "version": "2.4",
+    "version": "2.5",
     "uses": "Zapisuje w telefonie Twój wygląd, tapety i ikonki.",
-    "changes": "Film z galerii jako tapeta: zakładka Tapeta, z dodatkiem Żywe tapety."
+    "changes": "Zapisywanie tapety do pliku i Poprzednie tapety: podmienione zdjęcie nie przepada."
   },
   {
     "name": "Żywe tapety",

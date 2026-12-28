@@ -113,9 +113,7 @@ class BrandTest {
         until(25, "floating penguin back") { floating() }
     }
 
-    /** Animations behind the messages on a real WebView: they move, stay below the bubbles and rest in the list. */
-    @Test fun liveWallpaperMoves() {
-        // phone-test.sh allows animations for this test; without them the picture rightly stands still.
+    private fun openMockChat() {
         val mock = """<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>body{margin:0}#app>div,.ws{display:flex;height:100vh;flex:1}.rail{width:64px}.col{height:100%;flex:0 0 40%}.r{flex:1}footer button{width:52px;height:52px}</style></head><body><div id="app"><div>
             <header class="rail"><button aria-label="Czaty" aria-selected="true"><span data-icon="chats"></span></button><button aria-label="Połączenia"><span data-icon="calls"></span></button><button aria-label="Ustawienia"><span data-icon="settings"></span></button></header><div class="ws"><div class="col"><div id="side"><header>WhatsApp</header><div id="pane-side"><div role="listitem">Ola</div></div></div></div>
             <template><div class="col r"><div id="main" style="display:flex;flex-direction:column;height:100%"><header style="height:60px"><div role="button"><span title="Ola">Ola</span></div></header><div role="application" style="flex:1"><div role="row"><div data-id="false_1@c.us_A">Hej</div></div></div>
@@ -126,6 +124,12 @@ class BrandTest {
         SystemClock.sleep(2000L)
         js("document.querySelector('#pane-side [role=listitem]').click()")
         until(30, "mock chat") { js("document.documentElement.classList.contains('wak-mode-chat') && !!document.getElementById('main')") == "true" }
+    }
+
+    /** Animations behind the messages on a real WebView: they move, stay below the bubbles and rest in the list. */
+    @Test fun liveWallpaperMoves() {
+        // phone-test.sh allows animations for this test; without them the picture rightly stands still.
+        openMockChat()
         log("device: battery ${js("typeof navigator.getBattery")} orientation ${js("'ondeviceorientation' in window")} ratio ${js("devicePixelRatio")} calm ${js("matchMedia('(prefers-reduced-motion: reduce)').matches")}")
         val editor = "document.getElementById('wak-theme-studio-host').shadowRoot"
         until(20, "animations allowed") { js("__wakLive.calm()") == "false" }
@@ -177,5 +181,42 @@ class BrandTest {
         until(15, "rests in the list") { js("__wakLive.state().running") == "false" }
         js("localStorage.removeItem('wak_theme_studio_v1');indexedDB.deleteDatabase('wak_theme_images')")
         log("RESULT live wallpaper: four effects move behind the messages and rest in the list")
+    }
+
+    /** The wallpaper can leave the app as an ordinary picture, and a replaced one waits in the editor. */
+    @Test fun wallpaperBecomesAFile() {
+        openMockChat()
+        val editor = "document.getElementById('wak-theme-studio-host').shadowRoot"
+        val give = { color: String -> """(()=>{const c=document.createElement('canvas');c.width=900;c.height=1800;const g=c.getContext('2d');g.fillStyle='$color';g.fillRect(0,0,900,1800);
+            c.toBlob(b=>{const real=HTMLInputElement.prototype.click;HTMLInputElement.prototype.click=function(){const d=new DataTransfer();d.items.add(new File([b],'a.png',{type:'image/png'}));this.files=d.files;this.dispatchEvent(new Event('change'))};
+            $editor.querySelector('[data-act=wall-file]').click();HTMLInputElement.prototype.click=real})})()""" }
+        val wall = "JSON.parse(localStorage.getItem('wak_theme_studio_v1')||'{}').theme?.wall||''"
+        fun choose(color: String) {
+            js("__wakThemeWall()"); SystemClock.sleep(600L)
+            val before = js("getComputedStyle(document.getElementById('main')).backgroundImage")
+            js(give(color)); until(20, "$color photo") { js("getComputedStyle(document.getElementById('main')).backgroundImage") != before }
+            js("$editor.querySelector('[data-act=save]').click()"); SystemClock.sleep(600L)
+        }
+        choose("#c2410c"); val first = js(wall)
+        choose("#1d4ed8"); assertNotEquals("second photo not saved", first, js(wall))
+        js("__wakThemeWall()"); until(15, "previous wallpaper") { js("$editor.querySelector('.oldwall')?.dataset.old") == first }
+        js("$editor.querySelector('.olds').scrollIntoView({block:'center'})"); SystemClock.sleep(500L); picture("old-walls")
+        js("$editor.querySelector('.oldwall').click()"); SystemClock.sleep(500L)
+        js("$editor.querySelector('[data-act=wall-save]').click()")
+        val files = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        var uri: android.net.Uri? = null; var name = ""
+        until(20, "wallpaper file") {
+            app.contentResolver.query(files, arrayOf("_id", "_display_name"), "_display_name LIKE 'WAk-tapeta-%'", null, "_id DESC")?.use { if (it.moveToFirst()) { uri = android.content.ContentUris.withAppendedId(files, it.getLong(0)); name = it.getString(1) } }
+            uri != null
+        }
+        val image = app.contentResolver.openInputStream(uri!!)!!.use { android.graphics.BitmapFactory.decodeStream(it) }
+        assertNotNull("the file is not a picture", image)
+        val dot = image.getPixel(image.width / 2, image.height / 2)
+        log("wallpaper file $name ${image.width}x${image.height} colour ${Integer.toHexString(dot)}")
+        assertTrue("wrong picture in the file", image.width == 900 && image.height == 1800 && android.graphics.Color.red(dot) > 150 && android.graphics.Color.blue(dot) < 60)
+        app.contentResolver.delete(uri!!, null, null)
+        js("$editor.querySelector('[data-act=save]').click()"); SystemClock.sleep(600L); assertEquals("the previous wallpaper did not come back", first, js(wall))
+        js("localStorage.removeItem('wak_theme_studio_v1');indexedDB.deleteDatabase('wak_theme_images')")
+        log("RESULT wallpaper: written to a readable file, the previous one comes back")
     }
 }
