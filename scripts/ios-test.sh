@@ -31,7 +31,7 @@ run() { # name, check, mock
   xcrun simctl terminate "$id" com.kosztv.wak >/dev/null 2>&1
   case "$result" in *"RESULT PASS"*) echo "PASS $1";; *) echo "FAIL $1"; failed=1;; esac
 }
+run login login.js
 run chats check.js mock.html
 run again check.js mock.html
-run login login.js
 exit $failed
