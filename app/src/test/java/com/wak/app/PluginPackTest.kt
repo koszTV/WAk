@@ -114,6 +114,15 @@ class PluginPackTest {
         assertEquals("a new APK is needed", 1, count(list(*same, apk = 30, minApk = 29)))
     }
 
+    @Test fun asksAboutUpdatesEveryFiveMinutes() {
+        val minute = 60_000L
+        assertEquals("at once after the start", 0L, PluginPackRepository.newsWait(10 * minute, 0L))
+        assertEquals(3 * minute, PluginPackRepository.newsWait(12 * minute, 10 * minute))
+        assertEquals(0L, PluginPackRepository.newsWait(15 * minute, 10 * minute))
+        assertEquals("long in the background: now", 0L, PluginPackRepository.newsWait(500 * minute, 10 * minute))
+        assertEquals("no internet: a minute, also just after the phone starts", minute, PluginPackRepository.newsWait(2 * minute, 2 * minute - PluginPackRepository.NEWS_EVERY + minute))
+    }
+
     @Test fun storageOfAddons() {
         val dir = java.nio.file.Files.createTempDirectory("wak-store").toFile()
         try {

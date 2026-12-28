@@ -1160,18 +1160,27 @@ class MainActivity : AppCompatActivity() {
         wakFeatures.onActivityResume()
         openPendingNotificationChat()
         if (notificationsReady()) webView.evaluateJavascript("window.__wakNotificationsV3?.scan?.()", null)
-        bgHandler.postDelayed(newsCheck, 15_000L)
+        bgHandler.removeCallbacks(newsCheck)
+        bgHandler.postDelayed(newsCheck, 1500L)
     }
 
-    /** At most once in three hours, and only while the app is on the screen. */
+    /** Asks right after the app comes to the screen and then every few minutes, only while it stays there. The dot must not wait for the Hub. */
     @Volatile private var newsAt = 0L
-    private val newsCheck = Runnable {
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (isAppInBackground || (newsAt != 0L && now - newsAt < 3 * 3_600_000L)) return@Runnable
-        newsAt = now
-        Thread {
-            runCatching { packRepository.askForNews() }.onFailure { newsAt = now - 3 * 3_600_000L + 10 * 60_000L } // no internet: again in ten minutes
-        }.start()
+    private val newsCheck = object : Runnable {
+        override fun run() {
+            if (isAppInBackground) return
+            val now = android.os.SystemClock.elapsedRealtime()
+            val wait = PluginPackRepository.newsWait(now, newsAt)
+            if (wait == 0L) {
+                newsAt = now
+                Thread {
+                    runCatching { packRepository.askForNews() }
+                        .onFailure { newsAt = now - PluginPackRepository.NEWS_EVERY + 60_000L; android.util.Log.w("WAk", "Nie udało się sprawdzić nowości", it) } // no internet: again in a minute
+                }.start()
+            }
+            bgHandler.removeCallbacks(this)
+            bgHandler.postDelayed(this, if (wait == 0L) 60_000L else wait.coerceIn(1000L, 60_000L))
+        }
     }
 
     override fun onStop() {

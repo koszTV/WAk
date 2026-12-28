@@ -144,6 +144,7 @@ internal class PluginPackRepository(private val context: Context) {
     /** The last answer, so that opening the Hub again does not ask the server each time. */
     @Volatile private var found: Pair<Long, PluginPack?>? = null
     fun recent(): PluginPack? = found?.takeIf { android.os.SystemClock.elapsedRealtime() - it.first < 30 * 60_000L }?.second
+        ?.takeIf { pack -> index.let { it == null || it.revision == pack.revision } } // the dot may already know about a newer one
 
     // ------------------------------------------------ the dot on the penguin
     @Volatile private var index: PackIndex? = null
@@ -276,6 +277,11 @@ internal class PluginPackRepository(private val context: Context) {
         // Written only by the delivery job after all tests, signed with the key of the APK. It names the
         // revision of the scripts, so it does not matter on which branch they are developed.
         private const val INDEX = "https://raw.githubusercontent.com/koszTV/WAk/wak-packs/pack.json"
+        /** GitHub itself keeps the list for five minutes, so asking more often would bring nothing new. */
+        internal const val NEWS_EVERY = 5 * 60_000L
+        /** How long to wait before the next question; 0 means now. */
+        internal fun newsWait(now: Long, last: Long): Long = if (last == 0L) 0L else (last + NEWS_EVERY - now).coerceIn(0L, NEWS_EVERY)
+
         /** The basic scripts count as one. Add-ons that are not on the phone do not count: nobody has to install them. */
         internal fun waiting(pack: PluginPack, index: PackIndex, apkVersion: Long): Int {
             if (index.apk < apkVersion) return 0 // this APK already carries newer scripts
