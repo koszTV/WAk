@@ -23,7 +23,16 @@ final class WebController: UIViewController {
         config.limitsNavigationsToAppBoundDomains = true // without it iOS switches off service workers, which WhatsApp uses
         config.defaultWebpagePreferences.preferredContentMode = .mobile
         config.userContentController.add(Weak(self), name: "wak")
-        for script in scripts() { config.userContentController.addUserScript(script) }
+        var plain = false
+        #if targetEnvironment(simulator)
+        let test = ProcessInfo.processInfo.environment
+        plain = test["WAK_PLAIN"] != nil
+        if test["WAK_FREE"] != nil { config.limitsNavigationsToAppBoundDomains = false }
+        if let path = test["WAK_PROBE"], let probe = try? String(contentsOfFile: path, encoding: .utf8) {
+            config.userContentController.addUserScript(WKUserScript(source: probe, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        #endif
+        if !plain { for script in scripts() { config.userContentController.addUserScript(script) } }
 
         web = WKWebView(frame: .zero, configuration: config)
         // The page for phones only offers the App Store. The layout is adapted to a small screen by the add-ons.

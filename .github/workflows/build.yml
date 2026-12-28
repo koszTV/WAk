@@ -27,6 +27,14 @@ on:
         description: Tylko iPhone - zbuduj i sprawdź w symulatorze (bez Androida)
         type: boolean
         default: false
+      ios_try:
+        description: "Tylko iPhone - które próby: all, login albo why"
+        type: string
+        default: all
+      ios_mac:
+        description: Tylko iPhone - na jakim Macu
+        type: string
+        default: macos-26-intel
       ios_release:
         description: Tylko iPhone - wystaw też plik .ipa jako wersję próbną
         type: boolean
@@ -318,7 +326,7 @@ jobs:
   ios:
     if: github.event_name == 'workflow_dispatch' && (inputs.ios || inputs.ios_release)
     # Apple silicon runners are often taken for hours; the app for phones is the same.
-    runs-on: macos-26-intel
+    runs-on: ${{ inputs.ios_mac || 'macos-26-intel' }}
     timeout-minutes: 45
     steps:
       - name: Checkout repository
@@ -328,6 +336,8 @@ jobs:
       - name: Build for the simulator
         run: bash scripts/ios-build.sh sim
       - name: Try it in the simulator
+        env:
+          IOS_TRY: ${{ inputs.ios_try }}
         run: bash scripts/ios-test.sh
       - name: Build the unsigned file for phones
         run: bash scripts/ios-build.sh phone

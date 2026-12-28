@@ -11,7 +11,10 @@ for rt in sorted(d,key=lambda r:[int(x) for x in re.findall(r"\d+",r)]):
             if x["name"].startswith("iPhone") and "SE" not in x["name"]: best=(rt,x); 
 print(best[1]["udid"]); print(best[0],best[1]["name"],file=sys.stderr)')"
 xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b >/dev/null
-xcrun simctl install "$id" build/Build/Products/Debug-iphonesimulator/WAk.app || exit 1
+app_dir=build/Build/Products/Debug-iphonesimulator/WAk.app
+xcrun simctl install "$id" "$app_dir" || exit 1
+fresh() { xcrun simctl uninstall "$id" com.kosztv.wak; xcrun simctl install "$id" "$app_dir"; }
+export SIMCTL_CHILD_WAK_PROBE="$PWD/test/probe.js"
 failed=0
 run() { # name, check, mock
   echo "=== $1"
@@ -31,7 +34,14 @@ run() { # name, check, mock
   xcrun simctl terminate "$id" com.kosztv.wak >/dev/null 2>&1
   case "$result" in *"RESULT PASS"*) echo "PASS $1";; *) echo "FAIL $1"; failed=1;; esac
 }
-run login login.js
-run chats check.js mock.html
-run again check.js mock.html
+case "${IOS_TRY:-all}" in
+  why) # which part of the app upsets the login page
+    fresh; SIMCTL_CHILD_WAK_PLAIN=1 run plain login.js
+    fresh; SIMCTL_CHILD_WAK_PLAIN=1 SIMCTL_CHILD_WAK_FREE=1 run plain-free login.js
+    fresh; SIMCTL_CHILD_WAK_FREE=1 run wak-free login.js
+    fresh; run wak login.js
+    exit 0 ;;
+  login) fresh; run login login.js ;;
+  *) run login login.js; run chats check.js mock.html; run again check.js mock.html ;;
+esac
 exit $failed
