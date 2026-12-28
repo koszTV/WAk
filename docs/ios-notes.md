@@ -10,7 +10,9 @@
 1. Pobierz `WAk-iOS.ipa` z listy „Assets” poniżej.
 2. Wgraj go programem Sideloadly albo AltStore, używając własnego konta Apple.
 3. Na iPhonie: Ustawienia → Ogólne → VPN i zarządzanie urządzeniem → Twoje konto → Zaufaj. Włącz też Tryb programisty w Ustawienia → Prywatność i ochrona, jeśli iPhone o to poprosi.
-4. W WAku wybierz „Continue to WhatsApp Web”, potem logowanie numerem telefonu, i przepisz kod w WhatsAppie: Ustawienia → Połączone urządzenia.
+4. W WAku dotknij „Continue to WhatsApp Web”, potem **„Log in with phone number”** pod kodem QR i podaj swój numer. Kod, który się pokaże, przepisz w WhatsAppie: Ustawienia → Połączone urządzenia → Połącz urządzenie → Połącz za pomocą numeru telefonu.
+
+**Uwaga:** nie wpisuj numeru w ramce „Create an account” na dole strony. To zakładanie nowego konta, a nie logowanie.
 
 Przy darmowym koncie Apple aplikacja wygasa po 7 dniach. Wgraj ją wtedy ponownie bez usuwania starej.
 

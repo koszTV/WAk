@@ -12,11 +12,13 @@ if (find(NEXT)) {
 }
 own.log("login: " + innerWidth + " width " + document.documentElement.scrollWidth + " qr " + !!document.querySelector("canvas, [data-ref]") + " " + document.documentElement.className.split(" ").filter(c => c.startsWith("wak-mode")) + " broken " + own.broken.join());
 own.log("SHOT logowanie-" + (window.__wakIOS ? "wak" : "czysty")); await wait(6000);
-const forms = () => [...document.querySelectorAll("input")].filter(x => x.offsetWidth > 60 && !["checkbox", "radio"].includes(x.type));
-for (const re of [/^link with phone number/i, /^log in with phone number|^zaloguj się/i, PHONE]) { const b = forms().length ? null : find(re); if (!b) continue; const r = b.getBoundingClientRect(); own.log("pressing " + b.localName + " '" + b.textContent.trim().slice(0, 50) + "' at " + [r.left, r.top, r.width, r.height].map(Math.round)); b.click(); for (let i = 0; i < 12 && !forms().length; i++) await wait(1000); }
-await wait(1500); const box = forms()[0]?.getBoundingClientRect();
-own.log("phone form: " + text()); own.log("field at " + (box && [box.left, box.top, box.width, box.height].map(Math.round))); own.log("SHOT numer-" + (window.__wakIOS ? "wak" : "czysty")); await wait(6000);
+// The field on this page belongs to "Create an account". Logging in has its own link, and it must lead to another form.
+const fields = () => [...document.querySelectorAll("input")].filter(x => x.offsetWidth > 60 && !["checkbox", "radio"].includes(x.type)), before = text();
+const link = find(/^log in with phone number|^zaloguj się (za pomocą|przy użyciu|numerem)|^link with phone number/i); own.log("link: " + (link ? link.localName + " '" + link.textContent.trim().slice(0, 50) + "'" : "none"));
+link?.click(); for (let i = 0; i < 20 && text() === before; i++) await wait(500); await wait(2000);
+const changed = text() !== before && !document.querySelector("canvas"), box = fields()[0]?.getBoundingClientRect();
+own.log("after the link: " + text()); own.log("field at " + (box && [box.left, box.top, box.width, box.height].map(Math.round)) + " of " + innerWidth + "x" + innerHeight); own.log("SHOT numer-" + (window.__wakIOS ? "wak" : "czysty")); await wait(6000);
 const kicked = /logout_reason/.test(location.search);
 const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt"]), saved = await new Promise(ok => { const r = indexedDB.open("wak_test_key", 1); r.onupgradeneeded = () => r.result.createObjectStore("k"); r.onsuccess = () => { try { const t = r.result.transaction("k", "readwrite"); t.objectStore("k").put(key, 1); t.oncomplete = () => ok(true); t.onabort = () => ok(false); } catch (e) { ok(false); } }; r.onerror = () => ok(false); });
 own.log("a key can be stored: " + saved);
-return (box && box.left >= 0 && box.right <= innerWidth && !kicked && saved ? "PASS" : "FAIL") + " phone number form " + !!box + " logged out by itself " + kicked;
+return (changed && box && box.left >= 0 && box.right <= innerWidth && !kicked && saved ? "PASS" : "FAIL") + " login by number opens " + changed + " logged out by itself " + kicked;
