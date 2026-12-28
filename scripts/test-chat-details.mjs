@@ -110,6 +110,20 @@ localStorage.setItem(KEY, JSON.stringify({ v: 1, theme: START, saved: [], chats:
       const pic = el => css(el, 'borderImageSource'); await until(() => pic(file).startsWith('url(') && pic(voice).startsWith('url(') && pic(theirs).startsWith('url(')); check(pic(file).startsWith('url(') && pic(movie).startsWith('url(') && pic(voice).startsWith('url(') && pic(theirs).startsWith('url('), 'file, film or voice note without a frame'); }
     [file, movie, theirs, voice, late].forEach(el => el.closest('[role=row]').remove()); note.remove();
   }
+  if (THEMED) { // second recording of 28 December: while scrolling up, WhatsApp builds the messages again outside the screen and without a size; none may stay blue
+    const mid = $('#mid'), old = document.createElement('div'), inner = i => '<div class="body" style="background:#0b3a68;border-radius:7.5px;padding:' + (i % 5 ? 6 : 3) + 'px;width:' + (i % 5 ? 90 + i % 7 * 20 : 240) + 'px">' + (i % 5 ? 'wiadomosc ' + i : '<div style="height:150px"></div>') + '<span>12:' + (10 + i % 40) + '</span><span aria-label=" Przeczytane " style="display:inline-block;width:16px;height:11px"></span></div>';
+    old.innerHTML = Array.from({ length: 60 }, (_, i) => '<div role="row"><div data-id="3EC' + i + '" style="padding:2px 8px;display:flex;justify-content:flex-end;min-height:34px"></div></div>').join(''); mid.style.overflowAnchor = 'none'; $('#list').prepend(old); mid.scrollTop = 1e6;
+    const cells = [...old.querySelectorAll('[data-id]')];
+    for (let n = 0; n < 7; n++) { cells.forEach((c, i) => { c.innerHTML = inner(i); c.firstChild.style.display = 'none'; }); await wait(40); } // built again and again, still without a size
+    await wait(200); const at = el => el.getBoundingClientRect(), view = at(mid); let blue = 0, jump = 0, steps = 0;
+    for (let y = mid.scrollTop; y > 0; y -= 60) { mid.scrollTop = y; cells.forEach(c => { if (c.firstChild.style.display && at(c).bottom > view.top - 200) c.firstChild.style.display = ''; });
+      await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0))); steps++; y = mid.scrollTop; for (const c of cells) { const b = at(c.firstChild); if (b.height && b.bottom > view.top && b.top < view.bottom && !c.firstChild.dataset.wakThB) blue++; } }
+    check(steps > 25 && blue === 0, 'blue while scrolling: ' + blue + ' in ' + steps + ' steps'); check(cells.every(c => c.firstChild.dataset.wakThB === 'out'), 'left without a look: ' + cells.filter(c => !c.firstChild.dataset.wakThB).length);
+    mid.scrollTop = 400; await wait(200); cells.slice(20).forEach((c, i) => { c.innerHTML = inner(i + 20); }); await wait(1500); check(cells.every(c => c.firstChild.dataset.wakThB === 'out'), 'only the inside replaced'); if (FRAMES_ON) check(cells.some(c => css(c.firstChild, 'borderImageSource').startsWith('url(')), 'no frames after scrolling');
+    // messages marked above the screen do not move what is being read
+    mid.scrollTop = 900; await wait(200); const read = cells.find(c => at(c).top > view.top + 60); cells.slice(0, 6).forEach((c, i) => { c.removeAttribute('data-wak-th-row'); c.innerHTML = inner(i); }); const was = at(read).top; await wait(300); check(Math.abs(at(read).top - was) <= 2, 'the text jumps: ' + (at(read).top - was));
+    old.remove(); mid.style.overflowAnchor = ''; mid.scrollTop = 1e6; await wait(100);
+  }
   if (THEMED) { // reply bar, sticker time, a film that gets its bubble late, WhatsApp's own send button
     const foot = $('footer'), svg = '<svg width="24" height="24"><path fill="#fff" d="M4 4h16v16H4z"/></svg>', btn = (id, label, icon) => '<button id="' + id + '" aria-label="' + label + '" style="width:40px;height:40px"><span data-icon="' + icon + '">' + svg + '</span></button>';
     foot.innerHTML = '<div style="height:60px;display:flex;justify-content:flex-end">' + btn('cross', '', 'unknown') + '</div><div style="display:flex;height:48px"><div contenteditable="true" style="flex:1;height:40px">k</div>' + btn('late', '', 'whatever') + btn('go', 'Wyślij', 'send') + '</div>'; foot.append(foot.firstElementChild); foot.style.cssText = 'display:flex;flex-direction:column-reverse';

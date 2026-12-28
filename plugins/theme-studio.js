@@ -1013,6 +1013,17 @@
     change();
     if (end && box.scrollHeight - box.scrollTop - box.clientHeight > 1) box.scrollTop = box.scrollHeight;
   }
+  /** Ramki dodają odstępy. Gdy oznaczamy wiadomości nad ekranem, to, co właśnie czytasz, ma zostać na miejscu. */
+  function keepPlace(change) {
+    const box = chatScroller();
+    if (!box || box.scrollHeight - box.scrollTop - box.clientHeight < 40) { keepBottom(change); return; }
+    const top = box.getBoundingClientRect().top, seenRow = getComputedStyle(box).overflowAnchor === "none" && Array.from(box.querySelectorAll('[role="row"], [data-id]')).find(el => { const at = el.getBoundingClientRect(); return at.height && at.bottom > top + 1; });
+    const was = seenRow ? seenRow.getBoundingClientRect().bottom : 0, from = box.scrollTop;
+    change();
+    if (!seenRow || box.scrollTop !== from) return; // przeglądarka sama pilnuje miejsca
+    const off = seenRow.getBoundingClientRect().bottom - was;
+    if (Math.abs(off) > 1) box.scrollTop = from + off;
+  }
   /** Ogień rusza się tylko, gdy go widać, a przy słabej baterii stoi. */
   let flame = 0, flameAt = 0;
   function burn() {
@@ -1139,13 +1150,48 @@
       row.querySelectorAll("[data-wak-th-tail]").forEach(t => t.setAttribute("data-wak-th-tail", side));
     }
   }
-  const tries = new WeakMap();
-  function markBubble(row, late) {
+  /** Wiadomości bez rozpoznanego dymka. Podczas przewijania WhatsApp buduje je od nowa jeszcze poza ekranem i bez wymiarów,
+   *  dlatego nie liczymy prób: czekają tu i są sprawdzane, gdy zbliżą się do ekranu. */
+  const pending = new Set();
+  let rowNear = null, rowRoot = null;
+  function awaitBubble(row) {
+    if (pending.has(row)) return;
+    const box = chatScroller();
+    if (!rowNear || box !== rowRoot) {
+      rowNear?.disconnect();
+      rowNear = new IntersectionObserver(list => { if (list.some(e => e.isIntersecting && pending.has(e.target))) catchUp(); }, { root: rowRoot = box, rootMargin: "700px 0px" });
+      pending.forEach(other => rowNear.observe(other));
+    }
+    pending.add(row);
+    rowNear.observe(row);
+  }
+  function settle(row) { pending.delete(row); rowNear?.unobserve(row); }
+  /** Oznacza zaległe wiadomości przy ekranie, zanim klatka zostanie narysowana. */
+  function catchUp() {
+    if (!pending.size || !root.classList.contains("wak-th-on")) return;
+    const view = chatScroller()?.getBoundingClientRect() || { top: 0, bottom: innerHeight }, due = [];
+    for (const row of [...pending]) {
+      if (!row.isConnected || row.querySelector("[data-wak-th-b]")) { settle(row); continue; }
+      const at = row.getBoundingClientRect();
+      if (at.height && at.bottom > view.top - 700 && at.top < view.bottom + 700) due.push(row);
+    }
+    if (!due.length) return;
+    const quote = (host ? draft : current()).quote;
+    let done = 0;
+    keepPlace(() => { for (const row of due) { markBubble(row); if (row.querySelector("[data-wak-th-b]")) { done++; if (quote) markQuote(row, true); } } });
+    if (!done) return;
+    checkSides(due);
+    if (frameLook.in || frameLook.out) drawFrames();
+  }
+  let catchFrame = 0;
+  const catchSoon = () => { if (!pending.size || catchFrame) return; catchFrame = requestAnimationFrame(() => { catchFrame = 0; catchUp(); }); };
+  document.addEventListener("scroll", e => { if (e.target === rowRoot) catchSoon(); }, { capture: true, passive: true });
+  document.addEventListener("contentvisibilityautostatechange", catchSoon, true);
+  function markBubble(row) {
     if (row.querySelector("[data-wak-th-b]")) return;
+    awaitBubble(row);
     const rowRect = row.getBoundingClientRect();
-    const n = tries.get(row) || 0;
-    if (rowRect.width < 60 || rowRect.height < 20 || n >= 4 && !late) return; // jeszcze nieułożony albo bez dymka
-    tries.set(row, n + 1);
+    if (rowRect.width < 60 || rowRect.height < 20) return; // jeszcze nieułożony
     const box = bubbleBox(row, rowRect), boxRect = box?.getBoundingClientRect();
     let found = null, area = 0, kind = "";
     for (const el of Array.from(row.querySelectorAll("div, span")).slice(0, 80)) {
@@ -1162,6 +1208,7 @@
     found.setAttribute("data-wak-th-b", sideOf(row, rect, rowRect));
     found.setAttribute("data-wak-th-k", kind);
     row.setAttribute("data-wak-th-row", found.getAttribute("data-wak-th-b"));
+    settle(row);
     markTails(row, found, rect);
   }
   /** Naklejka nie ma dymka, tylko godzinę na małym tle. Ono też ma mieć kolor wiadomości. */
@@ -1265,9 +1312,10 @@
   setInterval(() => {
     const main = document.hidden || !root.classList.contains("wak-mode-chat") ? null : document.getElementById("main");
     if (!main) return;
-    const rows = root.classList.contains("wak-th-on") ? messageRows(main) : [], late = rows.slice(-4).filter(row => !row.querySelector("[data-wak-th-b]"));
+    const rows = root.classList.contains("wak-th-on") ? messageRows(main) : [];
+    rows.forEach(row => { if (!row.querySelector("[data-wak-th-b]")) awaitBubble(row); }); // WhatsApp mógł wymienić samo wnętrze wiadomości
+    catchUp();
     checkSides(rows);
-    if (late.length) keepBottom(() => late.forEach(row => markBubble(row, true)));
     markTyping(main, true);
     if (rows.length && (frameLook.in || frameLook.out)) drawFrames();
   }, 1200);
@@ -1661,9 +1709,9 @@
     }
     markIcons(main);
     const rows = messageRows(main);
-    const { inFrame, outFrame } = host ? draft : current(), fresh = (inFrame || outFrame) && rows.some(row => !row.hasAttribute("data-wak-th-row") && (tries.get(row) || 0) < 4);
+    const { inFrame, outFrame } = host ? draft : current(), fresh = (inFrame || outFrame) && rows.some(row => !row.hasAttribute("data-wak-th-row"));
     const all = () => { rows.forEach(row => markBubble(row)); checkSides(rows); markTyping(main); };
-    if (fresh || inFrame) keepBottom(all); else all();
+    if (fresh || inFrame) keepPlace(all); else all();
     if (inFrame || outFrame) drawFrames();
     if ((host ? draft : current()).quote) {
       rows.forEach(row => markQuote(row));
@@ -1750,7 +1798,7 @@
       markFrame = 0;
       if (on) { mark(); return; }
       lessons++;
-      messageRows(main).slice(-12).forEach(markBubble);
+      messageRows(main).slice(-12).forEach(row => markBubble(row));
       learn();
       if (seen.out) store();
     });

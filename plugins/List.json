@@ -183,9 +183,9 @@
     "optional": true,
     "enabled": true,
     "icon": "🎨",
-    "version": "3.2",
+    "version": "3.3",
     "uses": "Zapisuje w telefonie Twój wygląd, tapety i ikonki.",
-    "changes": "Trzy kropki pisania to zwykły dymek zamiast uciętego kwadratu. Pliki, filmy i głosówki mają właściwą ramkę, chmury nie nachodzą na siebie."
+    "changes": "Podczas przewijania wszystkie wiadomości, zdjęcia i filmy od razu mają Twój kolor i ramkę. Trzy kropki pisania to zwykły dymek."
   },
   {
     "name": "Żywe tapety",
