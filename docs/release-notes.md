@@ -17,4 +17,4 @@ Najnowszy WAk: nieoficjalna aplikacja na Androida, która otwiera WhatsApp Web i
 
 Wymaga telefonu z procesorem ARM 64-bit.
 
-**Jeszcze niepotwierdzone na prawdziwym telefonie:** kamera w rozmowie wideo. Reszta była sprawdzana testami kodu i na emulatorach Androida 14–16, a część także na telefonie autora.
+**Jeszcze niepotwierdzone na prawdziwym telefonie:** kamera w rozmowie wideo i ramki w długich, prawdziwych rozmowach. Reszta była sprawdzana testami kodu i na emulatorach Androida 14–16, a część także na telefonie autora.
