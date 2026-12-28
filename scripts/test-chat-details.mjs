@@ -15,6 +15,10 @@ const typing = {
   row: `<div id="T" role="row"><div style="margin:0 63px"><div style="position:relative;width:40px">${tail(false)}<div class="bub" style="background:#242625;border-radius:7.5px;width:40px;height:32px">${dots}</div></div></div></div>`,
   pseudo: `<div id="T"><div style="padding-left:63px"><div class="bub ps" style="position:relative;width:44px;height:30px">${dots}</div></div></div>`,
   growing: `<div id="T"><div style="padding:0 63px"><div class="bub" style="background:#242625;width:40px;height:0;overflow:hidden">${dots}</div></div></div>`,
+  // the same look, but with the gap, the text or the place that the first version did not expect
+  spacer: `<div id="T"><div style="display:flex"><div style="width:64px;flex:none"></div><div style="position:relative">${tail(false)}<div class="bub" style="background:#242625;border-radius:7.5px;width:40px;height:32px">${dots}</div></div></div></div>`,
+  hidden: `<div id="T" role="row" data-id="typing"><div class="message-in" style="margin-left:63px"><span style="position:absolute;width:1px;height:1px;overflow:hidden">pisze…</span><div style="position:relative;width:40px">${tail(true)}<div class="bub" style="background:#242625;border-radius:7.5px;width:40px;height:32px;overflow:hidden">${dots}</div></div></div></div>`,
+  centred: `<div id="T"><div style="position:absolute;left:64px"><div class="bub" style="background:#242625;border-radius:7.5px;width:40px;height:32px">${dots}</div></div><div style="height:32px"></div></div>`,
   avatar: `<div id="T"><div style="padding:0 63px;display:flex"><img width="28" height="28" src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA="><div class="bub" style="background:#242625;width:40px;height:32px">${dots}</div></div></div>`
 };
 const quotes = {
@@ -91,6 +95,15 @@ localStorage.setItem(KEY, JSON.stringify({ v: 1, theme: START, saved: [], chats:
     window.__wakHubTools['theme-studio.js'](); tap('[data-tab=bubbles]'); tap('.people [data-person]'); tap('.people [data-frame=in-same]'); check(Object.keys(saved().chats).length === 0, 'person not removed'); tap('[data-frame=in-mix]'); tap('[data-act=save]'); check(saved().theme.inFrame === 'mix', 'mix not saved');
     const looks = []; for (const i of [0, 1, 2, 0]) { await go(i); await wait(300); looks.push(src()); } check(looks.every(l => l.startsWith('url(')) && (looks[0] === looks[3] || looks[0].startsWith('url("blob:') || looks[3].startsWith('url("blob:')), 'mix'); await wait(50);
   }
+  if (THEMED) { // reply bar, sticker time, a film that gets its bubble late, WhatsApp's own send button
+    const foot = $('footer'), svg = '<svg width="24" height="24"><path fill="#fff" d="M4 4h16v16H4z"/></svg>', btn = (id, label, icon) => '<button id="' + id + '" aria-label="' + label + '" style="width:40px;height:40px"><span data-icon="' + icon + '">' + svg + '</span></button>';
+    foot.innerHTML = '<div style="height:60px;display:flex;justify-content:flex-end">' + btn('cross', '', 'unknown') + '</div><div style="display:flex;height:48px"><div contenteditable="true" style="flex:1;height:40px">k</div>' + btn('late', '', 'whatever') + btn('go', 'Wyślij', 'send') + '</div>'; foot.append(foot.firstElementChild); foot.style.cssText = 'display:flex;flex-direction:column-reverse';
+    await until(() => $('#go').dataset.wakThI); check(!$('#cross').dataset.wakThI && $('#late').dataset.wakThI === 'clock' && $('#go').dataset.wakThI === 'send', 'reply bar: ' + [$('#cross'), $('#late'), $('#go')].map(b => b.dataset.wakThI));
+    const add = (id, inner) => { const d = document.createElement('div'); d.setAttribute('role', 'row'); d.innerHTML = '<div data-id="' + id + '" class="message-out" style="padding:2px 8px">' + inner + '</div>'; $('#list').append(d); $('#mid').scrollTop = 1e6; return d; };
+    const sticker = add('stick', '<div style="width:160px;height:190px;position:relative"><img width="160" height="160"><div style="position:absolute;right:0;bottom:0;width:74px;height:20px;background:#0b3a68"><span>18:26</span></div></div>'); await until(() => sticker.querySelector('[data-wak-th-pill]')); check(css(sticker.querySelector('[data-wak-th-pill]') || sticker, 'backgroundColor') === 'rgb(0, 0, 0)', 'time under a sticker');
+    const film = add('film', '<div class="body" style="width:240px;height:300px"><video data-wak-frame="1" style="width:240px;height:300px"></video></div>'); for (let i = 0; i < 6; i++) { film.append(document.createElement('i')); await wait(40); } film.querySelectorAll('[data-wak-th-b]').forEach(e => { e.removeAttribute('data-wak-th-b'); e.removeAttribute('data-wak-th-k'); });
+    film.querySelector('.body').style.cssText += ';padding:3px;box-sizing:border-box;background:#0b3a68'; await until(() => css(film.querySelector('.body'), 'backgroundColor') === 'rgb(0, 0, 0)'); check(css(film.querySelector('.body'), 'backgroundColor') === 'rgb(0, 0, 0)', 'sent film without a bubble'); sticker.remove(); film.remove();
+  }
   document.body.dataset.result = 'pass';
 } catch (e) { document.body.dataset.result = 'fail'; document.body.dataset.reason = e.message; } fetch('/done'); })();</script><img src="/hold" style="position:absolute" alt=""></body></html>`;
 const dir = mkdtempSync(join(tmpdir(), 'wak-details-'));
@@ -114,5 +127,5 @@ try {
     clearTimeout(limit); server.close(); server.closeAllConnections();
     assert.match(out, /<body[^>]*data-result="pass"/, name + ': ' + (/<body[^>]*>/.exec(out) || ['no page'])[0]);
   }
-  console.log('Chat details: typing bubble in five builds has the theme, tail and margin of other bubbles; "Ty" in quotes has its own colour, foreign quotes, buttons and plain text untouched; six frames, moving fire, the chat stays at its end; own frames of people.');
+  console.log('Chat details: typing bubble in eight builds has the theme, tail and margin of other bubbles; "Ty" in quotes has its own colour, foreign quotes, buttons and plain text untouched; six frames, moving fire, the chat stays at its end; own frames of people.');
 } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }

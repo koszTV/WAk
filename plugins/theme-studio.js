@@ -870,7 +870,7 @@
     };
     const send = t.send || t.accent, fab = t.fab || t.accent, top = t.top || t.accent;
     if (send) {
-      button(send, ["#main footer .wak-send-fab"]);
+      button(send, ["#main footer .wak-send-fab", '#main footer [data-wak-th-i="send"]']); // także wtedy, gdy WhatsApp na chwilę narysuje swój przycisk
       rules.push(`${on} #main footer .wak-send-fab svg path{fill:${textOn(send)} !important}`);
       // Strzałka rysowana przez WAka jest na stałe ciemna.
       if (textOn(send) === LIGHT_TEXT) rules.push(`${on} #main footer .wak-send-fab[data-wak-force-send="1"]::after{filter:brightness(0) invert(1) !important}`);
@@ -915,6 +915,7 @@
       rules.push(`${on} [data-wak-th-tail="${side}"],${on} [data-wak-th-tail="${side}"] path{color:${color} !important;fill:${color} !important}`);
       if (text === DARK_TEXT) rules.push(`${b} :is(span,div,p):not(a, a *){color:${text} !important}`);
     }
+    for (const side of ["in", "out"]) if (t[side]) rules.push(`${on} [data-wak-th-pill="${side}"]{background-color:${t[side]} !important}`, `${on} :is([data-wak-th-pill="${side}"],[data-wak-th-pill="${side}"] :not(svg,svg *)){color:${textOn(t[side])} !important}`);
     if (t.quote) rules.push(`${on} [data-wak-th-q~="name"]{color:${t.quote} !important}`, `${on} [data-wak-th-q~="bar"]{background-color:${t.quote} !important}`, `${on} [data-wak-th-q~="edge"]{border-left-color:${t.quote} !important}`,
       `${on} [data-wak-th-q~="before"]::before,${on} [data-wak-th-q~="after"]::after{background-color:${t.quote} !important}`);
     if (t.in && textOn(t.in) === DARK_TEXT) rules.push(`${on} [data-wak-th-typing] > *{filter:brightness(.45) !important}`); // szare kropki na jasnym dymku
@@ -1103,11 +1104,11 @@
     return rect.left - rowRect.left > rowRect.right - rect.right ? "out" : "in";
   }
   const tries = new WeakMap();
-  function markBubble(row) {
+  function markBubble(row, late) {
     if (row.querySelector("[data-wak-th-b]")) return;
     const rowRect = row.getBoundingClientRect();
     const n = tries.get(row) || 0;
-    if (rowRect.width < 60 || rowRect.height < 20 || n >= 4) return; // jeszcze nieułożony albo bez dymka
+    if (rowRect.width < 60 || rowRect.height < 20 || n >= 4 && !late) return; // jeszcze nieułożony albo bez dymka
     tries.set(row, n + 1);
     const box = bubbleBox(row, rowRect), boxRect = box?.getBoundingClientRect();
     let found = null, area = 0, kind = "";
@@ -1120,12 +1121,21 @@
       if (k) { found = el; kind = k; area = r.width * r.height; }
     }
     if (!found && box) { found = box; kind = "box"; }
-    if (!found) return;
+    if (!found) { markPill(row); return; }
     const rect = found.getBoundingClientRect();
     found.setAttribute("data-wak-th-b", sideOf(row, rect, rowRect));
     found.setAttribute("data-wak-th-k", kind);
     row.setAttribute("data-wak-th-row", found.getAttribute("data-wak-th-b"));
     markTails(row, found, rect);
+  }
+  /** Naklejka nie ma dymka, tylko godzinę na małym tle. Ono też ma mieć kolor wiadomości. */
+  function markPill(row) {
+    if (row.querySelector("[data-wak-th-pill]")) return;
+    for (const el of row.querySelectorAll("div, span")) {
+      if (el.offsetWidth < 30 || el.offsetWidth > 130 || el.offsetHeight < 14 || el.offsetHeight > 34 || !/\d{1,2}:\d{2}/.test(el.textContent) || paintKind(el) !== "own") continue;
+      el.setAttribute("data-wak-th-pill", row.classList.contains("message-out") || row.querySelector(".message-out") ? "out" : "in");
+      return;
+    }
   }
   function markTails(scope, found, rect) {
     for (const svg of scope.querySelectorAll("svg")) {
@@ -1143,51 +1153,86 @@
   const typingStyle = document.createElement("style");
   typingStyle.textContent = `html.wak-v62.wak-mode-chat #main [data-wak-th-typing-row="8"]{padding-left:8px !important;margin-left:0 !important}html.wak-v62.wak-mode-chat #main [data-wak-th-typing-row="0"]{padding-left:0 !important;margin-left:0 !important}`;
   (document.head || root).append(typingStyle);
-  let typing = null, typingTimers = [], typingNote = "";
-  function typingPlaces(main) {
-    const places = new Set(), last = Array.from(main.querySelectorAll(ROW)).at(-1);
-    if (last?.matches('[role="row"]') && !last.querySelector("[data-id], .message-in, .message-out, [data-pre-plain-text]")) places.add(last);
-    for (let el = last; el && el !== main; el = el.parentElement) for (let n = el.nextElementSibling; n; n = n.nextElementSibling) if (!n.matches("footer, header, [id^='wak-']") && !n.querySelector("footer, header")) places.add(n);
-    for (const tail of main.querySelectorAll('[data-icon*="tail-in"]')) if (!tail.closest(ROW)) places.add(tail.parentElement);
-    return places;
+  let typing = null, typingWrap = null, typingTimers = [], typingNote = "";
+  const typingWords = /^(?:pisze|wpisuje|typing|nagrywa|recording|audio|[\s.·•…])*$/i;
+  /** Mały zamalowany dymek z lewej, bez widocznego napisu, z kropkami, rysunkiem albo ogonkiem. */
+  function typingLike(el, area) {
+    const w = el.offsetWidth, h = el.offsetHeight;
+    if (w < 28 || w > 110 || h < 20 || h > 60) return "";
+    const at = el.getBoundingClientRect(), text = el.textContent.trim();
+    if (at.right > area.left + area.width * 0.48 || at.bottom < area.top || el.closest('button, [role="button"]')) return "";
+    if (text && !typingWords.test(text) && Array.from(el.querySelectorAll("*")).concat(el).some(x => !x.childElementCount && x.textContent.trim() && x.offsetWidth > 2 && x.offsetHeight > 2)) return "";
+    const inside = Array.from(el.querySelectorAll("*")).slice(0, 40), dots = inside.filter(x => { const r = x.getBoundingClientRect(); return r.width >= 2 && r.width <= 12 && r.height >= 2 && r.height <= 14; }).length;
+    const tail = Array.from(el.parentElement?.querySelectorAll("svg") || []).some(x => { const r = x.getBoundingClientRect(); return r.width > 0 && r.width <= 14 && r.height <= 20 && Math.abs(r.right - at.left) <= 4; });
+    if (!tail && dots < 2 && !inside.some(x => /^(svg|CANVAS|IMG)$/.test(x.tagName))) return "";
+    return paintKind(el);
+  }
+  /** Nie wiemy, gdzie WhatsApp trzyma ten dymek, więc przeglądamy rozmowę z pominięciem zwykłych wiadomości. */
+  function findTyping(main, area) {
+    const known = Array.from(main.querySelectorAll('[data-wak-th-b="in"]')).at(-1), own = known && typingLike(known, area);
+    if (own) return { el: known, kind: own }; // rozpoznany już jak zwykła wiadomość
+    const walker = document.createTreeWalker(main, NodeFilter.SHOW_ELEMENT, el =>
+      el.matches('footer, header, script, style, svg, [data-wak-th-row], [id^="wak-"]') || el.matches(".message-in, .message-out, [data-id]") && el.querySelector(".selectable-text, [data-pre-plain-text], video, audio, blockquote") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT);
+    const notes = [];
+    let best = null, budget = 1500;
+    for (let el = walker.nextNode(); el && budget-- > 0; el = walker.nextNode()) {
+      const kind = typingLike(el, area);
+      if (kind && (!best || el.offsetWidth * el.offsetHeight > best.el.offsetWidth * best.el.offsetHeight || !best.el.contains(el) && !el.contains(best.el))) best = { el, kind };
+      else if (!kind && el.offsetWidth >= 24 && el.offsetWidth <= 160 && el.offsetHeight >= 16 && el.offsetHeight <= 70 && notes.length < 12) { // do raportu: same znaczniki i wymiary
+        const at = el.getBoundingClientRect();
+        if (at.left < area.left + area.width / 2 && at.top > area.top + area.height * 0.4) notes.push(`${el.tagName.toLowerCase()} ${el.offsetWidth}x${el.offsetHeight} x=${Math.round(at.left)} y=${Math.round(at.top)} ${getComputedStyle(el).backgroundColor}${el.textContent.trim() ? " napis" : ""}`);
+      }
+    }
+    if (!best && notes.length) typingNote = notes.join(" > ");
+    return best;
+  }
+  function clearTyping() {
+    for (const el of [typing, ...document.querySelectorAll("[data-wak-th-typing-row]")]) for (const name of ["b", "k", "corner", "typing", "typing-row"]) el.removeAttribute("data-wak-th-" + name);
+    document.querySelectorAll("[data-wak-th-typing-line]").forEach(el => { el.removeAttribute("data-wak-th-row"); el.removeAttribute("data-wak-th-typing-line"); });
+    typingWrap?.style.removeProperty("translate");
+    typing = typingWrap = null;
   }
   function markTyping(main, again) {
-    if (!again) { typingTimers.forEach(clearTimeout); typingTimers = []; }
-    if (!main || typing?.isConnected && main.contains(typing) && !typing.textContent.trim()) return;
-    if (typing) for (const el of [typing, ...document.querySelectorAll("[data-wak-th-typing-row]")]) for (const name of ["b", "k", "corner", "typing", "typing-row"]) el.removeAttribute("data-wak-th-" + name);
-    typing = null;
-    const area = main.getBoundingClientRect(), places = area.width >= 100 ? typingPlaces(main) : new Set();
-    let waiting = false;
-    for (const place of places) {
-      if (place.textContent.trim()) continue;
-      let found = null, kind = "", size = 0;
-      for (const el of [place, ...place.querySelectorAll("div, span")].slice(0, 60)) {
-        const w = el.offsetWidth, h = el.offsetHeight, at = el.getBoundingClientRect();
-        if (w < 28 || w > 150 || h < 20 || h > 64 || w * h <= size || at.right > area.left + area.width / 2 || el.closest('button, [role="button"]')) continue;
-        const k = paintKind(el);
-        if (k) { found = el; kind = k; size = w * h; }
-      }
-      if (!found) { waiting ||= !!place.querySelector("svg, canvas, span, div"); continue; }
-      typing = found;
-      found.setAttribute("data-wak-th-typing", "");
-      found.setAttribute("data-wak-th-b", "in"); // dalej działa jak zwykły dymek rozmówcy
-      found.setAttribute("data-wak-th-k", kind);
-      place.setAttribute("data-wak-th-row", "in");
-      markTails(place, found, found.getBoundingClientRect());
-      const wide = [];
-      for (let el = found; el && el !== main && !(el.querySelector(ROW) && el !== place); el = el.parentElement) {
-        const cs = getComputedStyle(el);
-        if (el !== found && parseFloat(cs.paddingLeft) > 14 || parseFloat(cs.marginLeft) > 14) wide.unshift(el);
-      }
-      wide.forEach((el, i) => el.setAttribute("data-wak-th-typing-row", i || el === found ? "0" : "8"));
-      return;
+    if (!again) { typingTimers.forEach(clearTimeout); typingTimers = [120, 400, 900].map(ms => setTimeout(() => markTyping(document.getElementById("main"), true), ms)); } // dymek rośnie z animacją
+    if (!main) return;
+    const area = main.getBoundingClientRect();
+    if (area.width < 100) return;
+    if (typing) { if (typing.isConnected && main.contains(typing) && typingLike(typing, area)) return; clearTyping(); }
+    const hit = findTyping(main, area);
+    if (!hit) return;
+    const found = typing = hit.el;
+    let line = found; // cały wiersz z dymkiem, bez innych wiadomości
+    while (line.parentElement && line.parentElement !== main && !line.parentElement.querySelector(".message-in, .message-out, [data-wak-th-row], footer") && !line.parentElement.matches('[role="application"]')) line = line.parentElement;
+    found.setAttribute("data-wak-th-typing", "");
+    found.setAttribute("data-wak-th-b", "in"); // dalej działa jak zwykły dymek rozmówcy
+    found.setAttribute("data-wak-th-k", hit.kind);
+    line.setAttribute("data-wak-th-row", "in");
+    line.setAttribute("data-wak-th-typing-line", "");
+    markTails(line, found, found.getBoundingClientRect());
+    const wide = [];
+    for (let el = found; el; el = el === line ? null : el.parentElement) {
+      const cs = getComputedStyle(el);
+      if (el !== found && parseFloat(cs.paddingLeft) > 14 || parseFloat(cs.marginLeft) > 14) wide.unshift(el);
     }
-    if (waiting && again) typingNote = [...places].filter(el => !el.textContent.trim() && el.offsetHeight).flatMap(el => [el, ...el.querySelectorAll("*")]).slice(0, 14).map(el => { // do raportu: same znaczniki i wymiary
-      const cs = getComputedStyle(el), at = el.getBoundingClientRect();
-      return `${el.tagName.toLowerCase()} ${Math.round(at.width)}x${Math.round(at.height)} x=${Math.round(at.left)} ${cs.backgroundColor}`;
-    }).join(" > ");
-    if (waiting && !again) typingTimers = [120, 400, 900].map(ms => setTimeout(() => markTyping(document.getElementById("main"), true), ms)); // dymek rośnie z animacją
+    wide.forEach((el, i) => el.setAttribute("data-wak-th-typing-row", i || el === found ? "0" : "8"));
+    // Gdy odstęp bierze się z czegoś innego (pusta kolumna, środkowanie), przesuwamy sam dymek razem z ogonkiem.
+    let wrap = found;
+    while (wrap !== line && wrap.parentElement !== line && wrap.parentElement.offsetWidth <= found.offsetWidth + 70) wrap = wrap.parentElement;
+    const face = Array.from(line.querySelectorAll("img")).find(x => x.offsetWidth > 14 && x.getBoundingClientRect().right <= found.getBoundingClientRect().left + 2); // w grupie przed dymkiem stoi awatar
+    while (face && wrap !== line && !wrap.contains(face)) wrap = wrap.parentElement;
+    const off = (face || found).getBoundingClientRect().left - area.left - 8;
+    if (off > 5) { typingWrap = wrap; wrap.style.setProperty("translate", `${-Math.round(off)}px 0`); }
+    if (frameLook.in) drawFrames();
   }
+  /** Dymek pisania może się tylko pokazać bez zmiany w stronie, a wysyłany film dostaje swój dymek po chwili. */
+  setInterval(() => {
+    const main = document.hidden || !root.classList.contains("wak-mode-chat") ? null : document.getElementById("main");
+    if (!main) return;
+    const late = root.classList.contains("wak-th-on") ? messageRows(main).slice(-4).filter(row => !row.querySelector("[data-wak-th-b]")) : [];
+    if (late.length) keepBottom(() => late.forEach(row => markBubble(row, true)));
+    markTyping(main, true);
+    if (late.length && (frameLook.in || frameLook.out)) drawFrames();
+  }, 1200);
   /** Własne imię i pasek w cytacie. Sprawdzamy tylko, czy podpis to dokładnie "Ty". */
   const quoteTries = new WeakMap();
   function markQuote(area, always) {
@@ -1267,6 +1312,7 @@
   function iconSlot(btn, inHeader) {
     const drawing = Array.from(btn.querySelectorAll("[data-icon]"), e => e.getAttribute("data-icon")).join(" ") + " " + (btn.querySelector("svg title")?.textContent || "");
     const all = `${btn.getAttribute("aria-label") || ""} ${btn.title || ""} ${drawing}`.toLowerCase();
+    if (!inHeader && /x-alt|close|zamknij|anuluj|cancel|usuń|remove|(?:^|\s)(?:x|ic-close|wds-ic-close)(?:\s|$)/.test(all)) return ""; // krzyżyk przy cytacie zostaje krzyżykiem
     if (inHeader) return /szukaj|search/.test(all) ? "" : /wideo|video/.test(all) ? "video" : /głosow|voice|call|phone|zadzwoń|połącz/.test(all) ? "call" : /menu|więcej|more/.test(all) ? "more" : "";
     if (/schedul|zaplanuj|clock|timer|zegar|później|later/.test(all)) return "clock";
     if (/send/i.test(drawing)) return "send";
@@ -1276,7 +1322,9 @@
     if (/załącz|attach|plus|clip/.test(all)) return "attach";
     // Nieznany przycisk między polem a Wyślij to zegar.
     const box = btn.closest("footer")?.querySelector('[contenteditable="true"], [role="textbox"]');
-    return box && !btn.classList.contains("wak-send-fab") && box.compareDocumentPosition(btn) & Node.DOCUMENT_POSITION_FOLLOWING ? "clock" : "";
+    if (!box || btn.classList.contains("wak-send-fab") || !(box.compareDocumentPosition(btn) & Node.DOCUMENT_POSITION_FOLLOWING)) return "";
+    const b = btn.getBoundingClientRect(), f = box.getBoundingClientRect(), y = b.top + b.height / 2;
+    return b.height && y > f.top - 14 && y < f.bottom + 14 ? "clock" : ""; // tylko w tej samej linii co pole
   }
   function markIcons(main) {
     for (const btn of main.querySelectorAll(':is(header, footer) :is(button, [role="button"]), footer [tabindex]:not([contenteditable], [role="textbox"])')) {
@@ -1590,7 +1638,7 @@
   function report() {
     const main = document.getElementById("main"), lines = ["Theme Studio 1.2 · " + (navigator.userAgent.match(/Chrome\/\d+/) || ["?"])[0]];
     const rows = main ? messageRows(main) : [];
-    lines.push("dymek pisania: " + (typing ? "rozpoznany" : typingNote || "nie było"));
+    lines.push("dymek pisania: " + (typing ? "rozpoznany" : "nie") + (typingNote ? " · " + typingNote : ""));
     lines.push("wiersze: " + rows.length + " · oznaczone: " + (main?.querySelectorAll("[data-wak-th-b]").length || 0));
     lines.push("wysuwany ekran: " + (Array.from(document.querySelectorAll('[data-wak-th-i^="d"],[data-wak-th-i^="n"]'), e => e.dataset.wakThI).join(",") || "brak"));
     for (const pic of Array.from(document.querySelectorAll("#app .wak-pane-full svg")).filter(el => { const r = el.getBoundingClientRect(); return !el.closest("#main") && r.width && r.top >= 0 && r.bottom < 260; }).slice(0, 8)) {

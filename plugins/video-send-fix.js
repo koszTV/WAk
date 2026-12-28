@@ -1390,3 +1390,53 @@
 
   start();
 })();
+
+/* Film przed wysłaniem pokazuje swoją pierwszą klatkę, a nie wielką szarą ikonę WebView.
+ * Pasek przycisków nad powiększonym zdjęciem mieści się na wąskim ekranie. */
+(() => {
+  if (window.__wakFirstFrame) return;
+  window.__wakFirstFrame = true;
+  const EMPTY = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+  function firstFrame(video) {
+    if (video.dataset.wakFrame || video.poster || video.closest('[id^="wak-"], wak-live')) return;
+    video.dataset.wakFrame = "1";
+    video.poster = EMPTY;
+    const seek = () => { if (video.paused && !video.currentTime && video.duration > 0) try { video.currentTime = Math.min(0.1, video.duration / 2); } catch (_) {} };
+    if (video.readyState >= 1) seek(); else video.addEventListener("loadedmetadata", seek, { once: true });
+  }
+  const css = document.createElement("style");
+  css.textContent = `html.wak-v62 [data-wak-fitbar]{gap:0 !important;padding-left:4px !important;padding-right:4px !important;max-width:100vw !important;box-sizing:border-box !important}
+    html.wak-v62 [data-wak-fitbar] [data-wak-fitbtn]{width:var(--wak-fit) !important;min-width:0 !important;max-width:var(--wak-fit) !important;padding-left:0 !important;padding-right:0 !important;margin:0 !important;flex:0 0 auto !important;box-sizing:border-box !important}
+    html.wak-v62 [data-wak-fitbar] [data-wak-fitgap]{margin:0 !important;padding-left:0 !important;padding-right:0 !important;gap:0 !important;min-width:0 !important}`;
+  (document.head || document.documentElement).append(css);
+  function fitBar() {
+    if (innerWidth > 700) return;
+    for (const icon of document.querySelectorAll('[data-icon*="download"]')) {
+      const at = icon.getBoundingClientRect();
+      if (!at.width || at.top > 80 || at.bottom < 0 || icon.closest("#main, #side, [data-wak-fitbar]")) continue;
+      let bar = icon.parentElement, list = [];
+      while (bar && bar !== document.body) {
+        list = Array.from(bar.querySelectorAll('button, [role="button"]')).filter(b => { const r = b.getBoundingClientRect(); return r.width > 0 && r.width < 90 && r.top < 80; });
+        if (list.length >= 5) break;
+        bar = bar.parentElement;
+      }
+      if (!bar || bar === document.body || list.length < 5) continue;
+      list = list.filter(b => !list.some(o => o !== b && o.contains(b)));
+      const r = list.map(b => b.getBoundingClientRect());
+      if (Math.min(...r.map(b => b.left)) >= 0 && Math.max(...r.map(b => b.right)) <= innerWidth) continue;
+      bar.style.setProperty("--wak-fit", Math.min(48, Math.floor((innerWidth - 8) / list.length)) + "px");
+      bar.setAttribute("data-wak-fitbar", "");
+      for (const b of list) { b.setAttribute("data-wak-fitbtn", ""); for (let q = b.parentElement; q && q !== bar; q = q.parentElement) q.setAttribute("data-wak-fitgap", ""); }
+    }
+  }
+  let frame = 0, late = 0;
+  new MutationObserver(records => {
+    let any = false;
+    for (const r of records) for (const n of r.addedNodes) if (n.nodeType === 1) {
+      any = true;
+      if (n.tagName === "VIDEO") firstFrame(n); else n.querySelectorAll?.("video").forEach(firstFrame);
+    }
+    if (!any || frame) return;
+    frame = setTimeout(() => { frame = 0; fitBar(); clearTimeout(late); late = setTimeout(fitBar, 500); }, 120);
+  }).observe(document.documentElement, { childList: true, subtree: true });
+})();

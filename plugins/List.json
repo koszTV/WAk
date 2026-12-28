@@ -86,7 +86,8 @@
     "optional": true,
     "enabled": false,
     "icon": "👻",
-    "version": "1.0",
+    "version": "1.1",
+    "changes": "Napis „Zablokowano: pisze…” najwyżej raz na 10 minut, żeby nie zasłaniał nazwiska.",
     "uses": "Zatrzymuje potwierdzenia odczytu, „pisze…” i status online. Treści wiadomości nie zapisuje."
   },
   {
@@ -182,9 +183,9 @@
     "optional": true,
     "enabled": true,
     "icon": "🎨",
-    "version": "2.9",
+    "version": "3.0",
     "uses": "Zapisuje w telefonie Twój wygląd, tapety i ikonki.",
-    "changes": "Ramki narysowane od nowa: prawdziwe płomienie, kłębiasta chmura, sople, szlam, neon i serca. Każdy dymek inny."
+    "changes": "Dymek pisania w Twoim motywie, krzyżyk przy odpowiadaniu, ramka na wysłanym filmie, godzina przy naklejkach."
   },
   {
     "name": "Żywe tapety",
