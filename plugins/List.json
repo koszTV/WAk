@@ -183,9 +183,9 @@
     "optional": true,
     "enabled": true,
     "icon": "🎨",
-    "version": "3.0",
+    "version": "3.1",
     "uses": "Zapisuje w telefonie Twój wygląd, tapety i ikonki.",
-    "changes": "Dymek pisania w Twoim motywie, krzyżyk przy odpowiadaniu, ramka na wysłanym filmie, godzina przy naklejkach."
+    "changes": "Pliki i filmy mają kolor i ramkę, Twoje głosówki mają Twoją ramkę, chmury nie nachodzą na siebie, spokojniejszy ogień po bokach."
   },
   {
     "name": "Żywe tapety",
