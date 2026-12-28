@@ -182,9 +182,9 @@
     "optional": true,
     "enabled": true,
     "icon": "🎨",
-    "version": "2.6",
+    "version": "2.7",
     "uses": "Zapisuje w telefonie Twój wygląd, tapety i ikonki.",
-    "changes": "Dymek pisania z trzema kropkami w Twoim motywie, kolor „Ty” w odpowiedziach i nowe brązy."
+    "changes": "Ramki wiadomości: chmura, ogień, neon, lód, szlam i serca. Zakładka Dymki."
   },
   {
     "name": "Żywe tapety",

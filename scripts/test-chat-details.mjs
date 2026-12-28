@@ -24,7 +24,7 @@ const quotes = {
 };
 const msg = (id, side, inner) => `<div role="row"><div data-id="${id}" class="message-${side}" style="padding:2px 8px"><div style="background:#363533;border-radius:7.5px;width:230px;padding:6px" id="b_${id}">${inner}<div data-pre-plain-text="x"><span class="selectable-text">Treść</span></div></div></div></div>`;
 const html = `<!doctype html><html class="wak-v62 wak-mode-chat dark"><head><meta charset="utf-8"><style>body{margin:0}*{box-sizing:border-box}.d{display:inline-block;width:5px;height:5px;margin:12px 2px;border-radius:50%;background:#8596a0}
-.ps::before{content:"";position:absolute;inset:0;background:#242625}.qp::before{content:"";position:absolute;left:0;top:0;width:4px;height:100%;background:#dba686}#main{width:384px;height:760px}</style></head><body>
+.ps::before{content:"";position:absolute;inset:0;background:#242625}.qp::before{content:"";position:absolute;left:0;top:0;width:4px;height:100%;background:#dba686}#main{width:384px;height:760px}#mid{height:320px;overflow-y:auto}</style></head><body>
 <div id="app"><div id="main"><header>x</header><div id="mid"><div role="application" id="list">${msg('m1', 'in', '')}
 ${Object.entries(quotes).map(([k, v]) => msg('q_' + k, 'in', v)).join('')}
 ${msg('other', 'in', quotes.edge.replace('Ty', 'Ola').replaceAll('#dba686', '#53bdeb'))}
@@ -65,15 +65,28 @@ localStorage.setItem(KEY, JSON.stringify({ v: 1, theme: START, saved: [], chats:
     tap('[data-tab=bubbles]'); check(css(ui.querySelector('.reply'), 'display') === 'block' && css(ui.querySelector('.cite'), 'borderLeftColor') === mine, 'quote missing in the preview');
     tap('[data-color=quote]'); tap('[aria-label="Kolor #dba686"]'); check(css($('#b_q_edge .n'), 'color') === colour && css(ui.querySelector('.cite b'), 'color') === colour, 'light brown'); tap('[data-act=cancel]'); check(css($('#b_q_edge .n'), 'color') === mine, 'cancel');
   }
+  if (FRAMES_ON) { // frames: drawn around the bubble, room between messages, the chat stays at its end, fire moves, cancel removes all
+    const mid = $('#mid'), bub = $('#b_m1'), row = bub.closest('.message-in'), ui = () => document.getElementById('wak-theme-studio-host').shadowRoot, tap = q => { check(ui().querySelector(q), 'no control ' + q); ui().querySelector(q).click(); }, end = () => mid.scrollHeight - mid.scrollTop - mid.clientHeight;
+    await put(''); const plain = bub.getBoundingClientRect(), pad = css(row, 'paddingTop'); check(css(bub, 'borderImageSource') === 'none', 'frame without choosing one');
+    mid.scrollTop = 1e6; window.__wakHubTools['theme-studio.js'](); tap('[data-tab=bubbles]');
+    for (const id of ['cloud', 'fire', 'neon', 'ice', 'slime', 'hearts']) { tap('[data-frame=in-' + id + ']'); await wait(20); const now = bub.getBoundingClientRect();
+      check(css(bub, 'borderImageSource').startsWith('url(') && css(ui().querySelector('.msg.in'), 'borderImageSource').startsWith('url('), id + ' not drawn'); check(now.width === plain.width && now.height === plain.height && now.left === plain.left, id + ' resized the bubble');
+      check(parseFloat(css(row, 'paddingTop')) >= 5 && end() < 2, id + ': no room or not at the end ' + end()); check(css($('#b_last'), 'borderImageSource') === 'none', id + ' on the other side'); const pic = new Image(); pic.src = css(bub, 'borderImageSource').slice(5, -2); await pic.decode(); }
+    tap('[data-frame=in-fire]'); const seen = new Set(); for (let i = 0; i < 20; i++) { seen.add(css(bub, 'borderImageSource')); await wait(60); } check(seen.size === 2, 'fire has ' + seen.size + ' pictures');
+    tap('[data-act=save]'); await wait(50); check(JSON.parse(localStorage.getItem(KEY)).theme.inFrame === 'fire', 'not saved'); mid.scrollTop = 1e6; const list = $('#list');
+    for (let i = 0; i < 3; i++) { const add = list.firstElementChild.cloneNode(true); add.querySelectorAll('*').forEach(e => [...e.attributes].filter(a => a.name.startsWith('data-wak')).forEach(a => e.removeAttribute(a.name))); add.querySelector('[data-id]').dataset.id = 'n' + i; list.append(add); mid.scrollTop = 1e6; await until(() => add.querySelector('[data-wak-th-b]')); await wait(50); check(end() < 2 && css(add.querySelector('[data-wak-th-b]'), 'borderImageSource').startsWith('url('), 'new message ' + i + ' away from the end ' + end()); }
+    const dots = await put(T.sibling); await until(() => dots.dataset.wakThB); check(css(dots, 'borderImageSource').startsWith('url(') && css($('#slot svg'), 'visibility') === 'hidden', 'typing bubble without the frame'); await put('');
+    mid.scrollTop = 20; window.__wakHubTools['theme-studio.js'](); tap('[data-tab=bubbles]'); tap('[data-frame=in-none]'); await wait(50); check(css(bub, 'borderImageSource') === 'none' && css(row, 'paddingTop') === pad && !document.documentElement.hasAttribute('data-wak-th-flame'), 'frame did not go away'); check(end() > 50, 'scrolled chat jumped to the end'); tap('[data-act=cancel]'); await wait(50); check(css(bub, 'borderImageSource').startsWith('url('), 'cancel lost the frame');
+  }
   document.body.dataset.result = 'pass';
 } catch (e) { document.body.dataset.result = 'fail'; document.body.dataset.reason = e.message; } fetch('/done'); })();</script><img src="/hold" style="position:absolute" alt=""></body></html>`;
 const dir = mkdtempSync(join(tmpdir(), 'wak-details-'));
 try {
   const browser = [process.env.CHROMIUM_BIN, 'chromium', 'google-chrome', 'google-chrome-stable', 'chromium-browser'].filter(Boolean).find(c => spawnSync(c, ['--version'], { stdio: 'ignore' }).status === 0);
   assert.ok(browser, 'Install Chromium or set CHROMIUM_BIN');
-  for (const [name, start, themed, quote] of [['theme', '{ ...BASE, quote: "#38bdf8" }', 'true', '"rgb(56, 189, 248)"'], ['theme without the quote colour', 'BASE', 'true', '""'], ['no theme', '{}', 'false', '""']]) {
+  for (const [name, start, themed, quote, frames = 'false'] of [['frames', 'BASE', 'true', '""', 'true'], ['theme', '{ ...BASE, quote: "#38bdf8" }', 'true', '"rgb(56, 189, 248)"'], ['theme without the quote colour', 'BASE', 'true', '""'], ['no theme', '{}', 'false', '""']]) {
     // Real time, because frames get lost in virtual time: the page stays "loading" until its test reports the end.
-    const page = html.replaceAll('START', () => start).replaceAll('THEMED', () => themed).replaceAll('QUOTE', () => quote);
+    const page = html.replaceAll('START', () => start).replaceAll('THEMED', () => themed).replaceAll('QUOTE', () => quote).replaceAll('FRAMES_ON', () => frames);
     let hold = null, done = false, out = '';
     const server = createServer((req, res) => {
       if (req.url === '/hold') { if (done) res.end(); else hold = res; return; }
@@ -88,5 +101,5 @@ try {
     clearTimeout(limit); server.close(); server.closeAllConnections();
     assert.match(out, /<body[^>]*data-result="pass"/, name + ': ' + (/<body[^>]*>/.exec(out) || ['no page'])[0]);
   }
-  console.log('Chat details: typing bubble in five builds has the theme, tail and margin of other bubbles; "Ty" in quotes has its own colour, foreign quotes, buttons and plain text untouched.');
+  console.log('Chat details: typing bubble in five builds has the theme, tail and margin of other bubbles; "Ty" in quotes has its own colour, foreign quotes, buttons and plain text untouched; six frames, moving fire, the chat stays at its end.');
 } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }

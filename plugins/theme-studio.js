@@ -109,10 +109,64 @@
   const hubReady = () => typeof window.WAk?.setHubIcon === "function";
   const ICON_KEYS = Object.keys(ICONS).map(k => "i_" + k);
   const IMAGE_ID = /^[a-z0-9]{8,24}$/;
+  // ---- ramki dymków
+  /* Ramka to jeden mały rysunek cięty na 9 części: rogi zostają, a boki się powtarzają, więc pasuje do dymka każdej wielkości.
+   * cut: ile px rysunku zajmują boki (góra, prawo, dół, lewo), out: ile z tego wystaje poza dymek, gap: odstęp od sąsiednich wiadomości. */
+  const svgUrl = (w, h, body) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`)}")`;
+  const HEART = "M0 3.2C-1.6-1.6-8-.6-8 4.2-8 8.4-3 11.4 0 14 3 11.4 8 8.4 8 4.2 8-.6 1.6-1.6 0 3.2Z";
+  function flames(phase) {
+    // Języki ognia: [środek, szerokość, wysokość, wychylenie]. Druga klatka jest trochę inna, więc ogień faluje.
+    const top = 24, sets = [
+      [[8, 15, 13, -3], [21, 14, 19, 2], [33, 13, 14, -2], [44, 15, 22, 3], [57, 14, 15, -2], [69, 13, 20, 2], [82, 15, 14, 3]],
+      [[8, 15, 17, 2], [21, 14, 14, -3], [33, 13, 19, 3], [44, 15, 16, -3], [57, 14, 21, 2], [69, 13, 14, -2], [82, 15, 18, -3]]][phase];
+    const tongue = ([x, w, h, lean], k) => { const a = w * k / 2, t = top + 2, y = top - h * k; return `M${x - a} ${t}C${x - a} ${t - h * k * .45} ${x - a * .3 + lean} ${t - h * k * .5} ${x + lean} ${y}C${x + a * .3 + lean} ${t - h * k * .35} ${x + a} ${t - h * k * .45} ${x + a} ${t}Z`; };
+    const lick = phase ? "M10 24C1 27 1 34 5 37C0 41 2 49 6 52C2 56 4 63 7 66C6 70 8 73 10 74Z" : "M10 24C3 27 0 33 4 40C1 44 0 50 5 55C2 60 4 66 8 69L10 74Z";
+    return svgUrl(90, 84, `<defs><linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff2d00"/><stop offset="1" stop-color="#ff8a00"/></linearGradient><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb300"/><stop offset="1" stop-color="#fff176"/></linearGradient></defs>` +
+      `<path fill="url(#a)" d="${sets.map(f => tongue(f, 1)).join("")}"/><path fill="#ff5a00" d="${lick}"/><path fill="#ff5a00" transform="translate(90 0) scale(-1 1)" d="${lick}"/><path fill="url(#b)" d="${sets.map(f => tongue(f, .55)).join("")}"/>`);
+  }
+  const FRAMES = {
+    cloud: { name: "Chmura", cut: [26, 26, 35, 26], out: [9, 9, 18, 9], gap: [9, 15], radius: 14, repeat: "round", draw: (c, a, side) => {
+      // Obłoczki różnej wielkości, a w rogu dwa małe jak przy myśleniu.
+      const puffs = [[13.5, 14.5, 13], [39, 14.5, 13], [61, 14.5, 10], [83.5, 14.5, 13], [13.5, 39, 13], [83.5, 39, 13], [13.5, 64.5, 13], [36, 64, 10], [58, 64.5, 13], [83.5, 64.5, 13]];
+      const small = side === "in" ? [[7, 81, 4], [2.6, 87.4, 2.2]] : [[90, 81, 4], [94.4, 87.4, 2.2]], all = (list, less) => list.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r - less}"/>`).join("");
+      return [svgUrl(97, 90, `<g fill="${mix(c, "#ffffff", 0.5)}">${all([...puffs, ...small], 0)}</g><g fill="${c}">${all([...puffs, ...small], 1.2)}<rect x="9" y="9" width="79" height="60" rx="10"/></g>`)];
+    } },
+    fire: { name: "Ogień", cut: [28, 14, 10, 14], out: [24, 8, 4, 8], gap: [21, 5], radius: 12, repeat: "round stretch", shadow: "inset 0 0 0 1.5px #ff7a18,0 0 12px rgba(255,96,0,.6)", draw: () => [flames(0), flames(1)] },
+    neon: { name: "Neon", cut: [26, 26, 26, 26], out: [8, 8, 8, 8], gap: [6, 6], radius: 18, repeat: "stretch", draw: (c, a) => {
+      const ring = (w, o) => `<rect x="8" y="8" width="80" height="80" rx="18" fill="none" stroke="url(#g)" stroke-width="${w}" stroke-opacity="${o}"/>`;
+      return [svgUrl(96, 96, `<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="8" y1="8" x2="88" y2="88"><stop offset="0" stop-color="${a[0]}"/><stop offset="1" stop-color="${a[1]}"/></linearGradient></defs>${ring(14, .07)}${ring(10, .12)}${ring(6, .25)}${ring(2, 1)}`)];
+    } },
+    ice: { name: "Lód", cut: [16, 14, 26, 14], out: [7, 4, 20, 4], gap: [7, 18], radius: 10, repeat: "round stretch", shadow: "inset 0 0 0 1.5px #a5e8ff,0 0 9px rgba(125,211,252,.45)", draw: () => {
+      const drip = (x, w, h) => `M${x - w / 2} 62C${x - w / 2} 66 ${x - w * .16} ${62 + h * .5} ${x} ${62 + h}C${x + w * .16} ${62 + h * .5} ${x + w / 2} 66 ${x + w / 2} 62Z`;
+      const list = [[9, 9, 11], [18, 9, 18], [27, 9, 10], [36, 9, 15], [45, 9, 9], [54, 9, 19], [63, 9, 12], [72, 9, 16], [81, 9, 9]];
+      return [svgUrl(90, 82, `<defs><linearGradient id="i" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e8fbff"/><stop offset="1" stop-color="#57c4f5" stop-opacity=".85"/></linearGradient></defs>` +
+        `<path fill="url(#i)" d="${list.map(d => drip(...d)).join("")}"/><path fill="#fff" fill-opacity=".8" d="${list.map(([x, w, h]) => `M${x - 2.4} 62L${x - .8} ${62 + h * .55}L${x - .6} 62Z`).join("")}"/>` +
+        `<path fill="#f4fdff" d="M4 12C2 5 9 2 14 4C18 0 26 1 29 4C34 1 41 1 45 4C50 0 57 1 60 4C65 1 73 0 76 4C82 1 89 6 86 12C82 9 79 11 76 10C70 13 65 9 60 10C55 13 50 9 45 10C40 13 34 9 29 10C24 13 19 9 14 10C10 10 7 9 4 12Z"/>`)];
+    } },
+    slime: { name: "Szlam", cut: [16, 14, 30, 14], out: [5, 4, 22, 4], gap: [5, 20], radius: 14, repeat: "round stretch", shadow: "inset 0 0 0 1.5px #7ee02a,0 0 9px rgba(126,224,42,.4)", draw: () => {
+      const drips = [[7, 9, 8], [18, 8, 17], [29, 10, 6], [40, 8, 13], [51, 9, 20], [62, 10, 7], [73, 8, 15], [83, 9, 9]];
+      const body = "M0 55" + "H90V60" + drips.slice().reverse().map(([x, w, h]) => `Q${x + w / 2 + .5} 60 ${x + w / 2} ${62}V${60 + h - w / 2}A${w / 2} ${w / 2} 0 0 1 ${x - w / 2} ${60 + h - w / 2}V62Q${x - w / 2 - .5} 60 ${x - w / 2 - 1} 60`).join("") + "H0Z";
+      return [svgUrl(90, 84, `<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a6f04a"/><stop offset="1" stop-color="#4fae12"/></linearGradient></defs><path fill="url(#s)" d="${body.replace("M0 55", "M0 57").replace("H90V60", "H90V60")}"/>` +
+        `<path stroke="#efffd0" stroke-opacity=".85" stroke-width="1.6" stroke-linecap="round" fill="none" d="${drips.filter(d => d[2] > 10).map(([x, w, h]) => `M${x - 1.8} 62V${60 + h - w / 2}`).join("")}"/>` +
+        `<path fill="#7ee02a" d="M2 11C2 4 10 3 16 5H74C80 3 88 4 88 11C84 7 80 8 74 8H16C10 8 6 7 2 11Z"/>`)];
+    } },
+    hearts: { name: "Serca", cut: [26, 26, 26, 26], out: [13, 13, 15, 13], gap: [11, 12], radius: 18, repeat: "space", shadow: "inset 0 0 0 1.5px #ff6fa5,0 0 9px rgba(255,90,150,.4)", draw: () => {
+      const heart = (x, y, k, turn, fill) => `<path transform="translate(${x} ${y}) rotate(${turn}) scale(${k})" fill="${fill}" stroke="#fff" stroke-opacity=".55" stroke-width=".9" d="${HEART}"/>`;
+      return [svgUrl(112, 78, heart(13, 6, 1.05, -18, "#ff3d7f") + heart(98, 8, .62, 16, "#ff9cc2") + heart(14, 61, .62, 12, "#ff9cc2") + heart(100, 59, 1.05, 14, "#ff3d7f") + heart(42, 9, .42, -10, "#ff6fa5") + heart(70, 60, .42, 12, "#ff6fa5"))];
+    } }
+  };
+  const frameArt = (id, side, color, accent) => FRAMES[id].draw(color, [accent || "#34d399", accent ? mix(accent, "#ffffff", 0.45) : "#38bdf8"], side);
+  /** Style ramki. paint: selektor elementu, na którym narysowany jest dymek, phase: ten sam w drugiej klatce ognia. */
+  function frameCss(id, side, paint, color, accent, phase) {
+    const f = FRAMES[id], [t, r, b, l] = f.cut, art = frameArt(id, side, color, accent);
+    return [`${paint}{border-image:${art[0]} ${t} ${r} ${b} ${l} / ${t}px ${r}px ${b}px ${l}px / ${f.out.map(v => v + "px").join(" ")} ${f.repeat};border-radius:${f.radius}px !important;box-shadow:${f.shadow || "none"} !important}`,
+      ...(art[1] && phase ? [`${phase}{border-image-source:${art[1]}}`] : [])];
+  }
+
   const DEFAULTS = Object.freeze({
     ...Object.fromEntries(ICON_KEYS.map(k => [k, null])), lock: true, wall: null, dim: 20,
     live: null, livePower: 60, liveVoice: true, liveTilt: false, liveMove: 20, liveSave: true,
-    accent: null, send: null, fab: null, top: null, app: null, bar: null, surface: null, chat: null, icon: null, out: null, in: null, quote: null,
+    accent: null, send: null, fab: null, top: null, app: null, bar: null, surface: null, chat: null, icon: null, out: null, in: null, quote: null, outFrame: null, inFrame: null,
     pattern: true, radius: null, font: "default", scale: 100
   });
   const PRESETS = [
@@ -140,7 +194,7 @@
    *  Przy włączonej blokadzie każdą z tych rzeczy ustala WAk, więc oba motywy się nie mieszają. */
   const effective = t => locked(t) ? { ...t, in: t.in || COLORS.in.base, out: t.out || COLORS.out.base, chat: t.chat || t.app || COLORS.chat.base } : t;
   const LIVE = { rain: "Deszcz", snow: "Śnieg", stars: "Gwiazdy", aurora: "Zorza" };
-  const EXTRAS = ["lock", "wall", "dim", "live", "livePower", "liveVoice", "liveTilt", "liveMove", "liveSave", ...ICON_KEYS]; // gotowy motyw kolorów ich nie kasuje
+  const EXTRAS = ["lock", "wall", "dim", "live", "livePower", "liveVoice", "liveTilt", "liveMove", "liveSave", "outFrame", "inFrame", ...ICON_KEYS]; // gotowy motyw kolorów ich nie kasuje
   const extras = t => Object.fromEntries(EXTRAS.map(k => [k, t[k]]));
 
   /** Jedyna droga danych do CSS: przepuszcza tylko znane pola i formaty. */
@@ -158,6 +212,7 @@
     if (raw.pattern === false) out.pattern = false;
     if (raw.lock === false) out.lock = false;
     if (Object.hasOwn(LIVE, raw.live)) out.live = raw.live;
+    for (const key of ["outFrame", "inFrame"]) if (Object.hasOwn(FRAMES, raw[key])) out[key] = raw[key];
     if (Number.isFinite(raw.liveMove)) out.liveMove = clamp(Math.round(raw.liveMove / 10) * 10, 0, 100);
     if (Number.isFinite(raw.livePower)) out.livePower = clamp(Math.round(raw.livePower / 10) * 10, 20, 100);
     if (raw.liveVoice === false) out.liveVoice = false;
@@ -180,7 +235,7 @@
   const cleanName = v => String(v || "").replace(/\s+/g, " ").trim().slice(0, 24);
 
   // Rozmowa może mieć własne dymki i tło; reszta wyglądu jest wspólna.
-  const CHAT_KEYS = ["chat", "in", "out", "wall", "dim", "pattern", "live", "livePower"];
+  const CHAT_KEYS = ["chat", "in", "out", "outFrame", "inFrame", "wall", "dim", "pattern", "live", "livePower"];
   const CHAT_ID = /^[a-z0-9]{6,12}$/;
   const pick = (obj, keys) => Object.fromEntries(keys.filter(k => Object.hasOwn(obj, k)).map(k => [k, obj[k]]));
   const normalizeChat = raw => raw && typeof raw === "object" ? pick(normalize(raw), CHAT_KEYS.filter(k => Object.hasOwn(raw, k))) : {};
@@ -711,6 +766,16 @@
         `${on} [data-wak-th-b="out"][data-wak-th-corner]{border-top-right-radius:0 !important}`,
         `${on} [data-wak-th-b] .wak-media-el{border-radius:${Math.max(0, t.radius - 3)}px !important}`);
     }
+    for (const side of ["in", "out"]) {
+      const id = t[side + "Frame"];
+      if (!id) continue;
+      const own = `[data-wak-th-b="${side}"]`, f = FRAMES[id], color = t[side] || seen[side] || COLORS[side].base;
+      const paint = at => [`${own}:not([data-wak-th-k="before"],[data-wak-th-k="after"])`, `${own}[data-wak-th-k="before"]::before`, `${own}[data-wak-th-k="after"]::after`].map(q => `${at} ${q}`).join();
+      rules.push(...frameCss(id, side, paint(on), color, t.accent, paint(on + "[data-wak-th-flame]")),
+        `${on} ${own}[data-wak-th-corner]{border-radius:${f.radius}px !important}`, `${on} [data-wak-th-tail="${side}"]{visibility:hidden !important}`,
+        `${on} [data-wak-th-row="${side}"]{padding-top:${f.gap[0]}px !important;padding-bottom:${f.gap[1]}px !important}`);
+      if (side === "in" && f.repeat !== "stretch") rules.push(`${on} [data-wak-th-typing][data-wak-th-b]{border-image-repeat:repeat !important}`); // za wąski na cały wzór
+    }
     const family = FONTS[t.font][1];
     if (family) rules.push(`${on} :is(#app,#wak-bottom-nav),${on} :is(#app,#wak-bottom-nav) :not(code,pre,code *,pre *){font-family:${family} !important}`);
     if (t.scale !== 100) {
@@ -760,10 +825,34 @@
     window.__wakLive?.set(liveConfig(theme));
     ownWall = images.has(theme.wall);
     const css = buildCss(theme);
-    if (style.textContent !== css) style.textContent = css;
+    if (style.textContent !== css) keepBottom(() => { style.textContent = css; });
     root.classList.toggle("wak-th-on", !!css);
     if (css) mark();
+    burn();
   }
+  /** Ramki zajmują trochę miejsca, więc rozmowa stojąca na końcu ma na nim zostać. */
+  function keepBottom(change) {
+    let box = Array.from(document.querySelectorAll('#main [data-wak-th-row], #main .message-in, #main .message-out')).at(-1)?.parentElement;
+    while (box && box.id !== "main" && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+    const end = box && box.id !== "main" && box.scrollTop > 0 && box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    change();
+    if (end && box.scrollHeight - box.scrollTop - box.clientHeight > 1) box.scrollTop = box.scrollHeight;
+  }
+  /** Ogień ma dwie klatki. Rusza się tylko w widocznej rozmowie, a przy słabej baterii stoi. */
+  let flame = 0;
+  const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  function burn() {
+    const t = host ? draft : current(), want = [t.outFrame, t.inFrame].includes("fire") && !document.hidden && !calm?.matches;
+    if (want === !!flame) return;
+    clearInterval(flame);
+    flame = want ? setInterval(() => {
+      if (!host && !root.classList.contains("wak-mode-chat") || t.liveSave && window.__wakLive?.state?.().low) return;
+      root.toggleAttribute("data-wak-th-flame");
+      sample?.toggleAttribute("data-flame", root.hasAttribute("data-wak-th-flame"));
+    }, 260) : 0;
+    if (!want) root.removeAttribute("data-wak-th-flame");
+  }
+  document.addEventListener("visibilitychange", burn);
 
   // ------------------------------- oznaczanie dymków i tła (bez czytania treści)
   // Budowa dymka zmienia się między wersjami WhatsAppa, więc szukamy warstwy, która go
@@ -831,6 +920,7 @@
     const rect = found.getBoundingClientRect();
     found.setAttribute("data-wak-th-b", sideOf(row, rect, rowRect));
     found.setAttribute("data-wak-th-k", kind);
+    row.setAttribute("data-wak-th-row", found.getAttribute("data-wak-th-b"));
     markTails(row, found, rect);
   }
   function markTails(scope, found, rect) {
@@ -878,6 +968,7 @@
       found.setAttribute("data-wak-th-typing", "");
       found.setAttribute("data-wak-th-b", "in"); // dalej działa jak zwykły dymek rozmówcy
       found.setAttribute("data-wak-th-k", kind);
+      place.setAttribute("data-wak-th-row", "in");
       markTails(place, found, found.getBoundingClientRect());
       const wide = [];
       for (let el = found; el && el !== main && !(el.querySelector(ROW) && el !== place); el = el.parentElement) {
@@ -1280,8 +1371,9 @@
     }
     markIcons(main);
     const rows = messageRows(main);
-    rows.forEach(markBubble);
-    markTyping(main);
+    const { inFrame, outFrame } = host ? draft : current(), fresh = (inFrame || outFrame) && rows.some(row => !row.hasAttribute("data-wak-th-row") && (tries.get(row) || 0) < 4);
+    const all = () => { rows.forEach(markBubble); markTyping(main); };
+    if (fresh || inFrame) keepBottom(all); else all();
     if ((host ? draft : current()).quote) {
       rows.forEach(row => markQuote(row));
       const foot = main.querySelector("footer"), above = foot?.previousElementSibling; // cytat nad polem pisania
@@ -1477,6 +1569,9 @@
     .msg time{font-size:11px;opacity:.7;margin-left:9px;float:right;margin-top:5px}
     .reply{display:none;min-width:150px}.sample[data-quote] .reply{display:block}.sample[data-quote] .voice{display:none}
     .cite{border-left:4px solid var(--quote);background:rgba(0,0,0,.2);border-radius:7px;padding:4px 9px;margin:-2px -5px 4px;font-size:13px}.cite b{display:block;color:var(--quote);font-weight:500}.cite span{opacity:.7}
+    .frames{display:flex;gap:8px;overflow-x:auto;margin:4px 0 12px;padding-bottom:4px}
+    .frames button{flex:none;width:94px;height:92px;border-radius:14px;background:#0d1520;border:2px solid transparent;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;font-size:13.5px}
+    .frames [aria-pressed=true]{border-color:#7dd3fc}.frames i{font-style:normal;width:58px;height:30px;margin-top:27px;border-radius:9px;background:var(--b);color:var(--bt);display:grid;place-items:center;font-size:14px}.frames span{margin-bottom:5px}
     .voice{display:flex;align-items:center;gap:9px}
     .voice i{height:4px;width:96px;border-radius:2px;background:linear-gradient(90deg,var(--accent) 45%,rgba(140,150,160,.55) 45%)}
     .write{display:flex;align-items:center;gap:8px;padding:7px 12px 9px;flex:none;position:relative}
@@ -1598,7 +1693,7 @@
     root.classList.add("wak-theme-open");
     sample = buildSample();
     sheet = make("section", { class: "sheet", "aria-label": "Theme Studio" });
-    shadow.append(make("style", {}, UI_CSS), sample, sheet);
+    shadow.append(make("style", {}, UI_CSS), make("style", { id: "frame-css" }), sample, sheet);
     updateSample([]);
     render();
     return true;
@@ -1632,7 +1727,7 @@
   }
   const box = (cls, keys, ...children) => make("div", keys ? { class: cls, "data-k": keys } : { class: cls }, ...children);
   function buildSample() {
-    const say = (cls, text, time) => box("msg " + cls, `${cls.split(" ")[0]} radius font scale`, text, make("time", {}, time));
+    const say = (cls, text, time) => box("msg " + cls, `${cls.split(" ")[0]} ${cls.split(" ")[0]}Frame radius font scale`, text, make("time", {}, time));
     const face = letter => make("span", { class: "face" }, letter);
     const line = (name, text, count) => box("line", "", face(name[0]), box("who", "font", make("b", {}, name), make("small", {}, text)), count ? make("span", { class: "count", "data-k": "accent" }, count) : null);
     const nav = (slot, text, on) => box(on ? "on" : "", "", make("span", { "data-i": slot, "data-k": "i_" + slot + (on ? " accent" : "") }, glyph(GLYPH_OF[slot])), text);
@@ -1647,8 +1742,8 @@
         box("bar", "bar", iconPart("back"), face("P"), box("who", "bar font", make("b", { class: "title" }, "Przykładowy czat"), make("small", {}, "Tylko podgląd, nic nie wysyła")),
           iconPart("note"), iconPart("video"), iconPart("call"), iconPart("more")),
         box("talk", "chat pattern wall dim live livePower", say("in tail", "Hej, jak wygląda nowy motyw?", "19:52"), say("out tail", "Zobacz sam 🙂", "19:53"),
-          box("msg in voice", "in radius", glyph("play"), make("i", { "data-k": "accent" }), "0:14"),
-          box("msg in reply", "in radius font scale", make("div", { class: "cite", "data-k": "quote" }, make("b", {}, "Ty"), make("span", {}, "Zobacz sam 🙂")), "Ładny!", make("time", {}, "19:53")), say("out", "Tak będą wyglądać Twoje wiadomości, także te dłuższe.", "19:54")),
+          box("msg in voice", "in inFrame radius", glyph("play"), make("i", { "data-k": "accent" }), "0:14"),
+          box("msg in reply", "in inFrame radius font scale", make("div", { class: "cite", "data-k": "quote" }, make("b", {}, "Ty"), make("span", {}, "Zobacz sam 🙂")), "Ładny!", make("time", {}, "19:53")), say("out", "Tak będą wyglądać Twoje wiadomości, także te dłuższe.", "19:54")),
         box("write", "chat", box("field", "surface", iconPart("attach"), iconPart("emoji"), make("span", {}, "Wpisz wiadomość"), iconPart("tpl")),
           make("div", { class: "round", "data-i": "mic", "data-k": "i_mic i_send send accent" }, glyph("mic")))),
       make("div", { "data-screen": "list" },
@@ -1662,7 +1757,7 @@
         box("nav", "bar", nav("chats", "Czaty"), nav("calls", "Połączenia", true), nav("me", "Ty"))),
       make("div", { class: "tip", role: "status" }));
   }
-  const NAMES = { ...Object.fromEntries(Object.entries(COLORS).map(([k, v]) => [k, v.label])), pattern: "Wzorek w tle", radius: "Zaokrąglenie dymków", font: "Czcionka", scale: "Rozmiar tekstu", lock: "Motyw WhatsAppa", wall: "Tapeta", dim: "Przyciemnienie tapety",
+  const NAMES = { ...Object.fromEntries(Object.entries(COLORS).map(([k, v]) => [k, v.label])), pattern: "Wzorek w tle", radius: "Zaokrąglenie dymków", outFrame: "Ramka Twoich wiadomości", inFrame: "Ramka rozmówcy", font: "Czcionka", scale: "Rozmiar tekstu", lock: "Motyw WhatsAppa", wall: "Tapeta", dim: "Przyciemnienie tapety",
     live: "Animacja w tle", livePower: "Moc animacji", liveVoice: "Reakcja na głosówki", liveTilt: "Ruch tapety", liveMove: "Siła ruchu tapety", liveSave: "Oszczędzanie baterii",
     ...Object.fromEntries(Object.entries(ICONS).map(([k, v]) => ["i_" + k, v.label])) };
   const partsOf = key => Array.from(sample.querySelectorAll(`:scope > [data-screen="${screen}"] [data-k~="${key}"]`));
@@ -1703,6 +1798,11 @@
       el.classList.toggle("own", !!url);
       el.style.backgroundImage = url ? `url("${url}")` : "";
     }
+    shadow.getElementById("frame-css").textContent = ["in", "out"].flatMap(side => {
+      const id = draft[side + "Frame"], color = v(side), small = Object.keys(FRAMES).flatMap(k => frameCss(k, side, `.frames .${side}-${k}`, color, draft.accent));
+      if (!id) return small;
+      return [...small, ...frameCss(id, side, `.msg.${side}`, color, draft.accent, `.sample[data-flame] .msg.${side}`), `.msg.${side}{margin:${FRAMES[id].gap[0] - 2}px 0 ${FRAMES[id].gap[1] - 2}px}`, `.msg.${side}.tail::before{display:none}`];
+    }).join("\n");
     sample.toggleAttribute("data-quote", tab === "bubbles" && scope === "all");
     sample.querySelector(".title").textContent = scope === "chat" ? chatName : "Przykładowy czat";
     peekLive();
@@ -1721,9 +1821,9 @@
   }
   /** Dotknięcie elementu w podglądzie otwiera jego ustawienie. */
   function goTo(key) {
-    if (scope === "chat" && !["chat", "in", "out", "wall", "dim", "pattern", "radius", "live", "livePower"].includes(key)) { toast("To ustawienie jest wspólne dla wszystkich rozmów"); return; }
+    if (scope === "chat" && !["chat", "in", "out", "wall", "dim", "pattern", "radius", "live", "livePower", "outFrame", "inFrame"].includes(key)) { toast("To ustawienie jest wspólne dla wszystkich rozmów"); return; }
     low = false;
-    tab = scope === "chat" && key === "chat" ? "wall" : key.startsWith("i_") ? "icons" : ["in", "out", "quote", "radius"].includes(key) ? "bubbles" : ["font", "scale"].includes(key) ? "text" : "colors";
+    tab = scope === "chat" && key === "chat" ? "wall" : key.startsWith("i_") ? "icons" : ["in", "out", "quote", "radius", "outFrame", "inFrame"].includes(key) ? "bubbles" : ["font", "scale"].includes(key) ? "text" : "colors";
     openColor = COLORS[key] ? key : "";
     openIcon = key.startsWith("i_") ? key.slice(2) : "";
     updateSample([]);
@@ -1930,7 +2030,7 @@
     icons: () => [make("p", { class: "note" }, "Dotknij przycisku, który chcesz zmienić. Kolor zwykłych ikon ustawisz w zakładce Kolory."),
       ...Object.keys(ICONS).filter(k => !ICONS[k].app || hubReady()).flatMap(iconRow),
       hubReady() ? null : make("p", { class: "note" }, "Pingwina zmienisz po zainstalowaniu WAk 1.1.18."), make("p", { class: "note" }, "Ikonka się nie zmienia? Skopiuj raport i wyślij go do poprawki."), reportButton()].filter(Boolean),
-    bubbles: () => scope === "chat" ? ["out", "in"].flatMap(colorRow) : ["out", "in", "quote"].flatMap(colorRow).concat(
+    bubbles: () => scope === "chat" ? [...["out", "in"].flatMap(colorRow), ...framesView()] : ["out", "in", "quote"].flatMap(colorRow).concat(framesView(),
       make("h3", {}, "Zaokrąglenie dymków"),
       slider("Rogi", draft.radius ?? 8, 0, 24, 1, " px", v => preview({ radius: v })),
       make("button", { type: "button", class: "ghost", onclick: () => { preview({ radius: null }); render(); } }, "Zaokrąglenie bez zmian"),
@@ -1946,6 +2046,20 @@
     ]
   };
 
+  function framesView() {
+    const real = effective(draft), rowOf = side => {
+      const key = side + "Frame", color = real[side] || seen[side] || COLORS[side].base;
+      return make("div", { class: "frames", role: "group", "aria-label": NAMES[key], style: `--b:${color};--bt:${textOn(color)}` }, ...[[null, { name: "Bez ramki" }], ...Object.entries(FRAMES)].map(([id, f]) =>
+        make("button", { type: "button", "data-frame": `${side}-${id || "none"}`, "aria-pressed": String(draft[key] === id), onclick: e => {
+          const at = e.currentTarget.parentElement.scrollLeft;
+          preview({ [key]: id }); render();
+          const list = sheet.querySelector(`[data-frame="${side}-none"]`)?.parentElement;
+          if (list) list.scrollLeft = at;
+        } }, make("i", { class: `${side}-${id || "none"}` }, "Aa"), make("span", {}, f.name))));
+    };
+    return [make("h3", {}, NAMES.outFrame), rowOf("out"), make("h3", {}, NAMES.inFrame), rowOf("in"),
+      make("p", { class: "note" }, "Ramki widzisz tylko Ty, na swoim telefonie. Chmura bierze kolor dymka, a neon kolor główny.")];
+  }
   function oldWallsView() {
     loadOldWalls();
     const list = state.old.filter(id => images.has(id) && id !== draft.wall);

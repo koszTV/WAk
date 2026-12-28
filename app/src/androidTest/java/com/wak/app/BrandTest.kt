@@ -219,4 +219,33 @@ class BrandTest {
         js("localStorage.removeItem('wak_theme_studio_v1');indexedDB.deleteDatabase('wak_theme_images')")
         log("RESULT wallpaper: written to a readable file, the previous one comes back")
     }
+
+    /** Frames around bubbles on a real WebView: drawn, and the fire changes without disappearing for a moment. */
+    @Test fun bubbleFrames() {
+        openMockChat()
+        js("""(()=>{const list=document.querySelector('#main [role=application]');list.innerHTML=[['in','Hej 13:01'],['out','nice 00:33'],['in','17 z hakiem, bo wracam autobusem'],['out','A i jeszcze jedno: ta wiadomosc jest dluzsza i ma kilka linijek, zeby bylo widac boki.']].map(([k,t],i)=>
+            '<div role="row"><div data-id="m'+i+'" class="message-'+k+'" style="display:flex;justify-content:'+(k==='in'?'flex-start':'flex-end')+';padding:2px 8px"><div class="bub" style="background:#363533;color:#fff;border-radius:8px;padding:7px 10px;max-width:75%"><div data-pre-plain-text="x"><span class="selectable-text">'+t+'</span></div></div></div></div>').join('')})()""")
+        SystemClock.sleep(500L)
+        val editor = "document.getElementById('wak-theme-studio-host').shadowRoot"
+        fun choose(mine: String, other: String) {
+            js("window.__wakHubTools['theme-studio.js']()"); SystemClock.sleep(500L)
+            js("$editor.querySelector('[data-tab=bubbles]').click()"); js("$editor.querySelector('[data-frame=out-$mine]').click()"); js("$editor.querySelector('[data-frame=in-$other]').click()")
+            if (mine == "fire") { SystemClock.sleep(600L); picture("frames-editor") }
+            js("$editor.querySelector('[data-act=save]').click()"); SystemClock.sleep(1200L)
+            assertEquals("frames not drawn", "4", js("Array.from(document.querySelectorAll('.bub')).filter(b=>getComputedStyle(b).borderImageSource.startsWith('url(')).length"))
+            picture("frames-$mine-$other")
+        }
+        fun flameDots(): Int {
+            val shot = instrumentation.uiAutomation.takeScreenshot()!!.copy(Bitmap.Config.ARGB_8888, false); var n = 0
+            for (y in 0 until shot.height step 3) for (x in 0 until shot.width step 3) { val c = shot.getPixel(x, y); if (android.graphics.Color.red(c) > 225 && android.graphics.Color.green(c) in 30..200 && android.graphics.Color.blue(c) < 60) n++ }
+            return n
+        }
+        choose("fire", "cloud")
+        val counts = List(14) { flameDots().also { SystemClock.sleep(90L) } }
+        log("flame pixels $counts")
+        assertTrue("fire not visible", counts.max() > 60); assertTrue("fire blinks", counts.min() > counts.max() * 0.6); assertTrue("fire stands still", counts.toSet().size > 1)
+        choose("ice", "slime"); choose("neon", "hearts")
+        js("localStorage.removeItem('wak_theme_studio_v1');indexedDB.deleteDatabase('wak_theme_images')")
+        log("RESULT frames: six frames drawn, the fire moves without blinking")
+    }
 }
