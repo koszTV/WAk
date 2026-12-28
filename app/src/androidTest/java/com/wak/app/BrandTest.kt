@@ -264,7 +264,7 @@ class BrandTest {
         val dot = "getComputedStyle(document.getElementById('wak-hub-top'),'::after').content!=='none'"
         read(emptySet()); assertEquals("0", js("WAk.packNews()")); SystemClock.sleep(3500L); assertEquals("false", js(dot))
         read(setOf("theme-studio.js", "mobile-view-v68.js", "modal-fix.js")); assertEquals("2", js("WAk.packNews()"))
-        until(15, "blue dot") { js(dot) == "true" }; picture("dot")
+        until(15, "blue dot") { js(dot) == "true" }; SystemClock.sleep(700L); picture("dot")
         read(emptySet()); until(15, "dot gone") { js(dot) == "false" }
         log("RESULT dot: shown while updates wait, gone after them")
     }
