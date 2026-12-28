@@ -932,13 +932,18 @@
       const id = frameOf(t, side, host ? chatNow : activeKey);
       frameLook[side] = id ? { id, side, color: t[side] || seen[side] || COLORS[side].base, accent: t.accent } : null;
       if (!id) continue;
-      const own = `[data-wak-th-b="${side}"]`, f = FRAMES[id];
+      const own = `[data-wak-th-b="${side}"]:not([data-wak-th-typing])`, f = FRAMES[id];
       rules.push(`${on} ${own}[data-wak-th-k="before"]::before,${on} ${own}[data-wak-th-k="after"]::after{${FRAME_PSEUDO}}`);
       const paint = (at, more = "") => [`${own}${more}:not([data-wak-th-k="before"],[data-wak-th-k="after"])`, `${own}${more}[data-wak-th-k="before"]::before`, `${own}${more}[data-wak-th-k="after"]::after`].map(q => `${at} ${q}`).join();
       rules.push(...frameCss(id, paint(on), n => paint(on, `[data-wak-th-flame="${n}"]`)),
         `${on} ${own}[data-wak-th-corner]{border-radius:${f.radius}px !important}`, `${on} [data-wak-th-tail="${side}"]{visibility:hidden !important}`,
-        `${on} [data-wak-th-row="${side}"]{padding-top:${f.gap[0]}px !important;padding-bottom:${f.gap[1]}px !important}`,
-        ...(f.first ? [`${on} [data-wak-th-row="${side}"][data-wak-th-first]{padding-bottom:${f.gap[1] + f.first}px !important}`] : []));
+        `${on} [data-wak-th-row="${side}"]:not([data-wak-th-typing-line]){padding-top:${f.gap[0]}px !important;padding-bottom:${f.gap[1]}px !important}`,
+        ...(f.first ? [`${on} [data-wak-th-row="${side}"][data-wak-th-first]:not([data-wak-th-typing-line]){padding-bottom:${f.gap[1] + f.first}px !important}`] : []));
+    }
+    // WhatsApp przycina dymek pisania do jego wymiarów, więc z ramki zostawał ucięty kwadrat. Jest zwykłym, zaokrąglonym dymkiem.
+    if (frameLook.in) {
+      const dots = '[data-wak-th-b="in"][data-wak-th-typing]';
+      rules.push(`${on} ${dots},${on} ${dots}[data-wak-th-k="before"]::before,${on} ${dots}[data-wak-th-k="after"]::after{border-radius:${Math.min(t.radius ?? 16, 16)}px !important}`);
     }
     const family = FONTS[t.font][1];
     if (family) rules.push(`${on} :is(#app,#wak-bottom-nav),${on} :is(#app,#wak-bottom-nav) :not(code,pre,code *,pre *){font-family:${family} !important}`);
@@ -1024,7 +1029,7 @@
   /** Dymki blisko ekranu mają rysunek, dalsze czekają. Zmiana wielkości (zdjęcie, tłumaczenie) rysuje ramkę od nowa. */
   const near = new Set();
   let frameKnown = new WeakSet(), frameNear = null, frameRoot = null;
-  const frameSide = el => frameLook[el.getAttribute("data-wak-th-b")] || null;
+  const frameSide = el => el.hasAttribute("data-wak-th-typing") ? null : frameLook[el.getAttribute("data-wak-th-b")] || null;
   const frameSeed = el => hash(el.closest("[data-id]")?.getAttribute("data-id") || "pisze");
   const drawFrame = el => paintFrame(el, frameSide(el), frameSeed(el));
   /** Margines liczy się tylko względem tego, co się przewija, dlatego obserwator pilnuje listy wiadomości, a nie okna. */

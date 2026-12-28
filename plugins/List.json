@@ -183,9 +183,9 @@
     "optional": true,
     "enabled": true,
     "icon": "🎨",
-    "version": "3.1",
+    "version": "3.2",
     "uses": "Zapisuje w telefonie Twój wygląd, tapety i ikonki.",
-    "changes": "Pliki i filmy mają kolor i ramkę, Twoje głosówki mają Twoją ramkę, chmury nie nachodzą na siebie, spokojniejszy ogień po bokach."
+    "changes": "Trzy kropki pisania to zwykły dymek zamiast uciętego kwadratu. Pliki, filmy i głosówki mają właściwą ramkę, chmury nie nachodzą na siebie."
   },
   {
     "name": "Żywe tapety",
