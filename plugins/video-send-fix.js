@@ -1245,7 +1245,7 @@
     return false;
   }
 
-  let needRefocusCompose = false;
+  let needRefocusCompose = false, refocusedAt = 0;
 
   let tx = 0;
   let ty = 0;
@@ -1285,8 +1285,10 @@
         const hadNone = compose.getAttribute("inputmode") === "none";
         if (hadNone) compose.removeAttribute("inputmode");
         delete compose.dataset.wakEmojiLock;
-        if (!isKbdOpen() && (document.activeElement === compose || hadNone)) {
+        // Klawiatura wyjeżdża dopiero po chwili. Zabranie kursora przy następnym stuknięciu chowało ją, zanim się pokazała.
+        if (!isKbdOpen() && (document.activeElement === compose || hadNone) && Date.now() - refocusedAt > 1500) {
           needRefocusCompose = true;
+          refocusedAt = Date.now();
           try { compose.blur(); } catch (_) {}
         }
       }
@@ -1328,7 +1330,10 @@
       const t = e.target;
       if (t && t.closest && t.closest("#main footer")) {
         t.setAttribute("inputmode", "none");
+        t.dataset.wakVsfPostLock = "1"; // bez tego blokada klawiatury zostawała na polu na stałe
         try { t.blur(); } catch (_) {}
+        clearTimeout(postSendUnlockTimer);
+        postSendUnlockTimer = setTimeout(releaseComposePostLock, Math.max(100, suppressPostSendKbdUntil - Date.now() + 50));
       }
     }
   }, true);

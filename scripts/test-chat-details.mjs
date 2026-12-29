@@ -71,7 +71,7 @@ localStorage.setItem(KEY, JSON.stringify({ v: 1, theme: START, saved: [], chats:
     // one report of everything, on every tab, without names or messages
     let copied = ''; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async t => { copied = t; } } }); localStorage.setItem('wak_xp_notes', JSON.stringify({ sticker: 'dziś · ułożony · sticker' }));
     for (const b of [...ui.querySelectorAll('[data-tab][role=tab]')].map(x => x.dataset.tab)) { tap('[data-tab=' + b + '][role=tab]'); check(ui.querySelectorAll('[data-act=report]').length === 1, 'report on the tab ' + b); }
-    tap('[data-act=report]'); await wait(50); for (const word of ['TELEFON', 'DODATKI', 'theme-studio.js', 'PANEL EMOTEK', '[sticker] dziś · ułożony', 'POŁĄCZENIA', 'BŁĘDY SKRYPTÓW', 'WYGLĄD', 'message-in:']) check(copied.includes(word), 'report without ' + word + ': ' + copied.slice(0, 500));
+    tap('[data-act=report]'); await wait(50); for (const word of ['TELEFON', 'DODATKI', 'theme-studio.js', 'PANEL EMOTEK', '[sticker] dziś · ułożony', 'POŁĄCZENIA', 'PISANIE', 'BŁĘDY SKRYPTÓW', 'WYGLĄD', 'message-in:']) check(copied.includes(word), 'report without ' + word + ': ' + copied.slice(0, 500));
     check(!/Treść|Ola|Romek|nie udało się/.test(copied), 'private words or a failed part in the report: ' + copied.slice(0, 900)); localStorage.removeItem('wak_xp_notes');
     tap('[data-act=cancel]'); check(css($('#b_q_edge .n'), 'color') === mine, 'cancel');
   }

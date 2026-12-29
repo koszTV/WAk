@@ -21,7 +21,7 @@
 
   function logEvt(tag, detail) {
     stats.recent.push(`${tag}${detail ? ":" + detail : ""}`);
-    if (stats.recent.length > 10) stats.recent.shift();
+    if (stats.recent.length > 24) stats.recent.shift();
   }
 
   // Wykryj WYŁĄCZNIE pole pisania wiadomości (#main footer) oraz pole opisu mediów ("Dodaj opis")
@@ -288,6 +288,99 @@
     scheduleOrRunNewline(compose, !!e.isComposing);
   }, true);
 
+  // 3. KASOWANIE EMOTEK KLAWIATURĄ
+  // Emotka w polu to obrazek. Klawiatura Androida go nie widzi: wysyła klawisz bez nazwy (229), a edytor WhatsAppa
+  // wstawia usunięty obrazek z powrotem. Gdy po takim klawiszu nic się nie zmieniło, podajemy edytorowi zwykły Backspace.
+  const EMOJI = "img, .emojik, [data-emoji]", SIGN_AT_END = /(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|\p{Emoji_Modifier}|\uFE0F|\u20E3)$/u;
+  const clean = text => (text || "").replace(/[\u200B\u2060\uFEFF]/g, "");
+  function emojiBeforeCaret(box) {
+    const sel = getSelection();
+    if (!sel?.rangeCount || !sel.isCollapsed || !box.contains(sel.anchorNode)) return false;
+    if (sel.anchorNode.parentElement?.closest(EMOJI) && box.contains(sel.anchorNode.parentElement.closest(EMOJI))) return sel.anchorOffset > 0;
+    const range = document.createRange();
+    range.selectNodeContents(box);
+    range.setEnd(sel.anchorNode, sel.anchorOffset);
+    let node = range.cloneContents();
+    while (node) {
+      const last = Array.from(node.childNodes).filter(n => n.nodeType === 3 ? clean(n.data) : n.nodeType === 1 && (n.tagName === "BR" || n.matches(EMOJI) || n.querySelector(EMOJI + ", br") || clean(n.textContent))).at(-1);
+      if (!last || last.tagName === "BR") return false;
+      if (last.nodeType === 3) return SIGN_AT_END.test(clean(last.data));
+      if (last.matches(EMOJI)) return true;
+      node = last;
+    }
+    return false;
+  }
+  const signOf = box => box.querySelectorAll(EMOJI).length + "|" + clean(box.textContent);
+  const giveFocus = box => { try { (window.__wakMefOrigFocus || window.__wakNativeFocus || HTMLElement.prototype.focus).call(box, { preventScroll: true }); } catch (_) {} };
+  function backspace(box) {
+    const before = signOf(box);
+    for (const type of ["keydown", "keyup"]) {
+      const ev = new KeyboardEvent(type, { key: "Backspace", code: "Backspace", keyCode: 8, which: 8, bubbles: true, cancelable: true, composed: true });
+      try { Object.defineProperty(ev, "keyCode", { get: () => 8 }); Object.defineProperty(ev, "which", { get: () => 8 }); } catch (_) {}
+      ev.__wakEnterSynth = true;
+      const active = document.activeElement;
+      (active && box.contains(active) ? active : box).dispatchEvent(ev);
+      if (type === "keydown" && ev.defaultPrevented) stats.emojiDeleted = (stats.emojiDeleted || 0) + 1;
+      if (type === "keydown" && !ev.defaultPrevented && signOf(box) === before) {
+        const bi = new InputEvent("beforeinput", { inputType: "deleteContentBackward", bubbles: true, cancelable: true, composed: true });
+        bi.__wakEnterSynth = true;
+        box.dispatchEvent(bi);
+        if (!bi.defaultPrevented && signOf(box) === before) { logEvt("DEL", "bez skutku"); return false; }
+      }
+    }
+    logEvt("DEL", "emotka");
+    return true;
+  }
+  let press = null, holdFocusUntil = 0;
+  function endPress() {
+    const p = press;
+    if (!p) return;
+    press = null;
+    clearTimeout(p.timer);
+    if (!p.box.isConnected || signOf(p.box) !== p.sign) return; // skasowało się samo
+    if (!p.box.contains(document.activeElement)) giveFocus(p.box);
+    if (!emojiBeforeCaret(p.box)) { // kursor zginął razem z obrazkiem: był na końcu, więc tam wraca
+      if (!p.end) return;
+      const sel = getSelection();
+      sel.selectAllChildren(p.box);
+      sel.collapseToEnd();
+    }
+    backspace(p.box);
+  }
+  function startPress(box) {
+    if (press && Date.now() - press.at < 25) return; // to samo naciśnięcie
+    endPress();
+    if (!emojiBeforeCaret(box)) return;
+    const sel = getSelection(), rest = document.createRange();
+    rest.selectNodeContents(box);
+    rest.setStart(sel.anchorNode, sel.anchorOffset);
+    const tail = rest.cloneContents();
+    holdFocusUntil = Date.now() + 500;
+    press = { box, at: Date.now(), sign: signOf(box), end: !clean(tail.textContent) && !tail.querySelector(EMOJI), timer: setTimeout(endPress, 80) };
+  }
+  window.addEventListener("keydown", e => {
+    if (e.__wakEnterSynth || e.ctrlKey || e.metaKey || e.altKey || e.keyCode !== 229 && e.key !== "Unidentified") return;
+    const box = getTargetComposeBox(e.target);
+    if (box) startPress(box);
+  }, true);
+  window.addEventListener("beforeinput", e => {
+    if (e.__wakEnterSynth) return;
+    const type = e.inputType || "", box = getTargetComposeBox(e.target);
+    if (!box) return;
+    if (type.startsWith("delete")) { logEvt("BI", type); if (!press) startPress(box); }
+    else if (press && !(type === "insertCompositionText" && !e.data)) { clearTimeout(press.timer); press = null; } // to była litera
+  }, true);
+  const forget = () => { if (press) { clearTimeout(press.timer); press = null; } holdFocusUntil = 0; };
+  window.addEventListener("compositionstart", forget, true);
+  window.addEventListener("touchstart", forget, { capture: true, passive: true });
+  // Znikający obrazek potrafił zabrać kursor i klawiatura chowała się w trakcie kasowania.
+  document.addEventListener("focusout", e => {
+    const box = getTargetComposeBox(e.target);
+    if (!box || e.relatedTarget || Date.now() > holdFocusUntil) return;
+    queueMicrotask(() => { if (Date.now() <= holdFocusUntil && box.isConnected && (!document.activeElement || document.activeElement === document.body)) { logEvt("FOCUS", "oddany"); giveFocus(box); } });
+  }, true);
+  window.__wakBackspace = box => { const target = getTargetComposeBox(box); return !!target && backspace(target); };
+
   // Ustaw enterkeyhint="enter" na polu wiadomości, żeby klawiatura Androida wiedziała, że Enter to nowa linia
   document.addEventListener("focusin", e => {
     const compose = getTargetComposeBox(e.target);
@@ -299,6 +392,7 @@
     if (footerBox) ensureEnterKeyHint(footerBox);
   });
 
+  window.__wakTypingLog = () => stats.recent.join(", "); // same rodzaje zdarzeń, bez treści
   window.__wakEnterDiag = () => {
     const footerBox = document.querySelector('#main footer div[contenteditable="true"], #main footer [role="textbox"]');
     const info = {

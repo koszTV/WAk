@@ -1860,7 +1860,7 @@
       if (!box) return;
       allowedFocusEl = box;
       if (document.activeElement !== box) { origFocus.call(box, { preventScroll: true }); const s = getSelection(); s.selectAllChildren(box); s.collapseToEnd(); }
-      document.execCommand("delete");
+      if (!window.__wakBackspace?.(box)) document.execCommand("delete");
     });
     let from = 0, moved = false;
     grab.addEventListener("pointerdown", e => { from = e.clientY; moved = false; try { grab.setPointerCapture(e.pointerId); } catch (_) {} });
@@ -1949,7 +1949,7 @@
   const xpState = new WeakMap(), xpOf = el => xpState.get(el) || xpState.set(el, { at: Date.now(), step: 0, plain: false }).get(el);
   function xpGrid(scroll, tab) {
     const now = Date.now(), st = xpOf(scroll);
-    if (st.tab !== tab) Object.assign(st, { tab, at: now, step: 0, plain: false });
+    if (st.tab !== tab) Object.assign(st, { tab, at: now, step: 0, plain: false, small: 0 });
     if (tab === "emoji") {
       // WhatsApp mieści tu o pół emotki za dużo. Zwężamy rzędy o parę procent, a układ zostaje jego.
       xpSize(scroll, st.small || 1);
@@ -1960,8 +1960,10 @@
       const need = end + 21, fit = Math.min(1, width / need);
       if (fit >= 0.86 || st.small) { xpFit(scroll, Math.max(0.86, fit), 0); return; }
       // Rzędy zostały po dużo szerszej siatce: prosimy o nowe, a w ostateczności pokazujemy całe, choć mniejsze.
-      if (st.step === 0) { st.step = 1; st.at = now; window.dispatchEvent(new Event("resize")); xpLater(); }
-      else if (now - st.at < 700) xpLater();
+      if (st.step === 0 && !xpAsked) { st.step = 1; st.at = now; window.dispatchEvent(new Event("resize")); xpLater(250); }
+      else if (now - st.at < 240 && !xpAsked) xpLater(250);
+      else if (!xpAsked && xpRemount(scroll)) xpAsked = true; // raz na uruchomienie
+      else if (xpAsked && now - xpAskedAt < 600) xpLater(250);
       else { st.small = Math.max(0.7, Number(fit.toFixed(4))); xpFit(scroll, 1, 0); xpSize(scroll, st.small); }
       return;
     }
@@ -1999,6 +2001,31 @@
       xpLater();
     } else { st.plain = true; xpGiveUps++; xpSize(scroll, 1); xpLater(); }
   }
+  let xpAsked = false, xpAskedAt = 0;
+  /** WhatsApp liczy kolumny przy wejściu na zakładkę, więc wchodzimy na nią jeszcze raz, już przy dobrej szerokości. */
+  function xpRemount(scroll) {
+    const tabs = scroll.closest(`[${XP}~="on"]`)?.querySelector(`[${XP}="tabs"]`), list = tabs ? xpTabButtons(tabs) : [];
+    if (list.length !== 3) return false;
+    xpAskedAt = Date.now();
+    list[2].click();
+    setTimeout(() => { if (list[0].isConnected) list[0].click(); xpLater(250); }, 30);
+    return true;
+  }
+  const xpTabButtons = tabs => Array.from(tabs.querySelectorAll('button, [role="button"], [role="tab"], [role="radio"]')).filter(el => el.offsetWidth > 20 && !el.querySelector('button, [role="button"], [role="tab"], [role="radio"]'));
+  /**
+   * Siatka to jeden element dla wszystkich zakładek i zostaje na nim pomniejszenie z naklejek.
+   * WhatsApp układał przez to 12 emotek w rzędzie. Zmieniamy je, zanim dostanie kliknięcie.
+   */
+  function xpSwitch(panel, e) {
+    const scroll = panel.querySelector(`[${XP}="grid"]`), tabs = panel.querySelector(`[${XP}="tabs"]`);
+    if (!scroll || !tabs) return;
+    const list = xpTabButtons(tabs);
+    let to = list.length === 3 ? list.findIndex(el => el.contains(e.target)) : -1;
+    if (to < 0 && e.isTrusted) { const away = e.clientX - innerWidth / 2; to = away < -30 ? 0 : away > 30 ? 2 : 1; }
+    if (to < 0 || ["emoji", "gif", "sticker"][to] === detectActiveEmojiTab(panel)) return;
+    xpFit(scroll, 1, 0);
+    xpSize(scroll, to === 2 && xpZoom ? xpZoom : 1);
+  }
   /** Nowa kategoria albo zakładka to nowa siatka. Dostaje dobrą wielkość, zanim WhatsApp policzy kolumny. */
   function xpFresh(panel) {
     if (xpGiveUps >= 4) return;
@@ -2011,9 +2038,9 @@
   }
   let xpAgain = 0;
   /** Jedno sprawdzenie, czy siatka po zmianie wielkości ma pięć naklejek w rzędzie. */
-  function xpLater() {
+  function xpLater(ms = 750) {
     clearTimeout(xpAgain);
-    xpAgain = setTimeout(() => { const p = getActiveEmojiPanel(); if (p) xpDress(p); }, 750);
+    xpAgain = setTimeout(() => { const p = getActiveEmojiPanel(); if (p) xpDress(p); }, ms);
   }
 
   // Ostatnio wysłane emotki: tylko znaki i położenie na obrazku WhatsAppa, zapisane w telefonie.
@@ -2109,6 +2136,9 @@
       xpSoon = setTimeout(() => {
         const p = getActiveEmojiPanel();
         if (!p) return;
+        // Stare znaczniki potrafią zgnieść pudełko nowej listy do zera i wtedy jej nie widać. Od zera i od razu, w jednej klatce.
+        const list = p.querySelector(`[${XP}="grid"]`);
+        if (xpIll(p) && !p.matches(":active") && (!list || !list.scrollTop && list.scrollHeight <= list.clientHeight + 20)) xpUndress(p);
         xpDress(p);
         p.querySelector(`[${XP}="grid"]`)?.dispatchEvent(new Event("scroll"));
         xpHeal(p);
@@ -2171,7 +2201,8 @@
       if (box) { for (const el of box.parentElement.children) el.style.removeProperty("margin-top"); box.remove(); }
       return;
     }
-    if (e.target.closest('[data-wak-xp="tabs"], [data-wak-xp="search"]')) return;
+    if (e.target.closest('[data-wak-xp="tabs"]')) { xpSwitch(panel, e); return; }
+    if (e.target.closest('[data-wak-xp="search"]')) return;
     const item = xpEmojiOf(e.target);
     if (item) xpRemember(item);
   }, true);
