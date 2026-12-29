@@ -1333,7 +1333,7 @@
       if (t && t.closest && t.closest("#main footer")) {
         t.setAttribute("inputmode", "none");
         t.dataset.wakVsfPostLock = "1"; // bez tego blokada klawiatury zostawała na polu na stałe
-        try { t.blur(); } catch (_) {}
+        // Kursora nie zabieramy: WhatsApp od razu stawia go z powrotem i strona stawała. Sama blokada wystarcza, klawiatura nie wychodzi.
         clearTimeout(postSendUnlockTimer);
         postSendUnlockTimer = setTimeout(releaseComposePostLock, Math.max(100, suppressPostSendKbdUntil - Date.now() + 50));
       }

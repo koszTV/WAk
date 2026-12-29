@@ -4927,15 +4927,23 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
        if (t.tagName === "INPUT" || t.tagName === "TEXTAREA") t.readOnly = false;
      }
    }
-   [50, 160, 320].forEach(ms => setTimeout(() => { syncViewportHeight(); updateKeyboardState(); }, ms));
+   [50, 160, 320].forEach(ms => onceIn("in", ms, () => { syncViewportHeight(); updateKeyboardState(); }));
  }, true);
 
+ // Najwyżej jeden zegar każdego rodzaju naraz. Kursor potrafi skoczyć tysiące razy na sekundę i zegary zatykały stronę.
+ const waitingFor = new Set();
+ function onceIn(kind, ms, run) {
+   const key = kind + ms;
+   if (waitingFor.has(key)) return;
+   waitingFor.add(key);
+   setTimeout(() => { waitingFor.delete(key); run(); }, ms);
+ }
  document.addEventListener("focusout", () => {
-   [80, 220, 380].forEach(ms => setTimeout(() => {
+   [80, 220, 380].forEach(ms => onceIn("out", ms, () => {
      syncViewportHeight();
      updateKeyboardState();
      fixEmojiPanelAndKeyboard();
-   }, ms));
+   }));
  }, true);
 
  // === GEST / PRZYCISK WSTECZ Z ANDROIDA ===
@@ -5150,8 +5158,23 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
   if (window.__wakPulse || location.protocol === "https:" && location.hostname !== "web.whatsapp.com") return;
   const KEY = "wak_pulse_notes", now = () => performance.now(), trail = [], counts = {};
   let every = now(), once = now(), port = now(), probing = false, shown = false, quietUntil = 0;
-  setInterval(() => { every = now(); }, 500);
+  let alive = 0;
+  setInterval(() => { every = now(); if (shown && ++alive > 8) { document.getElementById("wak-pulse")?.remove(); shown = false; } }, 500); // zegary ruszyły same: pasek znika
   (function again() { once = now(); setTimeout(again, 500); })();
+  // BEZPIECZNIK KURSORA. Skrypt zabiera kursor, WhatsApp stawia go z powrotem, i tak w kółko, aż strona staje.
+  // Po kilku takich rundach w ciągu sekundy żaden skrypt nie zabiera już kursora z tego pola przez chwilę.
+  const takeAway = HTMLElement.prototype.blur, fights = new WeakMap();
+  HTMLElement.prototype.blur = function () {
+    if (this.isContentEditable || this.tagName === "INPUT" || this.tagName === "TEXTAREA") {
+      const at = now(), f = fights.get(this) || { from: at, n: 0, rest: 0 };
+      if (at < f.rest) return;
+      if (at - f.from > 1000) { f.from = at; f.n = 0; }
+      if (++f.n > 6) { f.rest = at + 2500; f.n = 0; add("bezpiecznik kursora", this); }
+      fights.set(this, f);
+      if (at < f.rest) return;
+    }
+    return takeAway.call(this);
+  };
   const line = new MessageChannel();
   line.port1.onmessage = () => { port = now(); };
   const place = el => {
@@ -5204,9 +5227,10 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
   function offer() {
     if (shown) return;
     shown = true;
+    alive = 0;
     const bar = document.createElement("div"), text = document.createElement("span"), go = document.createElement("button"), no = document.createElement("button");
     bar.id = "wak-pulse";
-    bar.style.cssText = "position:fixed;left:10px;right:10px;top:70px;z-index:2147483600;display:flex;align-items:center;gap:6px;padding:8px 6px 8px 14px;border-radius:16px;background:#16202c;color:#eef4fa;border:1px solid #38bdf8;box-shadow:0 8px 28px rgba(0,0,0,.6);font:14px/1.35 system-ui,Roboto,sans-serif";
+    bar.style.cssText = "position:fixed;left:58px;right:58px;top:66px;z-index:2147483647;display:flex;align-items:center;gap:6px;padding:8px 6px 8px 14px;border-radius:16px;background:#16202c;color:#eef4fa;border:1px solid #38bdf8;box-shadow:0 8px 28px rgba(0,0,0,.6);font:14px/1.35 system-ui,Roboto,sans-serif";
     text.textContent = "WAk się zaciął i nie wysyła wiadomości.";
     text.style.flex = "1";
     go.textContent = "Odśwież";

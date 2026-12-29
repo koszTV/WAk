@@ -22,8 +22,8 @@ function caret() { const s = getSelection(), p = box.firstChild, last = p?.lastC
 const seen = new MutationObserver(list => { for (const r of list) for (const n of r.removedNodes) if (n.nodeType === 1) { r.target.insertBefore(n, r.nextSibling); seen.takeRecords(); } });
 seen.observe(box, { childList: true, subtree: true });
 const cut = () => { const last = state.at(-1); if (!last) return; if (last.e || last.length === 1) state.pop(); else state[state.length - 1] = last.slice(0, -1); draw(); };
-box.addEventListener('keydown', e => { if (e.key === 'Backspace') { keys++; e.preventDefault(); cut(); } });
-box.addEventListener('beforeinput', e => { if (e.inputType === 'insertCompositionText') { const last = state.at(-1); if (typeof last === 'string') state[state.length - 1] += e.data; else state.push(e.data); draw(); } });
+let only = 'key'; box.addEventListener('keydown', e => { if (e.key === 'Backspace' && (only === 'key' || only === 'range' && !getSelection().isCollapsed)) { keys++; e.preventDefault(); cut(); } });
+box.addEventListener('beforeinput', e => { if (e.inputType === 'deleteContentBackward' && only === 'wish') { e.preventDefault(); cut(); } if (e.inputType === 'insertCompositionText') { const last = state.at(-1); if (typeof last === 'string') state[state.length - 1] += e.data; else state.push(e.data); draw(); } });
 const key = (type, o) => { const e = new KeyboardEvent(type, { bubbles: true, cancelable: true, composed: true, key: 'Unidentified', ...o }); Object.defineProperty(e, 'keyCode', { get: () => o?.code || 229 }); box.dispatchEvent(e); };
 /** What a keyboard does that sees no text before the cursor: a key without a name, then the picture is cut out of the page. */
 const press = lose => { key('keydown'); const pic = Array.from(box.querySelectorAll('p > span')).at(-1); if (pic && pic.matches('.emojik, :has(img)')) { pic.remove(); if (lose) { box.blur(); getSelection().removeAllRanges(); } } key('keyup'); };
@@ -35,13 +35,18 @@ const touch = type => box.dispatchEvent(Object.assign(new Event(type, { bubbles:
   check(!window.failed, window.failed); await wait(50);
   for (deep of [false, true]) {
     set([E('😌'), E('😜')]); press(); await wait(150); check(text() === '😌' && box.contains(document.activeElement), 'one press: ' + text()); press(true); await wait(150); check(text() === '' && box.contains(document.activeElement), 'the last one, cursor lost: ' + text());
-    set(['ab', E('😌'), E('😜'), E('😀')]); press(); await wait(50); press(); await wait(50); press(); await wait(200); check(text() === 'ab', 'held key: ' + text());
+    set(['ab', E('😌'), E('😜'), E('😀')]); press(); await wait(50); press(); await wait(50); press(); await wait(500); check(text() === 'ab', 'held key: ' + text() + ' ' + window.__wakTypingLog());
     set([E('😌')]); keys = 0; letter('m'); letter('h'); await wait(200); check(text() === '😌mh' && keys === 0, 'a letter taken for deleting: ' + text());
     set([E('😌'), 'mh']); keys = 0; key('keydown'); key('keyup'); await wait(200); check(text() === '😌mh' && keys === 0, 'text deleted twice: ' + text());
     set([E('😌'), E('😜')]); keys = 0; box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true })); await wait(200); check(text() === '😌' && keys === 1, 'a real Backspace doubled: ' + text());
     set([E('😌')]); key('keydown'); key('keyup'); touch('touchstart'); await wait(200); check(text() === '😌', 'deleted after a touch');
-    set([E('😌'), E('😜')]); check(window.__wakBackspace(box) && text() === '😌', 'delete in the panel: ' + text()); set([]); press(); await wait(150); check(text() === '', 'empty field');
+    set([E('😌'), E('😜')]); check(window.__wakBackspace(box), 'delete in the panel refused'); await wait(150); check(text() === '😌', 'delete in the panel: ' + text()); set([]); press(); await wait(150); check(text() === '', 'empty field');
   }
+  // editors that listen to one thing only: the way that works is found and used first the next time
+  for (const [kind, way] of [['wish', 'prosba'], ['range', 'zaznaczenie'], ['state', 'stan']]) {
+    only = kind; if (kind === 'state') box.__lexicalEditor = { getEditorState: () => ({ toJSON: () => ({ root: { children: [{ children: state.map(x => ({ text: x.e || x })) }] } }) }), parseEditorState: j => j, setEditorState(j) { state = j.root.children[0].children.map(k => !/[a-z]/.test(k.text) ? E(k.text) : k.text); draw(); }, focus() {} };
+    set([E('😌'), E('😜'), E('😀')]); press(); await wait(900); check(text() === '😌😜', kind + ': ' + text() + ' ' + window.__wakTypingLog()); check(localStorage.getItem('wak_del_way') === way, kind + ' remembered as ' + localStorage.getItem('wak_del_way')); press(); await wait(250); check(text() === '😌', kind + ' the second time: ' + text()); }
+  only = 'key'; delete box.__lexicalEditor; check(!/😌|😜|mh/.test(localStorage.getItem('wak_typing_log') + window.__wakFieldShape()), 'private words in the log');
   // quick taps on the field: the cursor is set again once and then left alone, so the keyboard has time to come
   touch('touchend'); box.focus(); let lost = 0; box.addEventListener('blur', () => lost++); await wait(1600);
   for (let i = 0; i < 8; i++) { touch('touchstart'); await wait(60); touch('touchend'); await wait(140); } check(lost === 1 && document.activeElement === box && box.getAttribute('inputmode') !== 'none', 'quick taps: cursor taken ' + lost + ' times');

@@ -1791,7 +1791,7 @@
       "RAPORT WAk · " + new Date().toLocaleString("pl-PL"),
       ...part("TELEFON", () => [
         (agent.match(/Android [\d.]+/) || ["Android ?"])[0] + " · " + (agent.match(/Chrome\/\d+/) || ["?"])[0] + " · ekran " + innerWidth + "x" + innerHeight + " x" + devicePixelRatio,
-        "aktualizacja czeka: " + ask("packNews", "?") + " · edytor 3.9",
+        "aktualizacja czeka: " + ask("packNews", "?") + " · edytor 4.0",
         "stan strony: " + (Array.from(root.classList).filter(c => c.startsWith("wak-")).join(" ") || "brak")]),
       ...part("DODATKI", () => [
         "działają: " + (Array.from(document.querySelectorAll('style[id*="wak"]'), el => el.id.replace(/[^\w-]/g, "").slice(0, 40)).join(", ") || "brak"),
@@ -1806,6 +1806,7 @@
         const box = document.querySelector('#main footer [contenteditable="true"], #main footer [role="textbox"]');
         return ["pole: " + (box ? "jest" + (box.getAttribute("inputmode") === "none" ? " · klawiatura zablokowana" : "") + (box === document.activeElement ? " · z kursorem" : "") + " · emotki: " + box.querySelectorAll("img").length + " obrazków, " + box.querySelectorAll(".emojik").length + " znaków" : "brak"),
           "ostatnie zdarzenia: " + (window.__wakTypingLog?.() || "brak"),
+          "kasowanie emotek: " + (localStorage.getItem("wak_del_way") || "bez skutecznej drogi") + " · " + (localStorage.getItem("wak_typing_log") || "brak prób"),
           ...JSON.parse(localStorage.getItem("wak_field_notes") || "[]").map(n => "dotknięcie pola: " + String(n))];
       }),
       ...part("BŁĘDY SKRYPTÓW", () => faults.size ? Array.from(faults, ([key, n]) => key + (n > 1 ? " ×" + n : "")) : ["brak"]),

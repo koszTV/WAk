@@ -1960,10 +1960,8 @@
       const need = end + 21, fit = Math.min(1, width / need);
       if (fit >= 0.86 || st.small) { xpFit(scroll, Math.max(0.86, fit), 0); return; }
       // Rzędy zostały po dużo szerszej siatce: prosimy o nowe, a w ostateczności pokazujemy całe, choć mniejsze.
-      if (st.step === 0 && !xpAsked) { st.step = 1; st.at = now; window.dispatchEvent(new Event("resize")); xpLater(250); }
-      else if (now - st.at < 240 && !xpAsked) xpLater(250);
-      else if (!xpAsked && xpRemount(scroll)) xpAsked = true; // raz na uruchomienie
-      else if (xpAsked && now - xpAskedAt < 600) xpLater(250);
+      if (st.step < 2 && now - st.at >= (st.step ? 200 : 0)) { st.step++; st.at = now; if (!xpTellWidth(scroll, width)) window.dispatchEvent(new Event("resize")); xpLater(210); }
+      else if (now - st.at < 200) xpLater(210);
       else { st.small = Math.max(0.7, Number(fit.toFixed(4))); xpFit(scroll, 1, 0); xpSize(scroll, st.small); }
       return;
     }
@@ -1994,23 +1992,41 @@
     if (full.length < 2) { st.at = now; return; } // za mało widać, żeby oceniać
     if (now - st.at < 700) { xpLater(); return; }
     st.at = now;
-    if (++st.step === 1) { window.dispatchEvent(new Event("resize")); xpLater(); }
+    if (++st.step === 1) { if (!xpTellWidth(scroll, scroll.clientWidth)) window.dispatchEvent(new Event("resize")); xpLater(300); }
     else if (st.step === 2) { // schowanie i pokazanie: strona mierzy się wtedy od nowa
       scroll.style.setProperty("display", "none", "important");
       setTimeout(() => scroll.style.removeProperty("display"), 40);
       xpLater();
     } else { st.plain = true; xpGiveUps++; xpSize(scroll, 1); xpLater(); }
   }
-  let xpAsked = false, xpAskedAt = 0;
-  /** WhatsApp liczy kolumny przy wejściu na zakładkę, więc wchodzimy na nią jeszcze raz, już przy dobrej szerokości. */
-  function xpRemount(scroll) {
-    const tabs = scroll.closest(`[${XP}~="on"]`)?.querySelector(`[${XP}="tabs"]`), list = tabs ? xpTabButtons(tabs) : [];
-    if (list.length !== 3) return false;
-    xpAskedAt = Date.now();
-    list[2].click();
-    setTimeout(() => { if (list[0].isConnected) list[0].click(); xpLater(250); }, 30);
-    return true;
+  /**
+   * WhatsApp mierzy szerokość panelu raz, przy otwarciu, i liczy z niej kolumny w każdej zakładce. Naklejki mają szerszą siatkę niż emotki,
+   * więc po zmianie zakładki trzeba mu podać nową. Szukamy tej liczby w stanie komponentów nad siatką i zmieniamy tylko ją.
+   */
+  let xpWidths = "";
+  function xpTellWidth(scroll, width) {
+    const key = Object.keys(scroll).find(k => k.startsWith("__reactFiber$") || k.startsWith("__reactInternalInstance$"));
+    const known = [scroll.clientWidth, innerWidth, xpZoom ? innerWidth / xpZoom : 0, ...xpSeenWidths].filter(Boolean), fits = xpColumns >= 7 && detectActiveEmojiTab(scroll.closest(`[${XP}~="on"]`)) === "emoji" ? v => Math.floor((v + 21) / 44) === xpColumns : () => false; // z tej liczby wyszłoby dokładnie tyle kolumn, ile widać
+    const like = v => Math.abs(v - width) > 1 && (known.some(k => Math.abs(k - v) <= 3) || fits(v));
+    const found = [];
+    let told = 0;
+    for (let f = key && scroll[key], up = 0; f && up < 45; f = f.return, up++) {
+      if (typeof f.type !== "function" && typeof f.type !== "object") continue;
+      let hook = f.memoizedState;
+      for (let n = 0; hook && typeof hook === "object" && "next" in hook && n < 40; hook = hook.next, n++) {
+        const v = hook.memoizedState, set = hook.queue?.dispatch;
+        if (v && typeof v === "object" && typeof v.current === "number" && v.current >= 200 && v.current <= 1200) found.push(up + ":" + Math.round(v.current) + "r");
+        const size = typeof v === "number" ? v : v && typeof v === "object" && typeof v.width === "number" ? v.width : null;
+        if (size === null || typeof set !== "function" || size < 200 || size > 1200) continue;
+        found.push(up + ":" + Math.round(size) + (typeof v === "number" ? "" : "o"));
+        if (!like(size)) continue;
+        try { set(typeof v === "number" ? width : { ...v, width }); told++; } catch (_) {}
+      }
+    }
+    xpWidths = "szerokości w stronie " + (found.join(" ") || (key ? "brak" : "bez dostępu")) + " → " + Math.round(width) + " (" + told + ")";
+    return told > 0;
   }
+  const xpSeenWidths = new Set();
   const xpTabButtons = tabs => Array.from(tabs.querySelectorAll('button, [role="button"], [role="tab"], [role="radio"]')).filter(el => el.offsetWidth > 20 && !el.querySelector('button, [role="button"], [role="tab"], [role="radio"]'));
   /**
    * Siatka to jeden element dla wszystkich zakładek i zostaje na nim pomniejszenie z naklejek.
@@ -2019,12 +2035,14 @@
   function xpSwitch(panel, e) {
     const scroll = panel.querySelector(`[${XP}="grid"]`), tabs = panel.querySelector(`[${XP}="tabs"]`);
     if (!scroll || !tabs) return;
+    xpSeenWidths.add(scroll.clientWidth);
     const list = xpTabButtons(tabs);
     let to = list.length === 3 ? list.findIndex(el => el.contains(e.target)) : -1;
     if (to < 0 && e.isTrusted) { const away = e.clientX - innerWidth / 2; to = away < -30 ? 0 : away > 30 ? 2 : 1; }
     if (to < 0 || ["emoji", "gif", "sticker"][to] === detectActiveEmojiTab(panel)) return;
     xpFit(scroll, 1, 0);
     xpSize(scroll, to === 2 && xpZoom ? xpZoom : 1);
+    if (to !== 1) xpTellWidth(scroll, scroll.clientWidth);
   }
   /** Nowa kategoria albo zakładka to nowa siatka. Dostaje dobrą wielkość, zanim WhatsApp policzy kolumny. */
   function xpFresh(panel) {
@@ -2185,8 +2203,7 @@
     const tab = detectActiveEmojiTab(panel), top = xpTop(panel);
     if (top.dataset.tab !== tab) top.dataset.tab = tab;
     window.__wakPanelNote = "ułożony · " + tab + " · naklejki x" + (xpZoom || 1) + " · wycofane " + xpGiveUps + (cat ? "" : " · bez kategorii") + (scroll ? "" : " · bez siatki");
-    clearTimeout(xpShapeTimer);
-    xpShapeTimer = setTimeout(() => { if (panel.isConnected && panel.hasAttribute(XP)) xpNote(panel, tab, window.__wakPanelNote.split("\n")[0] + " · w rzędzie " + xpColumns); }, 1200);
+    xpShapeTimer ||= setTimeout(() => { xpShapeTimer = 0; if (panel.isConnected && panel.hasAttribute(XP)) xpNote(panel, tab, window.__wakPanelNote.split("\n")[0] + " · w rzędzie " + xpColumns + (xpWidths ? " · " + xpWidths : "")); }, 1200);
     if (!scroll) return;
     xpGrid(scroll, tab);
     xpRecent(parts, tab);

@@ -21,7 +21,8 @@
 
   function logEvt(tag, detail) {
     stats.recent.push(`${tag}${detail ? ":" + detail : ""}`);
-    if (stats.recent.length > 24) stats.recent.shift();
+    if (stats.recent.length > 40) stats.recent.shift();
+    if (tag === "DEL") try { localStorage.setItem("wak_typing_log", new Date().toLocaleString("pl-PL") + " · " + stats.recent.join(", ") + (window.__wakFieldShape ? "\n  " + window.__wakFieldShape() : "")); } catch (_) {}
   }
 
   // Wykryj WYŁĄCZNIE pole pisania wiadomości (#main footer) oraz pole opisu mediów ("Dodaj opis")
@@ -312,24 +313,87 @@
   }
   const signOf = box => box.querySelectorAll(EMOJI).length + "|" + clean(box.textContent);
   const giveFocus = box => { try { (window.__wakMefOrigFocus || window.__wakNativeFocus || HTMLElement.prototype.focus).call(box, { preventScroll: true }); } catch (_) {} };
-  function backspace(box) {
-    const before = signOf(box);
+  // Kilka dróg do skasowania emotki, od najzwyklejszej. Po każdej patrzymy, czy coś ubyło. Skuteczna jest potem próbowana pierwsza.
+  const pause = ms => new Promise(done => setTimeout(done, ms));
+  const key = box => {
     for (const type of ["keydown", "keyup"]) {
       const ev = new KeyboardEvent(type, { key: "Backspace", code: "Backspace", keyCode: 8, which: 8, bubbles: true, cancelable: true, composed: true });
       try { Object.defineProperty(ev, "keyCode", { get: () => 8 }); Object.defineProperty(ev, "which", { get: () => 8 }); } catch (_) {}
       ev.__wakEnterSynth = true;
       const active = document.activeElement;
       (active && box.contains(active) ? active : box).dispatchEvent(ev);
-      if (type === "keydown" && ev.defaultPrevented) stats.emojiDeleted = (stats.emojiDeleted || 0) + 1;
-      if (type === "keydown" && !ev.defaultPrevented && signOf(box) === before) {
-        const bi = new InputEvent("beforeinput", { inputType: "deleteContentBackward", bubbles: true, cancelable: true, composed: true });
-        bi.__wakEnterSynth = true;
-        box.dispatchEvent(bi);
-        if (!bi.defaultPrevented && signOf(box) === before) { logEvt("DEL", "bez skutku"); return false; }
-      }
     }
-    logEvt("DEL", "emotka");
-    return true;
+  };
+  const wish = box => {
+    const bi = new InputEvent("beforeinput", { inputType: "deleteContentBackward", bubbles: true, cancelable: true, composed: true });
+    bi.__wakEnterSynth = true;
+    box.dispatchEvent(bi);
+  };
+  const widen = async box => { getSelection().modify("extend", "backward", "character"); await pause(40); return !getSelection().isCollapsed; };
+  /** Ostatnia droga: zdjąć ostatni znak wprost ze stanu edytora strony. Tylko gdy kursor stoi na końcu. */
+  function byState(box) {
+    const editor = box.__lexicalEditor;
+    if (!editor?.getEditorState || !editor.parseEditorState || !editor.setEditorState || !caretAtEnd(box)) return;
+    const json = editor.getEditorState().toJSON();
+    const cut = node => {
+      const kids = node.children;
+      if (!kids?.length) return false;
+      const last = kids.at(-1);
+      if (last.children) return cut(last);
+      const signs = typeof last.text === "string" ? Array.from(new Intl.Segmenter().segment(last.text), x => x.segment) : [];
+      if (signs.length > 1) last.text = signs.slice(0, -1).join(""); else kids.pop();
+      return true;
+    };
+    if (!cut(json.root)) return;
+    editor.setEditorState(editor.parseEditorState(json));
+    editor.focus?.(undefined, { defaultSelection: "rootEnd" });
+  }
+  const WAYS = {
+    klawisz: key,
+    prosba: wish,
+    zaznaczenie: async box => { if (await widen(box)) { key(box); await pause(40); } },
+    zaznaczenie2: async box => { if (await widen(box)) wish(box); },
+    stan: byState,
+    polecenie: () => { document.execCommand("delete"); }
+  };
+  let goodWay = "";
+  try { goodWay = localStorage.getItem("wak_del_way") || ""; } catch (_) {}
+  function caretAtEnd(box) {
+    const sel = getSelection();
+    if (!sel.rangeCount || !box.contains(sel.anchorNode)) return false;
+    const rest = document.createRange();
+    rest.selectNodeContents(box);
+    rest.setStart(sel.focusNode, sel.focusOffset);
+    const tail = rest.cloneContents();
+    return !clean(tail.textContent) && !tail.querySelector(EMOJI);
+  }
+  function caretToEnd(box) { const sel = getSelection(); sel.selectAllChildren(box); sel.collapseToEnd(); }
+  /** Kasuje jeden znak przed kursorem. atEnd: kursor był na końcu, więc gdy zginie, wraca na koniec. */
+  async function backspace(box, atEnd) {
+    await pause(20); // edytor strony najpierw oddaje obrazek, który wyjęła klawiatura
+    const before = signOf(box);
+    for (const name of [goodWay, ...Object.keys(WAYS).filter(n => n !== goodWay)]) {
+      if (!WAYS[name] || !box.isConnected) continue;
+      if (!box.contains(document.activeElement)) giveFocus(box);
+      if (atEnd && (!getSelection().isCollapsed || !caretAtEnd(box))) { caretToEnd(box); await pause(30); }
+      holdFocusUntil = Date.now() + 500;
+      try { await WAYS[name](box); } catch (_) { logEvt("DEL", name + " błąd"); }
+      await pause(45);
+      if (signOf(box) !== before) {
+        logEvt("DEL", name + " ok");
+        if (goodWay !== name) { goodWay = name; try { localStorage.setItem("wak_del_way", name); } catch (_) {} }
+        return true;
+      }
+      logEvt("DEL", name + " nic");
+    }
+    return false;
+  }
+  // Szybkie stukanie: kolejne kasowania czekają na swoją kolej.
+  let queue = Promise.resolve(), queued = 0;
+  function askBackspace(box, atEnd) {
+    if (queued >= 6) return;
+    queued++;
+    queue = queue.then(() => backspace(box, atEnd)).catch(() => {}).then(() => { queued--; });
   }
   let press = null, holdFocusUntil = 0;
   function endPress() {
@@ -337,31 +401,24 @@
     if (!p) return;
     press = null;
     clearTimeout(p.timer);
-    if (!p.box.isConnected || signOf(p.box) !== p.sign) return; // skasowało się samo
-    if (!p.box.contains(document.activeElement)) giveFocus(p.box);
-    if (!emojiBeforeCaret(p.box)) { // kursor zginął razem z obrazkiem: był na końcu, więc tam wraca
-      if (!p.end) return;
-      const sel = getSelection();
-      sel.selectAllChildren(p.box);
-      sel.collapseToEnd();
-    }
-    backspace(p.box);
+    if (!p.box.isConnected || signOf(p.box) !== p.sign) { logEvt("DEL", "samo"); return; } // skasowało się bez pomocy
+    if (!p.end && !emojiBeforeCaret(p.box)) return;
+    askBackspace(p.box, p.end);
   }
   function startPress(box) {
     if (press && Date.now() - press.at < 25) return; // to samo naciśnięcie
     endPress();
-    if (!emojiBeforeCaret(box)) return;
-    const sel = getSelection(), rest = document.createRange();
-    rest.selectNodeContents(box);
-    rest.setStart(sel.anchorNode, sel.anchorOffset);
-    const tail = rest.cloneContents();
+    if (queued) { askBackspace(box, true); press = null; return; } // poprzednie jeszcze trwa
+    if (!emojiBeforeCaret(box)) { logEvt("K", "przed kursorem nie emotka"); return; }
     holdFocusUntil = Date.now() + 500;
-    press = { box, at: Date.now(), sign: signOf(box), end: !clean(tail.textContent) && !tail.querySelector(EMOJI), timer: setTimeout(endPress, 80) };
+    press = { box, at: Date.now(), sign: signOf(box), end: caretAtEnd(box), timer: setTimeout(endPress, 80) };
   }
   window.addEventListener("keydown", e => {
-    if (e.__wakEnterSynth || e.ctrlKey || e.metaKey || e.altKey || e.keyCode !== 229 && e.key !== "Unidentified") return;
+    if (e.__wakEnterSynth || e.ctrlKey || e.metaKey || e.altKey || e.keyCode !== 229 && e.key !== "Unidentified" && e.key !== "Backspace") return;
     const box = getTargetComposeBox(e.target);
-    if (box) startPress(box);
+    if (!box) return;
+    logEvt("K", e.key === "Backspace" ? "Backspace" : "229");
+    startPress(box);
   }, true);
   window.addEventListener("beforeinput", e => {
     if (e.__wakEnterSynth) return;
@@ -379,7 +436,15 @@
     if (!box || e.relatedTarget || Date.now() > holdFocusUntil) return;
     queueMicrotask(() => { if (Date.now() <= holdFocusUntil && box.isConnected && (!document.activeElement || document.activeElement === document.body)) { logEvt("FOCUS", "oddany"); giveFocus(box); } });
   }, true);
-  window.__wakBackspace = box => { const target = getTargetComposeBox(box); return !!target && backspace(target); };
+  window.__wakBackspace = box => { const target = getTargetComposeBox(box); if (!target || !hasEmojiOrText(target)) return false; askBackspace(target, caretAtEnd(target)); return true; };
+  const hasEmojiOrText = box => !!clean(box.textContent) || !!box.querySelector(EMOJI);
+  /** Budowa pola do raportu: same znaczniki, klasa emotki i długości, bez treści. */
+  window.__wakFieldShape = () => {
+    const box = document.querySelector('#main footer [contenteditable="true"]'), out = [];
+    const walk = (el, deep) => { for (const n of el.childNodes) { if (out.length > 24) return; if (n.nodeType === 3) out.push(">".repeat(deep) + "tekst " + n.data.length); else if (n.nodeType === 1) { out.push(">".repeat(deep) + n.tagName.toLowerCase() + (n.matches(EMOJI) ? " emotka" : "") + (n.getAttribute("contenteditable") ? " ce=" + n.getAttribute("contenteditable") : "") + " " + Array.from(n.attributes, a => a.name).slice(0, 6).join(",")); walk(n, deep + 1); } } };
+    if (box) walk(box, 1);
+    return box ? (box.__lexicalEditor ? "edytor dostępny; " : "edytor ukryty; ") + out.join(" ") : "";
+  };
 
   // 4. DOTKNIĘCIE POLA = KURSOR I KLAWIATURA
   // Po wysłaniu pliku kilka skryptów pilnuje, żeby klawiatura nie wyskoczyła sama. Gdy dotykasz pola, Twój palec jest ważniejszy:
