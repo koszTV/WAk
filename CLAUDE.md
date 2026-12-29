@@ -1,6 +1,6 @@
 # CLAUDE.md: kontekst pracy nad WAkiem
 
-Stan na 29.12.2026, wersja skryptów z rewizji `ca02cf9`. Ten plik jest dla każdego, kto przejmuje pracę (Claude albo człowiek). Po większej zmianie popraw rozdziały 1, 7 i 8.
+Stan na 29.12.2026, wersja skryptów z rewizji `a46ec0b`. Ten plik jest dla każdego, kto przejmuje pracę (Claude albo człowiek). Po większej zmianie popraw rozdziały 1, 7 i 8.
 
 WAk to nieoficjalna aplikacja na Androida (Kotlin + WebView), która otwiera WhatsApp Web i dokłada do niego skrypty JS: układ na telefon, motywy, powiadomienia, głosówki, notatki. Szczegóły techniczne kolejnych wersji są w `README.md`.
 
@@ -13,7 +13,7 @@ WAk to nieoficjalna aplikacja na Androida (Kotlin + WebView), która otwiera Wha
 | Gałąź robocza | `feature/wak-hub-v1.1` (PR #1 do `main`, otwarty) |
 | `main` | `d99dfd1`, stary kod, nie ruszać |
 | APK | 1.3.5, `versionCode` 32, `applicationId` `com.wak.app`, minSdk 26, w Releases |
-| Paczka skryptów | rewizja `ca02cf9`, 33 pliki, `minApk` 25, gałąź `wak-packs` |
+| Paczka skryptów | rewizja `a46ec0b`, 33 pliki, `minApk` 25, gałąź `wak-packs` |
 | Theme Studio | 4.2 |
 | iPhone | wersja próbna `ios-v0.1.0`, sprawdzona tylko w symulatorze |
 
@@ -132,7 +132,7 @@ Pomiar z telefonu: przy otwarciu do końca było 0 px, a 0,8 s później doszły
 
 W razie problemów sprawdź też inne miejsca, które przewijają czat: `scrollChatIfNearBottom` (mobile-view) oraz `keepBottom` i `keepPlace` (theme-studio).
 
-### 7.3 Czatu z naklejkami na końcu nie dało się przewinąć w górę (naprawione w skryptach, edytor 4.2)
+### 7.3 Czatu z naklejkami na końcu nie dało się przewinąć w górę (naprawione w edytorze 4.2, potwierdzone na telefonie 29.12.2026)
 
 Naklejka nie ma dymka, więc zostaje w Theme Studio na liście `pending` i co klatkę przewijania rusza `catchUp` → `keepBottom`. Ten widział odstęp poniżej 40 px i cofał ruch palca, choć nic nie urosło. Błąd był od wersji 3.3.
 
@@ -154,7 +154,7 @@ Naklejka nie ma dymka, więc zostaje w Theme Studio na liście `pending` i co kl
 
 **Teraz**
 
-1. Błędy 7.1 i 7.2 są zamknięte. Następne w kolejce jest sprawdzenie listy poniżej.
+1. Błędy 7.1, 7.2 i 7.3 są zamknięte. Następne w kolejce jest sprawdzenie listy poniżej.
 
 **Do sprawdzenia na telefonie**
 
