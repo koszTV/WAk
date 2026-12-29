@@ -1,0 +1,164 @@
+# CLAUDE.md: kontekst pracy nad WAkiem
+
+Stan na 29.12.2026, wersja skryptów z rewizji `a6d3a3e`. Ten plik jest dla każdego, kto przejmuje pracę (Claude albo człowiek). Po większej zmianie popraw rozdziały 1, 7 i 8.
+
+WAk to nieoficjalna aplikacja na Androida (Kotlin + WebView), która otwiera WhatsApp Web i dokłada do niego skrypty JS: układ na telefon, motywy, powiadomienia, głosówki, notatki. Szczegóły techniczne kolejnych wersji są w `README.md`.
+
+**Repo jest publiczne.** Nie wpisuj tu ani do kodu, testów i opisów commitów: treści rozmów, nazw kontaktów, numerów, raportów z telefonu ani sekretów.
+
+## 1. Gdzie jesteśmy
+
+| Co | Stan |
+|---|---|
+| Gałąź robocza | `feature/wak-hub-v1.1` (PR #1 do `main`, otwarty) |
+| `main` | `d99dfd1`, stary kod, nie ruszać |
+| APK | 1.3.5, `versionCode` 32, `applicationId` `com.wak.app`, minSdk 26, w Releases |
+| Paczka skryptów | rewizja `a6d3a3e`, 33 pliki, `minApk` 25, gałąź `wak-packs` |
+| Theme Studio | 4.1 |
+| iPhone | wersja próbna `ios-v0.1.0`, sprawdzona tylko w symulatorze |
+
+## 2. Zasady właściciela
+
+Obowiązują zawsze:
+
+- Nie usuwaj działających funkcji podczas naprawiania innych.
+- Nie zmieniaj klucza podpisywania ani identyfikatora aplikacji i nie usuwaj danych WebView przy aktualizacji. Nie ujawniaj sekretów.
+- Aktualizacje mają instalować się na istniejącej aplikacji, bez ponownego parowania z WhatsAppem.
+- Ruchome ikonki są celowe. Nie usuwaj ich i nie blokuj przesuwania. Wyjątek: pingwin nad listą czatów jest zwykłym przyciskiem.
+- Szybkie odpowiedzi idą wyłącznie do zweryfikowanego identyfikatora czatu, nigdy po nazwie.
+- Nie przepisuj całego silnika bez wykazania, że to konieczne.
+- Przed zmianą przeanalizuj istniejący kod i możliwe konflikty.
+- Nie zgaduj, że coś działa. Oddzielaj testy kodu od testów na telefonie.
+- Zachowuj możliwość aktualizowania samych skryptów bez nowego APK. Zmiany w Kotlinie zbieraj i wydawaj razem, rzadko.
+- Pracuj na gałęzi roboczej. **Nie scalaj z `main` bez zgody właściciela** i nie buduj APK z `main`, bo powstanie starsza wersja.
+- Nie nadpisuj oryginalnych nagrań. Niczego prywatnego nie wysyłaj na zewnątrz bez zgody.
+- Dodatki mają być dyskretne i nie zasłaniać czatu.
+- Tłumacz po polsku, konkretnie, krok po kroku, i pisz na bieżąco, co robisz. Zauważony po drodze błąd można naprawić bez pytania.
+
+Czego w WAku nie robimy:
+
+- obchodzenia wiadomości jednorazowych i ukrytych kodów (przycisk tylko otwiera zwykłego WhatsAppa),
+- masowego ani automatycznego wysyłania,
+- powiadomień na iPhone'a przez serwer zalogowany na czyjeś konto,
+- obchodzenia zabezpieczeń strony (CSP).
+
+## 3. Układ repozytorium
+
+- `plugins/`: skrypty i ich spis `List.json`. Kolejność w spisie to kolejność wczytywania.
+- `app/src/main/java/com/wak/app/`: aplikacja. Główne pliki: `MainActivity`, `WakHubDialog` (Hub), `PluginPack` (pobieranie i sprawdzanie paczki), `WakNotifications`, `KeepAliveService`, `BackgroundMessagingSession`, `Speech*` (mowa na tekst w telefonie).
+- `scripts/`: testy `test-*.mjs`, `validate-plugins.mjs`, `phone-test.sh` (emulatory), podpisywanie.
+- `docs/release-notes.md`: opis wydania APK. `docs/ios-notes.md`: opis wersji na iPhone'a.
+- `ios/`: aplikacja na iPhone'a. `desktop/altus`: skrypt dla programu Altus na komputerze.
+
+Najważniejsze skrypty:
+
+| Plik | Za co odpowiada |
+|---|---|
+| `mobile-view-v68.js` | Układ na telefon, przełączanie lista/czat, klawiatura, czujnik zacięcia, bezpiecznik kursora, trzymanie końca rozmowy (`__wakStayAtEnd`) |
+| `media-emoji-fix.js` | Panel emotek i naklejek, wybór plików |
+| `enter-newline-fix.js` | Enter, kasowanie emotek, ochrona pola pisania |
+| `video-send-fix.js` | Ekran wysyłania zdjęć i filmów |
+| `msg-actions.js` | Przesunięcie, przytrzymanie, odpowiadanie z cytatem |
+| `theme-studio.js` | Edytor wyglądu i „Kopiuj raport z całego WAka” |
+| `wak-notifications-v3.js` | Powiadomienia. Uruchamia je aplikacja, nie spis dodatków |
+
+## 4. Praca, testy i wydawanie
+
+Testy (Node i Chromium, ewentualnie `CHROMIUM_BIN`; bez instalowania paczek npm):
+
+```bash
+ok=0; bad=0
+for f in scripts/test-*.mjs scripts/validate-plugins.mjs; do
+  if node "$f" >/tmp/o.txt 2>&1; then ok=$((ok+1)); else bad=$((bad+1)); echo "FAIL $f"; tail -15 /tmp/o.txt; fi
+done; echo "ok=$ok bad=$bad"   # ostatnio ok=32 bad=0
+```
+
+- Nowy test dopisz też do `.github/workflows/build.yml`.
+- Test naprawy ma **oblać starą wersję** skryptu i przejść nową. Kilka testów przyjmuje starą wersję przez zmienną, np. `END_PLUGIN`, `PICKER_PLUGINS`.
+- Przy zmianie dodatku opcjonalnego podnieś `version` i napisz `changes` w `List.json`. Skrypty podstawowe nie mają wersji i aktualizują się razem.
+- Wersja Theme Studio jest w dwóch miejscach: `List.json` i napis „edytor X.Y” w `theme-studio.js`.
+
+Wydanie samych skryptów (zwykła droga):
+
+```bash
+git push origin HEAD:feature/wak-hub-v1.1
+gh workflow run build.yml -R koszTV/WAk --ref feature/wak-hub-v1.1 -f publish_pack=true
+```
+
+Po wydaniu sprawdź: w dzienniku jest „Script pack signed”, `pack.json` na gałęzi `wak-packs` wskazuje właściwą rewizję, sumy SHA-256 wszystkich plików się zgadzają, a `main` się nie zmienił. Zmiana samej dokumentacji nie wymaga wydania paczki.
+
+Wydanie APK (tylko po zmianach w Kotlinie):
+
+1. Podnieś `versionCode` i `versionName` w `app/build.gradle.kts` i popraw `docs/release-notes.md`.
+2. Uruchom emulatory: `-f phone_test=true`, opcjonalnie `-f phone_only="nazwaTestu"`.
+3. Uruchom wydanie: `-f publish_release=true`. Wydanej wersji nie podmieniamy.
+4. Wydaj ponownie paczkę skryptów. Jeśli skrypty wymagają nowego APK, podnieś `minApk` w `scripts/sign-pack.sh`.
+
+## 5. Co wiemy o stronie na telefonie
+
+Telefon testowy: Samsung, WebView Chrome/161, ekran 384×750 px CSS, klawiatura Samsunga.
+
+- Wiersze wiadomości **nie mają** klas `message-in`/`message-out`, a `data-id` nie zaczyna się od `true_`/`false_`. Nie opieraj na tym rozpoznawania.
+- Pole pisania to Lexical, a emotki w nim to obrazki. Klawiatura wysyła klawisz 229 albo prawdziwy Backspace. Kasowanie emotek działa sposobem „zaznaczenie”.
+- WhatsApp sam oddaje kursor do pola pisania. **Żaden skrypt nie może z tym walczyć** przez `blur()`/`focus()`. Taka walka założyła 113 000 zegarów i zatrzymała całą stronę.
+- Nie przeszukuj całej strony przy każdej zmianie. Najwyżej co 120–150 ms i tylko wtedy, gdy coś się zmieniło.
+- W Chromium bez okna `requestAnimationFrame`, `ResizeObserver` i zdarzenie `scroll` bywają zawodne. Atrapy w testach wysyłają zdarzenia same.
+
+## 6. Diagnozowanie
+
+Właściciel przysyła film z ekranu i raport: Theme Studio → na dole każdej zakładki → „Kopiuj raport z całego WAka”. Raport ma części: TELEFON, DODATKI, PANEL EMOTEK I NAKLEJEK, POŁĄCZENIA, ZACIĘCIA, PISANIE, BŁĘDY SKRYPTÓW, WYGLĄD. Zawiera budowę strony i liczby, bez treści wiadomości.
+
+Najpierw znajdź przyczynę w filmie i raporcie, potem odtwórz ją w atrapie i dopiero wtedy poprawiaj. Zgadywanie kilka razy wydłużyło naprawy.
+
+## 7. Aktualne błędy
+
+### 7.1 Emotki po 12 w rzędzie i za małe (otwarte)
+
+WhatsApp układa 12 emotek w rzędzie niezależnie od szerokości. Widziane przy 384, 509 i 542 px, więc podawanie stronie innej szerokości (`xpTellWidth`) nie pomaga. Cel to 8–9 w rzędzie, jak w zwykłym WhatsAppie.
+
+- Obejście w 4.1: siatka jest zmniejszona tak, by zmieścić cały rząd, a same emotki powiększone 1,26× (`data-wak-xp-big`). Skala jest pamiętana w `wak_xp_emoji`, żeby panel nie mrugał.
+- Następny krok: nowy raport z otwartej zakładki emotek. Wiersz „liczba w rzędzie …” (`xpTwelve`) ma pokazać, gdzie strona trzyma tę liczbę. Jeśli da się ją zmienić, zmień ją. Własne przekładanie rzędów to ostateczność, bo lista jest wirtualna.
+
+### 7.2 Rozmowa uciekała w górę (naprawione w skryptach, czeka na telefon)
+
+Po otwarciu czatu i po wysłaniu wiadomości widok odjeżdżał od najnowszej wiadomości. Teraz `__wakStayAtEnd` trzyma koniec, jeśli użytkownik na nim był. Nie rusza widoku, gdy ktoś sam przewija albo są nieprzeczytane, i odpuszcza po 10 poprawkach w 4 s. Test: `scripts/test-chat-end.mjs`.
+
+W razie problemów sprawdź też inne miejsca, które przewijają czat: `scrollChatIfNearBottom` (mobile-view) oraz `keepBottom` i `keepPlace` (theme-studio).
+
+### 7.3 Do obserwowania
+
+- Mikrofon albo kamera czasem odmawiają zaraz po ponownym otwarciu WAka. Przyczyna nieznana.
+
+### Naprawione i potwierdzone na telefonie
+
+- Pisanie i wysyłanie zaraz po wysłaniu filmu. Przyczyną był `onReturnFromFilePicker`.
+- Zacięcie strony po „Wyślij”: na ostatnim filmie nie wróciło.
+- Kasowanie emotek i naklejki po 5 w rzędzie.
+
+## 8. Zadania
+
+**Teraz**
+
+1. Odebrać od właściciela wynik sprawdzenia 7.1 i 7.2 na telefonie oraz raport z zakładki emotek.
+2. Dokończyć emotki (7.1).
+
+**Do sprawdzenia na telefonie**
+
+- odpowiadanie przesunięciem: klawiatura spokojna, nowy cytat zastępuje stary, ✕ zostawia klawiaturę,
+- okno przychodzącej rozmowy,
+- dotknięcia na liście połączeń (nieodebrane i ostatnie),
+- jednolita karta w kolorze ekranu blokady na liście ostatnich aplikacji Samsunga,
+- lupa w panelu emotek,
+- powiadomienia od firm,
+- wersja na prawdziwym iPhonie.
+
+**Pomysły na następny APK (zaproponowane, niezatwierdzone)**
+
+- „Przypomnij mi o tej wiadomości”,
+- ukryte czaty,
+- na iPhonie przełącznik powiadomień działających dzięki cichemu dźwiękowi w tle.
+
+**Tylko za zgodą właściciela**
+
+- scalenie PR #1 z `main`,
+- usunięcie zbędnej gałęzi `tmp-csp-check`.
