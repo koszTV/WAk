@@ -177,6 +177,27 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT < 33) return
         setRecentsScreenshotEnabled(false)
         setTaskDescription(android.app.ActivityManager.TaskDescription.Builder().setBackgroundColor(RECENTS_GREY).build())
+        androidx.core.content.ContextCompat.registerReceiver(this, recentsPressed, android.content.IntentFilter(@Suppress("DEPRECATION") Intent.ACTION_CLOSE_SYSTEM_DIALOGS),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+
+    /** Right after the button of recent apps Android still shows the living app, not its card, so WAk covers itself until it is back. */
+    private var recentsCover: View? = null
+    private val recentsPressed = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: Intent) {
+            val reason = intent.getStringExtra("reason")
+            android.util.Log.d("WAk", "Okna systemu: $reason")
+            if (reason == "recentapps" || reason == "gestureNav") coverForRecents(true)
+        }
+    }
+    private fun coverForRecents(on: Boolean) {
+        val decor = window.decorView as ViewGroup
+        if (!on) { recentsCover?.let { decor.removeView(it) }; recentsCover = null; return }
+        if (recentsCover != null) return
+        recentsCover = View(this).apply { setBackgroundColor(RECENTS_GREY) }
+        decor.addView(recentsCover, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // The list did not open after all: the app must not stay grey.
+        decor.postDelayed({ if (hasWindowFocus() && !isAppInBackground) coverForRecents(false) }, 1500L)
     }
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
@@ -1159,8 +1180,14 @@ class MainActivity : AppCompatActivity() {
         if (isAppInBackground && notificationsReady()) webView.evaluateJavascript("Date.now()") { noteBeat(it); gaps.reset() }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) coverForRecents(false)
+    }
+
     override fun onResume() {
         super.onResume()
+        coverForRecents(false)
         isAppInBackground = false
         bgHandler.postDelayed({ offerReliableNotifications() }, 6000L)
         bgHandler.removeCallbacks(bgHeartbeatRunnable)
@@ -1215,6 +1242,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         isAppInBackground = false
+        runCatching { unregisterReceiver(recentsPressed) } // registered only from Android 13
         bgHandler.removeCallbacks(bgHeartbeatRunnable)
         callAudioRoute?.release()
         callBanner?.stop()

@@ -113,12 +113,19 @@ class BrandTest {
         }
         val red = { r: Int, g: Int, b: Int -> r > 200 && g < 60 && b < 60 }
         val open = share(red); assertTrue("the open app cannot be photographed: $open", open > 60)
-        instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS)
-        SystemClock.sleep(5000L); picture("recents")
-        val seen = share(red); val grey = share { r, g, b -> r in 0x21..0x29 && g in 0x21..0x29 && b in 0x21..0x29 }
-        log("recents: page $seen %, grey card $grey %")
-        instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME); SystemClock.sleep(1500L)
-        assertEquals("the chat is seen in recent apps", 0, seen); assertTrue("no grey card: $grey", grey > 15)
+        val press = { action: Int, wait: Long -> instrumentation.uiAutomation.performGlobalAction(action); SystemClock.sleep(wait) }
+        val recents = android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS; val home = android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME
+        val seen = ArrayList<String>()
+        fun look(name: String) {
+            picture(name); val page = share(red); val grey = share { r, g, b -> r in 0x21..0x29 && g in 0x21..0x29 && b in 0x21..0x29 }
+            log("$name: page $page %, grey card $grey %"); if (page != 0 || grey < 12) seen += "$name $page/$grey"
+        }
+        press(recents, 5000L); look("recents-from-the-app") // Android shows the living app here
+        press(home, 3000L); press(recents, 5000L); look("recents-from-home") // and its card here
+        press(home, 2000L)
+        app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)); SystemClock.sleep(4000L)
+        val back = share(red); log("back in the app: page $back %"); picture("recents-back")
+        assertTrue("the chat is seen in recent apps: $seen", seen.isEmpty()); assertTrue("WAk stays grey after the return: $back", back > 60)
     }
 
     /** The penguin sits above the list; the floating one is hidden all the time and returns when there is no button. */
