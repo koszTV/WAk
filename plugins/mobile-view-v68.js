@@ -2626,7 +2626,7 @@
    const gifBtn = Array.from(panelRoot.querySelectorAll('button, [role="button"], [role="tab"]')).find(b => {
      const t = (b.textContent || "").trim().toUpperCase();
      const lbl = (b.getAttribute("aria-label") || b.title || "").toUpperCase();
-     return t === "GIF" || lbl === "GIF" || !!b.querySelector('[data-icon*="gif"]');
+     return t === "GIF" || /\bGIF/.test(lbl) || !!b.querySelector('[data-icon*="gif"]') || /\bgif/i.test(b.querySelector("svg title")?.textContent || "");
    });
 
    let stageRoot = panelRoot;

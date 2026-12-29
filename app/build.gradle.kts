@@ -11,8 +11,8 @@ android {
         applicationId = "com.wak.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 31
-        versionName = "1.3.4"
+        versionCode = 32
+        versionName = "1.3.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild { cmake { arguments += listOf("-DCMAKE_BUILD_TYPE=Release", "-DANDROID_STL=c++_shared") } }
     }

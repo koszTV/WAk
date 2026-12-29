@@ -1346,6 +1346,7 @@
 
   function findSearchInputFromTarget(t, panel) {
     if (!t || !panel || !panel.contains(t)) return null;
+    if (panel.hasAttribute("data-wak-xp") && !(t.closest('[data-wak-xp="search"]') && document.documentElement.classList.contains("wak-xp-search"))) return null;
     const SEL = 'input, textarea, [contenteditable="true"], [role="textbox"]';
     if (t.matches && t.matches(SEL)) return t;
     if (t.closest('img, [data-emoji], span.emojik, [role="tab"], [data-wak-emoji-bottombar="1"]')) return null;
@@ -1714,12 +1715,13 @@
   xpStyle.id = "wak-xp-style";
   const xpOn = 'html.wak-v62.wak-mef-on.wak-mode-chat [data-wak-emoji-panel="1"][data-wak-xp~="on"]:not([data-wak-mef-notemoji="1"])';
   xpStyle.textContent = `
-    ${xpOn}{border-radius:18px 18px 0 0 !important}
-    ${xpOn} [${XP}="shell"]{position:static !important;padding:${XP_TOP}px 0 0 !important}
-    ${xpOn}[${XP}~="cat"] [${XP}="shell"]{padding-bottom:${XP_CAT}px !important}
-    ${xpOn} [${XP}~="way"][${XP}],${xpOn} [${XP}="grid"][${XP}]{padding-left:0 !important;padding-right:0 !important}
-    ${xpOn} [${XP}~="way"]{position:static !important;transform:none !important;contain:none !important;filter:none !important;will-change:auto !important}
-    ${xpOn} [${XP}~="flat"]{height:0 !important;min-height:0 !important;padding:0 !important;margin:0 !important;border:0 !important;flex:0 0 0px !important;background:none !important;box-shadow:none !important}
+    ${xpOn}{border-radius:18px 18px 0 0 !important;padding:${XP_TOP}px 0 0 !important}
+    ${xpOn}[${XP}~="cat"]{padding-bottom:${XP_CAT}px !important}
+    ${xpOn} [${XP}="way"][${XP}]{position:static !important;transform:none !important;translate:none !important;scale:none !important;contain:none !important;filter:none !important;backdrop-filter:none !important;perspective:none !important;will-change:auto !important;padding-left:0 !important;padding-right:0 !important}
+    ${xpOn} [${XP}="grid"][${XP}]{position:absolute !important;inset:calc(${XP_TOP}px / var(--wak-xp-z,1)) 0 0 0 !important;width:auto !important;max-width:none !important;height:auto !important;max-height:none !important;min-height:0 !important;margin:0 !important;padding-left:0 !important;padding-right:0 !important;
+      transform:none !important;overflow-x:hidden !important;overflow-y:auto !important;zoom:var(--wak-xp-z,1) !important;z-index:1 !important}
+    ${xpOn}[${XP}~="cat"] [${XP}="grid"][${XP}]{bottom:calc(${XP_CAT}px / var(--wak-xp-z,1)) !important}
+    ${xpOn.replace("html", "html.wak-xp-search")}[${XP}~="in"] [${XP}="grid"][${XP}]{top:0 !important;padding-top:calc(${XP_TOP}px / var(--wak-xp-z,1)) !important}
     ${xpOn} [${XP}="tabs"]{position:absolute !important;top:12px !important;bottom:auto !important;left:56px !important;right:56px !important;width:auto !important;height:44px !important;min-height:0 !important;margin:0 !important;padding:0 !important;
       display:flex !important;align-items:center !important;justify-content:center !important;border:0 !important;background:none !important;box-shadow:none !important;z-index:4 !important}
     ${xpOn} [${XP}="cat"]{position:absolute !important;top:auto !important;bottom:0 !important;left:0 !important;right:0 !important;width:100% !important;height:${XP_CAT}px !important;min-height:0 !important;margin:0 !important;z-index:4 !important}
@@ -1728,7 +1730,6 @@
     ${xpOn} [${XP}="search"]>*{flex:1 1 auto !important;margin-top:0 !important;margin-bottom:0 !important}
     ${xpOn.replace("html", "html:not(.wak-xp-search)")} [${XP}="search"]{visibility:hidden !important;pointer-events:none !important}
     ${xpOn.replace("html", "html.wak-xp-search")} [${XP}="tabs"]{visibility:hidden !important;pointer-events:none !important}
-    ${xpOn} [${XP}~="grid"]{zoom:var(--wak-xp-zoom,1) !important}
     .wak-xp-top{position:absolute !important;left:0;right:0;top:0;height:${XP_TOP}px;z-index:6;pointer-events:none;color:#e9edef}
     .wak-xp-top button{position:absolute;top:12px;width:48px;height:44px;padding:0;margin:0;border:0;background:none;color:inherit;display:flex;align-items:center;justify-content:center;pointer-events:auto;-webkit-tap-highlight-color:transparent}
     .wak-xp-top button:active{opacity:.55}
@@ -1752,37 +1753,65 @@
   const xpScrolls = el => /auto|scroll/.test(getComputedStyle(el).overflowY);
   const xpHtml = document.documentElement;
 
-  /** Najwyższy przodek, który nie zawiera żadnej z pozostałych części. */
-  function xpBranch(el, stop, others) {
-    while (el.parentElement && el.parentElement !== stop && !others.some(o => o && el.parentElement.contains(o))) el = el.parentElement;
+  /** Najwyższy przodek, w którym wszystkie ikonki stoją w tym samym rzędzie i nie ma żadnej z pozostałych części. */
+  function xpBranch(el, panel, others, units) {
+    const line = at => at.top + at.height / 2, y = line(el.getBoundingClientRect());
+    while (el.parentElement && el.parentElement !== panel && !others.some(o => o && el.parentElement.contains(o)) &&
+      units.every(u => !el.parentElement.contains(u.el) || Math.abs(line(u.at) - y) < 16)) el = el.parentElement;
     return el;
   }
+  const xpOwn = el => !el.closest(".wak-xp-top, .wak-xp-recent");
+  /** Wszystko, czym pasek może się przedstawić: napis, podpis przycisku i nazwa rysunku. */
+  const xpWords = el => (el.textContent + " " + [el, ...el.querySelectorAll("[aria-label], [title], [data-icon]")].map(e => [e.getAttribute("aria-label"), e.getAttribute("title"), e.getAttribute("data-icon")].join(" ")).join(" ")).toLowerCase();
 
+  /** Rozpoznaje części po układzie: WhatsApp zmienia podpisy i role, a pasek trzech zakładek i rząd kategorii zostają. */
   function xpParts(panel) {
-    const own = el => !el.closest(".wak-xp-top, .wak-xp-recent");
-    const input = Array.from(panel.querySelectorAll('input, textarea, [contenteditable="true"], [role="textbox"]')).find(own);
+    const kept = name => Array.from(panel.querySelectorAll(`[${XP}="${name}"]`)).find(el => el.offsetWidth > 0) || null;
+    const input = Array.from(panel.querySelectorAll('input, textarea, [contenteditable="true"], [role="textbox"]')).find(xpOwn);
     if (!input) return null;
-    let scroll = null, most = 0;
-    for (const el of panel.querySelectorAll("div")) {
-      if (!own(el) || el.contains(input) || el.clientHeight < 40 || el.clientWidth < 200) continue;
-      const size = xpScrolls(el) ? el.scrollHeight : 0;
-      if (size > most) { most = size; scroll = el; }
+    // Siatka: to, co się naprawdę przewija. Bez pola szukania w środku, a w ostateczności z nim, wtedy najgłębsza. Krótka siatka się nie przewija, ale jest wysoka.
+    const lists = Array.from(panel.querySelectorAll("div, ul, section")).filter(el => xpOwn(el) && el.clientHeight >= 40 && el.clientWidth >= 200 && xpScrolls(el));
+    const long = lists.filter(el => el.scrollHeight > el.clientHeight + 20), free = el => !el.contains(input);
+    const scroll = long.filter(free).sort((a, b) => b.scrollHeight - a.scrollHeight)[0] || long.at(-1) || lists.filter(el => free(el) && el.clientHeight > 110).at(-1) || null;
+    let tabs = kept("tabs"), cat = kept("cat");
+    if (cat && (cat.contains(input) || scroll && cat.contains(scroll))) cat = null;
+    const units = Array.from(panel.querySelectorAll('svg, [data-icon], button, [role="button"], [role="tab"], [role="radio"]')).filter(el => xpOwn(el) && !el.contains(input) && !(scroll && scroll.contains(el)))
+      .map(el => ({ el, at: el.getBoundingClientRect() })).filter(u => u.at.width >= 8 && u.at.height >= 8 && u.at.width <= 160);
+    if (!tabs || !cat) {
+      const bars = new Map();
+      for (const { el, at } of units) {
+        if (tabs?.contains(el)) continue;
+        const bar = xpBranch(el, panel, [input, scroll, tabs], units);
+        if (!bars.has(bar)) bars.set(bar, []);
+        const mid = at.left + at.width / 2, spots = bars.get(bar);
+        if (!spots.some(x => Math.abs(x - mid) < 9)) spots.push(mid);
+      }
+      const all = [...bars];
+      if (!tabs) {
+        const few = all.filter(([, spots]) => spots.length >= 2 && spots.length <= 4), end = scroll?.getBoundingClientRect().bottom;
+        const byName = few.filter(([bar]) => /gif/.test(xpWords(bar))), below = few.filter(([bar]) => scroll && bar.getBoundingClientRect().top >= end - 6);
+        tabs = (byName.length ? byName : below).map(([bar]) => bar).sort((a, b) => b.getBoundingClientRect().top - a.getBoundingClientRect().top)[0];
+      }
+      if (!tabs) return null;
+      cat ||= all.find(([bar, spots]) => bar !== tabs && spots.length >= 5)?.[0] || null;
     }
-    if (!scroll) return null;
-    const gif = Array.from(panel.querySelectorAll('button, [role="button"], [role="tab"]')).find(b => own(b) && !scroll.contains(b) && !b.contains(input) &&
-      (/^\s*gif\s*$/i.test(b.textContent) || /^\s*gif(-?y)?\s*$/i.test(b.getAttribute("aria-label") || b.title || "")));
-    if (!gif) return null;
-    const tabs = xpBranch(gif, panel, [input, scroll]), shell = tabs.parentElement;
-    if (!shell || !shell.contains(input) || !shell.contains(scroll) || tabs.offsetHeight > 90) return null;
-    let cat = null;
-    for (const btn of shell.querySelectorAll('[role="tab"], button, [role="button"]')) {
-      if (!own(btn) || tabs.contains(btn) || scroll.contains(btn) || !btn.querySelector("svg, img, [data-icon]")) continue;
-      const branch = xpBranch(btn, shell, [input, scroll]);
-      if (branch.contains(input) || branch.querySelectorAll('[role="tab"], button, [role="button"]').length < 5) continue;
-      cat = branch;
-      break;
-    }
-    return { tabs, shell, input, scroll, cat, search: xpBranch(input, shell, [scroll, cat]) };
+    const old = kept("search");
+    return { tabs, input, scroll, cat, search: old?.contains(input) ? old : xpBranch(input, panel, [scroll, cat, tabs], units) };
+  }
+
+  /** Budowa panelu bez treści: same rodzaje elementów i wymiary. Trafia do raportu, gdy czegoś nie rozpoznamy. */
+  function xpShape(panel) {
+    const grid = Array.from(panel.querySelectorAll("div")).filter(el => xpScrolls(el) && el.clientHeight > 40 && !el.querySelector("input")).sort((a, b) => b.scrollHeight - a.scrollHeight)[0];
+    const lines = [], walk = (el, deep) => {
+      if (lines.length > 70 || deep > 12 || !el.offsetWidth && !/^svg$/i.test(el.tagName)) return;
+      const at = el.getBoundingClientRect(), cs = getComputedStyle(el), icons = el.querySelectorAll("svg").length;
+      lines.push(" ".repeat(deep) + el.tagName.toLowerCase() + (el.getAttribute("role") ? "[" + el.getAttribute("role") + "]" : "") + " " + [at.left, at.top, at.width, at.height].map(Math.round).join(",") +
+        (cs.position !== "static" ? " " + cs.position : "") + (el === grid ? " siatka" : /auto|scroll/.test(cs.overflowY) ? " przewija" : "") + (icons ? " ikon:" + icons : "") + (/gif/i.test(xpWords(el)) ? " gif" : "") + (el.getAttribute(XP) ? " =" + el.getAttribute(XP) : ""));
+      if (el === grid || at.height < 34 && icons <= 1 || el.querySelectorAll("img").length > 2 && !el.querySelector("input")) return;
+      Array.from(el.children).slice(0, 12).forEach(child => walk(child, deep + 1));
+    };
+    walk(panel, 0);
+    return lines.join("\n");
   }
 
   function xpTop(panel) {
@@ -1888,10 +1917,9 @@
   /** WhatsApp dzieli szerokość przez stały rozmiar naklejki. Pomniejszona siatka jest dla niego szersza, więc sam układa ich pięć. */
   let xpZoom = Math.min(1, Math.max(0.5, Number(xpRead(XP_ZOOM, 1)) || 1)), xpZoomTries = 0, xpZoomAt = 0;
   function xpGrid(scroll, tab) {
-    const on = tab === "sticker";
-    if (on) xpMark(scroll, "grid"); else if (scroll.getAttribute(XP) === "grid") scroll.removeAttribute(XP);
+    const on = tab === "sticker", size = String(on ? xpZoom : 1);
+    if (xpHtml.style.getPropertyValue("--wak-xp-z") !== size) xpHtml.style.setProperty("--wak-xp-z", size);
     if (!on) return;
-    if (xpHtml.style.getPropertyValue("--wak-xp-zoom") !== String(xpZoom)) xpHtml.style.setProperty("--wak-xp-zoom", String(xpZoom));
     if (xpZoomTries >= 6 || Date.now() - xpZoomAt < 350) return;
     const tiles = xpTiles(scroll, xpZoom);
     if (!tiles || tiles.count === 5) { if (tiles) xpZoomTries = 0; return; }
@@ -1902,7 +1930,7 @@
     if (++xpZoomTries >= 6) next = 1; // ta wersja WhatsAppa układa siatkę inaczej: zostaje jego własny rozmiar
     xpZoom = Math.min(1, Math.max(0.5, Number(next.toFixed(4))));
     xpSave(XP_ZOOM, xpZoom);
-    xpHtml.style.setProperty("--wak-xp-zoom", String(xpZoom));
+    xpHtml.style.setProperty("--wak-xp-z", String(xpZoom));
     setTimeout(() => { const p = getActiveEmojiPanel(); if (p) xpDress(p); }, 400);
   }
 
@@ -1926,7 +1954,7 @@
     const { scroll } = parts;
     let box = scroll.querySelector(":scope > .wak-xp-recent");
     const list = tab === "emoji" && !xpHtml.classList.contains("wak-xp-search") ? xpRead(XP_RECENT, []) : [];
-    const content = Array.from(scroll.children).find(el => el !== box && el.offsetHeight > 0);
+    const content = Array.from(scroll.children).filter(el => el !== box).sort((a, b) => b.offsetHeight - a.offsetHeight)[0];
     const native = content && Array.from(content.querySelectorAll("span, div")).slice(0, 60).some(el => !el.childElementCount && /^\s*(ostatni|recent)/i.test(el.textContent));
     if (!list.length || native || !content || content.offsetHeight < scroll.clientHeight) {
       if (box) { box.remove(); for (const el of scroll.children) el.style.removeProperty("margin-top"); }
@@ -1965,7 +1993,6 @@
         return b;
       }));
     }
-    if (getComputedStyle(scroll).position === "static") setImp(scroll, "position", "relative");
     const room = box.offsetHeight + "px";
     if (content.style.getPropertyValue("margin-top") !== room) setImp(content, "margin-top", room);
   }
@@ -1977,25 +2004,33 @@
     panel.querySelectorAll(".wak-xp-top, .wak-xp-recent").forEach(el => el.remove());
   }
 
+  let xpMissed = 0, xpTold = false;
   function xpDress(panel) {
     const parts = xpParts(panel);
     if (!parts) {
-      // Ładowanie GIF-ów i brak wyników nie mają siatki. Raz ułożony panel wtedy czeka, zamiast skakać.
-      if (panel.hasAttribute(XP) && !(panel.querySelector(`[${XP}="tabs"]`) && panel.querySelector(`[${XP}="search"]`))) xpUndress(panel);
+      if (panel.hasAttribute(XP)) xpUndress(panel);
+      xpMissed ||= Date.now();
+      if (!xpTold && Date.now() - xpMissed > 1500) {
+        xpTold = true;
+        window.__wakPanelNote = "nieułożony\n" + xpShape(panel);
+        console.log("[WAk Panel] " + window.__wakPanelNote);
+      }
       return;
     }
-    const { tabs, shell, scroll, cat, search } = parts, keep = new Set([shell, tabs, cat, search, scroll]);
-    const ways = new Map();
-    for (const part of [cat, search]) for (let el = part?.parentElement; el && el !== shell; el = el.parentElement) ways.set(el, el.contains(scroll) ? "way" : "way flat");
+    xpMissed = 0;
+    const { tabs, scroll, cat, search } = parts, keep = new Set([tabs, cat, search, scroll]), ways = new Set();
+    for (const part of [tabs, cat, search, scroll]) for (let el = part?.parentElement; el && el !== panel; el = el.parentElement) if (!keep.has(el)) ways.add(el);
     panel.querySelectorAll(`[${XP}]`).forEach(el => { if (!keep.has(el) && !ways.has(el)) el.removeAttribute(XP); });
-    ways.forEach((value, el) => xpMark(el, value));
-    xpMark(shell, "shell");
+    xpMark(panel, "on" + (cat ? " cat" : "") + (scroll?.contains(search) ? " in" : ""));
+    ways.forEach(el => xpMark(el, "way"));
     xpMark(tabs, "tabs");
     xpMark(cat, "cat");
     xpMark(search, "search");
-    xpMark(panel, cat ? "on cat" : "on");
+    xpMark(scroll, "grid");
     const tab = detectActiveEmojiTab(panel), top = xpTop(panel);
     if (top.dataset.tab !== tab) { top.dataset.tab = tab; xpZoomTries = 0; }
+    window.__wakPanelNote = "ułożony · " + tab + " · naklejki x" + xpZoom + (cat ? "" : " · bez kategorii") + (scroll ? "" : " · bez siatki");
+    if (!scroll) return;
     xpGrid(scroll, tab);
     xpRecent(parts, tab);
   }
@@ -2266,9 +2301,22 @@
         searchActiveUntil = 0;
         searchInputEl = null;
         document.documentElement.classList.remove("wak-mef-searching");
+        holdSearchFocus();
       }
     }
   }, { capture: true, passive: true });
+
+  /** Po dotknięciu kategorii, zakładki albo naklejki WhatsApp sam ustawia kursor w szukaniu i wyskakiwała klawiatura. */
+  function holdSearchFocus() {
+    if (isKbdOpen()) return;
+    blockSearchAutoFocusUntil = Date.now() + 1500;
+    allowedFocusEl = null;
+  }
+  document.addEventListener("focusin", e => {
+    const box = e.target;
+    if (Date.now() >= blockSearchAutoFocusUntil || box === allowedFocusEl || box === kbdBridge || !/^(INPUT|TEXTAREA)$/.test(box?.tagName || "") || !box.closest('[data-wak-emoji-panel="1"]')) return;
+    box.blur();
+  }, true);
 
   window.addEventListener("touchend", e => {
     if (kbdToEmojiTouch && e.changedTouches && e.changedTouches.length === 1) {
@@ -2343,10 +2391,7 @@
       return;
     }
 
-    if (t.closest('[data-wak-emoji-bottombar="1"], [role="tab"]')) {
-      blockSearchAutoFocusUntil = Date.now() + 650;
-      allowedFocusEl = null;
-    }
+    if (!t.closest(".wak-xp-top")) holdSearchFocus();
 
     [25, 100, 220].forEach(ms => setTimeout(() => {
       protectChatMessagesFromEmojiHijack();

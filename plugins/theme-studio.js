@@ -1733,6 +1733,7 @@
   function report() {
     const main = document.getElementById("main"), lines = ["Theme Studio 1.2 · " + (navigator.userAgent.match(/Chrome\/\d+/) || ["?"])[0]];
     const rows = main ? messageRows(main) : [];
+    if (window.__wakPanelNote) lines.push("panel naklejek: " + window.__wakPanelNote);
     lines.push("dymek pisania: " + (typing ? "rozpoznany" : "nie") + (typingNote ? " · " + typingNote : ""));
     lines.push("wiersze: " + rows.length + " · oznaczone: " + (main?.querySelectorAll("[data-wak-th-b]").length || 0));
     lines.push("wysuwany ekran: " + (Array.from(document.querySelectorAll('[data-wak-th-i^="d"],[data-wak-th-i^="n"]'), e => e.dataset.wakThI).join(",") || "brak"));

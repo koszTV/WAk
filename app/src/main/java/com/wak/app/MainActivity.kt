@@ -172,32 +172,55 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.RequestPermission()
     ) { _ -> }
 
-    /** In the list of recent apps WAk is a plain card in the colour of its lock screen. Screenshots and recordings of the open app still work. */
+    /**
+     * In the list of recent apps WAk is a plain card in the colour of its lock screen. The system may take the picture of the app only while WAk
+     * is covered with that colour; a Samsung ignores the colour of an app that forbids the picture and paints its own grey. When there was no time
+     * to cover, the picture stays forbidden, so the chat is never seen there. Screenshots and recordings of the open app still work.
+     */
     private fun hideInRecents() {
         if (Build.VERSION.SDK_INT < 33) return
         setRecentsScreenshotEnabled(false)
         setTaskDescription(android.app.ActivityManager.TaskDescription.Builder().setBackgroundColor(RECENTS_COLOR).build())
-        androidx.core.content.ContextCompat.registerReceiver(this, recentsPressed, android.content.IntentFilter(@Suppress("DEPRECATION") Intent.ACTION_CLOSE_SYSTEM_DIALOGS),
+        androidx.core.content.ContextCompat.registerReceiver(this, leaving, android.content.IntentFilter(@Suppress("DEPRECATION") Intent.ACTION_CLOSE_SYSTEM_DIALOGS),
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
-    /** Right after the button of recent apps Android still shows the living app, not its card, so WAk covers itself until it is back. */
     private var recentsCover: View? = null
-    private val recentsPressed = object : android.content.BroadcastReceiver() {
+    private var coverForList = false
+    private val leaving = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context, intent: Intent) {
-            val reason = intent.getStringExtra("reason")
-            android.util.Log.d("WAk", "Okna systemu: $reason")
-            if (reason == "recentapps" || reason == "gestureNav") coverForRecents(true)
+            when (intent.getStringExtra("reason")) {
+                "recentapps", "gestureNav" -> cover(true)
+                "homekey" -> cover(false)
+            }
         }
     }
-    private fun coverForRecents(on: Boolean) {
+
+    /** [list]: recent apps are opening; the app may then stay visible, without focus, for as long as the list is open. */
+    private fun cover(list: Boolean) {
+        if (Build.VERSION.SDK_INT < 33 || isFinishing) return
+        coverForList = coverForList || list
         val decor = window.decorView as ViewGroup
-        if (!on) { recentsCover?.let { decor.removeView(it) }; recentsCover = null; return }
-        if (recentsCover != null) return
-        recentsCover = View(this).apply { setBackgroundColor(RECENTS_COLOR) }
-        decor.addView(recentsCover, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        // The list did not open after all: the app must not stay covered.
-        decor.postDelayed({ if (hasWindowFocus() && !isAppInBackground) coverForRecents(false) }, 1500L)
+        if (recentsCover == null) {
+            val view = View(this).apply { setBackgroundColor(RECENTS_COLOR) }
+            recentsCover = view
+            decor.addView(view, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            decor.viewTreeObserver.registerFrameCommitCallback { runOnUiThread { if (recentsCover === view) setRecentsScreenshotEnabled(true) } }
+        }
+        // WAk did not leave after all, for example only a question about a permission appeared over it.
+        decor.postDelayed({ if (!isAppInBackground && (hasWindowFocus() || !coverForList)) uncover() }, 1500L)
+    }
+    private fun uncover() {
+        val view = recentsCover ?: return
+        setRecentsScreenshotEnabled(false)
+        (window.decorView as ViewGroup).removeView(view)
+        recentsCover = null
+        coverForList = false
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        cover(false)
     }
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
@@ -1182,12 +1205,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) coverForRecents(false)
+        if (hasFocus) uncover()
     }
 
     override fun onResume() {
         super.onResume()
-        coverForRecents(false)
+        uncover()
         isAppInBackground = false
         bgHandler.postDelayed({ offerReliableNotifications() }, 6000L)
         bgHandler.removeCallbacks(bgHeartbeatRunnable)
@@ -1242,7 +1265,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         isAppInBackground = false
-        runCatching { unregisterReceiver(recentsPressed) } // registered only from Android 13
+        runCatching { unregisterReceiver(leaving) } // registered only from Android 13
         bgHandler.removeCallbacks(bgHeartbeatRunnable)
         callAudioRoute?.release()
         callBanner?.stop()
