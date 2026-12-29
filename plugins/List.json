@@ -183,9 +183,9 @@
     "optional": true,
     "enabled": true,
     "icon": "🎨",
-    "version": "4.1",
+    "version": "4.2",
     "uses": "Zapisuje w telefonie Twój wygląd, tapety i ikonki.",
-    "changes": "Raport z całego WAka pokazuje też budowę listy emotek. Znajdziesz go na dole każdej zakładki."
+    "changes": "Rozmowę z naklejkami na końcu znowu da się przewinąć w górę."
   },
   {
     "name": "Żywe tapety",

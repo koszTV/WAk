@@ -1,6 +1,6 @@
 # CLAUDE.md: kontekst pracy nad WAkiem
 
-Stan na 29.12.2026, wersja skryptów z rewizji `a6d3a3e`. Ten plik jest dla każdego, kto przejmuje pracę (Claude albo człowiek). Po większej zmianie popraw rozdziały 1, 7 i 8.
+Stan na 29.12.2026, wersja skryptów z rewizji `ca02cf9`. Ten plik jest dla każdego, kto przejmuje pracę (Claude albo człowiek). Po większej zmianie popraw rozdziały 1, 7 i 8.
 
 WAk to nieoficjalna aplikacja na Androida (Kotlin + WebView), która otwiera WhatsApp Web i dokłada do niego skrypty JS: układ na telefon, motywy, powiadomienia, głosówki, notatki. Szczegóły techniczne kolejnych wersji są w `README.md`.
 
@@ -13,8 +13,8 @@ WAk to nieoficjalna aplikacja na Androida (Kotlin + WebView), która otwiera Wha
 | Gałąź robocza | `feature/wak-hub-v1.1` (PR #1 do `main`, otwarty) |
 | `main` | `d99dfd1`, stary kod, nie ruszać |
 | APK | 1.3.5, `versionCode` 32, `applicationId` `com.wak.app`, minSdk 26, w Releases |
-| Paczka skryptów | rewizja `a6d3a3e`, 33 pliki, `minApk` 25, gałąź `wak-packs` |
-| Theme Studio | 4.1 |
+| Paczka skryptów | rewizja `ca02cf9`, 33 pliki, `minApk` 25, gałąź `wak-packs` |
+| Theme Studio | 4.2 |
 | iPhone | wersja próbna `ios-v0.1.0`, sprawdzona tylko w symulatorze |
 
 ## 2. Zasady właściciela
@@ -64,13 +64,13 @@ Najważniejsze skrypty:
 
 ## 4. Praca, testy i wydawanie
 
-Testy (Node i Chromium, ewentualnie `CHROMIUM_BIN`; bez instalowania paczek npm):
+Testy (Node i Chromium, ewentualnie `CHROMIUM_BIN`; bez instalowania paczek npm). Brave bez okna się zawiesza. Helium (`/opt/helium/chrome`) działa, ale nie kończy `test-theme-studio.mjs`, który przechodzi na GitHubie:
 
 ```bash
 ok=0; bad=0
 for f in scripts/test-*.mjs scripts/validate-plugins.mjs; do
   if node "$f" >/tmp/o.txt 2>&1; then ok=$((ok+1)); else bad=$((bad+1)); echo "FAIL $f"; tail -15 /tmp/o.txt; fi
-done; echo "ok=$ok bad=$bad"   # ostatnio ok=32 bad=0
+done; echo "ok=$ok bad=$bad"   # ostatnio ok=33 bad=0
 ```
 
 - Nowy test dopisz też do `.github/workflows/build.yml`.
@@ -110,23 +110,38 @@ Właściciel przysyła film z ekranu i raport: Theme Studio → na dole każdej 
 
 Najpierw znajdź przyczynę w filmie i raporcie, potem odtwórz ją w atrapie i dopiero wtedy poprawiaj. Zgadywanie kilka razy wydłużyło naprawy.
 
+Po wydaniu paczki telefon może jeszcze do 5 minut widzieć starą listę (pamięć podręczna GitHuba).
+
 ## 7. Aktualne błędy
 
-### 7.1 Emotki po 12 w rzędzie i za małe (otwarte)
+### 7.1 Emotki po 12 w rzędzie i za małe (naprawione, potwierdzone na telefonie 29.12.2026)
 
-WhatsApp układa 12 emotek w rzędzie niezależnie od szerokości. Widziane przy 384, 509 i 542 px, więc podawanie stronie innej szerokości (`xpTellWidth`) nie pomaga. Cel to 8–9 w rzędzie, jak w zwykłym WhatsAppie.
+Panel emotek dostaje w WhatsAppie stałą szerokość z komputera (`WAWebDropdown.react` → `EMOJI_PICKER_WIDTH`, 573 px), a `WAWebEmojiPanelGridMetrics.getNumColumns(573)` daje zawsze 12. Dlatego podawanie innej szerokości nic nie zmieniało.
 
-- Obejście w 4.1: siatka jest zmniejszona tak, by zmieścić cały rząd, a same emotki powiększone 1,26× (`data-wak-xp-big`). Skala jest pamiętana w `wak_xp_emoji`, żeby panel nie mrugał.
-- Następny krok: nowy raport z otwartej zakładki emotek. Wiersz „liczba w rzędzie …” (`xpTwelve`) ma pokazać, gdzie strona trzyma tę liczbę. Jeśli da się ją zmienić, zmień ją. Własne przekładanie rzędów to ostateczność, bo lista jest wirtualna.
+- `xpFitColumns` w `media-emoji-fix.js` podmienia `getNumColumns`, żeby nie dała więcej kolumn, niż mieści ekran (8 przy 384 px). Moduł jest gotowy około 2 s po starcie strony.
+- Gdy strona zmieni nazwę modułu, wraca stare obejście: zmniejszona siatka i `data-wak-xp-big`. W raporcie znika wtedy napis „kolumny z ekranu”.
+- Test: `scripts/test-panel.mjs`, układ `metrics` (stara wersja przez `PANEL_PLUGINS`).
 
-### 7.2 Rozmowa uciekała w górę (naprawione w skryptach, czeka na telefon)
+### 7.2 Rozmowa uciekała w górę (naprawione, potwierdzone na telefonie 29.12.2026)
 
-Po otwarciu czatu i po wysłaniu wiadomości widok odjeżdżał od najnowszej wiadomości. Teraz `__wakStayAtEnd` trzyma koniec, jeśli użytkownik na nim był. Nie rusza widoku, gdy ktoś sam przewija albo są nieprzeczytane, i odpuszcza po 10 poprawkach w 4 s. Test: `scripts/test-chat-end.mjs`.
+Pomiar z telefonu: przy otwarciu do końca było 0 px, a 0,8 s później doszły starsze wiadomości i zrobiło się 2696 px. Stuknięcie w czat na liście liczyło się przez 1,2 s jako przewijanie rozmowy, więc `__wakStayAtEnd` odpuszczał koniec.
+
+- Za ruch użytkownika liczą się tylko dotknięcia w `#main`, a nowa rozmowa zaczyna bez nich.
+- Poprawiane są też odjazdy poniżej 60 px, ale nie miejsce, które użytkownik sam wybrał (`rest`).
+- Nadal nie rusza widoku przy nieprzeczytanych i odpuszcza po 10 poprawkach w 4 s. Test: `scripts/test-chat-end.mjs`.
 
 W razie problemów sprawdź też inne miejsca, które przewijają czat: `scrollChatIfNearBottom` (mobile-view) oraz `keepBottom` i `keepPlace` (theme-studio).
 
-### 7.3 Do obserwowania
+### 7.3 Czatu z naklejkami na końcu nie dało się przewinąć w górę (naprawione w skryptach, edytor 4.2)
 
+Naklejka nie ma dymka, więc zostaje w Theme Studio na liście `pending` i co klatkę przewijania rusza `catchUp` → `keepBottom`. Ten widział odstęp poniżej 40 px i cofał ruch palca, choć nic nie urosło. Błąd był od wersji 3.3.
+
+- `keepBottom` wyrównuje teraz tylko o tyle, o ile rozmowa urosła. Test: `scripts/test-sticker-scroll.mjs` (stara wersja przez `THEME_PLUGIN`).
+- Po każdej zmianie w trzymaniu końca sprawdź na telefonie także przewijanie w górę, i to w czacie z naklejkami.
+
+### 7.4 Do obserwowania
+
+- Hub: po „Pozostań na tej stronie” przy przeładowaniu znika przycisk „Zastosuj zmiany”, choć strona działa na starych skryptach (Kotlin, do następnego APK).
 - Mikrofon albo kamera czasem odmawiają zaraz po ponownym otwarciu WAka. Przyczyna nieznana.
 
 ### Naprawione i potwierdzone na telefonie
@@ -139,8 +154,7 @@ W razie problemów sprawdź też inne miejsca, które przewijają czat: `scrollC
 
 **Teraz**
 
-1. Odebrać od właściciela wynik sprawdzenia 7.1 i 7.2 na telefonie oraz raport z zakładki emotek.
-2. Dokończyć emotki (7.1).
+1. Błędy 7.1 i 7.2 są zamknięte. Następne w kolejce jest sprawdzenie listy poniżej.
 
 **Do sprawdzenia na telefonie**
 

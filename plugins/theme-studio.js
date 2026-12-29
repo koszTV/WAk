@@ -1009,9 +1009,10 @@
     return scroller = box && box.id !== "main" ? box : null;
   }
   function keepBottom(change) {
-    const box = chatScroller(), end = box && box.scrollTop > 0 && box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    const box = chatScroller(), left = () => box.scrollHeight - box.scrollTop - box.clientHeight, was = box && box.scrollTop > 0 ? left() : 40;
     change();
-    if (end && box.scrollHeight - box.scrollTop - box.clientHeight > 1) box.scrollTop = box.scrollHeight;
+    // Tylko o tyle, o ile rozmowa urosła. Odstęp, który był wcześniej, to przewijanie palcem: cofany co klatkę nie pozwalał ruszyć czatu.
+    if (was < 40 && left() - was > 1) box.scrollTop += left() - was;
   }
   /** Ramki dodają odstępy. Gdy oznaczamy wiadomości nad ekranem, to, co właśnie czytasz, ma zostać na miejscu. */
   function keepPlace(change) {
@@ -1791,7 +1792,7 @@
       "RAPORT WAk · " + new Date().toLocaleString("pl-PL"),
       ...part("TELEFON", () => [
         (agent.match(/Android [\d.]+/) || ["Android ?"])[0] + " · " + (agent.match(/Chrome\/\d+/) || ["?"])[0] + " · ekran " + innerWidth + "x" + innerHeight + " x" + devicePixelRatio,
-        "aktualizacja czeka: " + ask("packNews", "?") + " · edytor 4.1",
+        "aktualizacja czeka: " + ask("packNews", "?") + " · edytor 4.2",
         "stan strony: " + (Array.from(root.classList).filter(c => c.startsWith("wak-")).join(" ") || "brak")]),
       ...part("DODATKI", () => [
         "działają: " + (Array.from(document.querySelectorAll('style[id*="wak"]'), el => el.id.replace(/[^\w-]/g, "").slice(0, 40)).join(", ") || "brak"),
