@@ -8,7 +8,7 @@ Najnowszy WAk: nieoficjalna aplikacja na Androida, która otwiera WhatsApp Web i
 - Szablony wiadomości i cofnięcie wysłania w ciągu kilku sekund.
 - Ramki wiadomości: chmura, ogień, neon, lód, szlam i serca, także inne dla każdej osoby.
 - Od wersji 1.3.1 niebieska kropka przy pingwinku mówi, że w Hubie czeka aktualizacja dodatków. Od wersji 1.3.2 WAk pyta o to GitHuba zaraz po otwarciu i co 5 minut, gdy jest na ekranie, bez wchodzenia do Huba. Niczego sam nie instaluje.
-- Od wersji 1.3.3 panel emotek i naklejek jest ułożony jak w zwykłym WhatsAppie, a na liście ostatnich aplikacji WAk jest szarą kartą bez podglądu czatu (Android 13 i nowszy).
+- Od wersji 1.3.3 panel emotek i naklejek jest ułożony jak w zwykłym WhatsAppie, a na liście ostatnich aplikacji WAk jest jednolitą kartą w kolorze ekranu blokady, bez podglądu czatu (Android 13 i nowszy).
 - Notatki do czatów, własne motywy i ikonki, płynne przejścia, mniejsze wpisy o połączeniach.
 - Wiadomości od firm pokazują nazwę firmy. Jednorazowe kody WhatsApp pokazuje tylko na głównym telefonie, więc w WAku ich nie widać.
 

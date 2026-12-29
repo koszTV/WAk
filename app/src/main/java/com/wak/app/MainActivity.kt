@@ -172,11 +172,11 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.RequestPermission()
     ) { _ -> }
 
-    /** In the list of recent apps WAk is a plain grey card, as WhatsApp is. Screenshots and recordings of the open app still work. */
+    /** In the list of recent apps WAk is a plain card in the colour of its lock screen. Screenshots and recordings of the open app still work. */
     private fun hideInRecents() {
         if (Build.VERSION.SDK_INT < 33) return
         setRecentsScreenshotEnabled(false)
-        setTaskDescription(android.app.ActivityManager.TaskDescription.Builder().setBackgroundColor(RECENTS_GREY).build())
+        setTaskDescription(android.app.ActivityManager.TaskDescription.Builder().setBackgroundColor(RECENTS_COLOR).build())
         androidx.core.content.ContextCompat.registerReceiver(this, recentsPressed, android.content.IntentFilter(@Suppress("DEPRECATION") Intent.ACTION_CLOSE_SYSTEM_DIALOGS),
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
     }
@@ -194,9 +194,9 @@ class MainActivity : AppCompatActivity() {
         val decor = window.decorView as ViewGroup
         if (!on) { recentsCover?.let { decor.removeView(it) }; recentsCover = null; return }
         if (recentsCover != null) return
-        recentsCover = View(this).apply { setBackgroundColor(RECENTS_GREY) }
+        recentsCover = View(this).apply { setBackgroundColor(RECENTS_COLOR) }
         decor.addView(recentsCover, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        // The list did not open after all: the app must not stay grey.
+        // The list did not open after all: the app must not stay covered.
         decor.postDelayed({ if (hasWindowFocus() && !isAppInBackground) coverForRecents(false) }, 1500L)
     }
 
@@ -1267,7 +1267,7 @@ class MainActivity : AppCompatActivity() {
         // Not persisted: crashes, process restarts and ordinary recreations default to OFF.
         private var pendingCallCompatibility: Boolean? = null
         private var pendingCallMic: CallMic = CallMic.AUTO
-        internal const val RECENTS_GREY = 0xFF252525.toInt()
+        internal const val RECENTS_COLOR = 0xFF090D1A.toInt() // the same navy as the lock screen
         private const val WA_URL = "https://web.whatsapp.com"
         private const val NOTIF_CHANNEL_ID = "wak_messages"
         private const val BG_HEARTBEAT_MS = 10_000L

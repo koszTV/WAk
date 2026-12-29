@@ -101,8 +101,8 @@ class BrandTest {
         until(15, "button above the list") { js("document.getElementById('wak-hub-top')?.offsetWidth > 0") == "true" }
     }
 
-    /** In the list of recent apps WAk is a grey card without the chat; the open app can still be photographed. */
-    @Test fun greyCardInRecents() {
+    /** In the list of recent apps WAk is a navy card without the chat; the open app can still be photographed. */
+    @Test fun plainCardInRecents() {
         js("(() => { const d = document.createElement('div'); d.id = 'wak-test-red'; d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#ff0000'; document.body.append(d); })()")
         SystemClock.sleep(1500L)
         fun share(what: (Int, Int, Int) -> Boolean): Int {
@@ -117,15 +117,15 @@ class BrandTest {
         val recents = android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS; val home = android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME
         val seen = ArrayList<String>()
         fun look(name: String) {
-            picture(name); val page = share(red); val grey = share { r, g, b -> r in 0x21..0x29 && g in 0x21..0x29 && b in 0x21..0x29 }
-            log("$name: page $page %, grey card $grey %"); if (page != 0 || grey < 12) seen += "$name $page/$grey"
+            picture(name); val page = share(red); val navy = share { r, g, b -> r in 5..13 && g in 9..17 && b in 21..31 }
+            log("$name: page $page %, navy card $navy %"); if (page != 0 || navy < 12) seen += "$name $page/$navy"
         }
         press(recents, 5000L); look("recents-from-the-app") // Android shows the living app here
         press(home, 3000L); press(recents, 5000L); look("recents-from-home") // and its card here
         press(home, 2000L)
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)); SystemClock.sleep(4000L)
         val back = share(red); log("back in the app: page $back %"); picture("recents-back")
-        assertTrue("the chat is seen in recent apps: $seen", seen.isEmpty()); assertTrue("WAk stays grey after the return: $back", back > 60)
+        assertTrue("the chat is seen in recent apps: $seen", seen.isEmpty()); assertTrue("WAk stays covered after the return: $back", back > 60)
     }
 
     /** The penguin sits above the list; the floating one is hidden all the time and returns when there is no button. */
