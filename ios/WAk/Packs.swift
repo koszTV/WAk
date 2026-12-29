@@ -52,13 +52,13 @@ final class Packs {
 
     /// Reads the signed list. Returns what is new for an iPhone; no script is downloaded or run.
     func check() async throws -> [[String: String]] {
-        next = nil
+        // Until a new answer comes, the list verified before stays good: the button of the Hub still works after a lost connection.
         let found = try Self.open(try await fetch(Self.index, 2_000_000, "index"))
-        guard found.serial > now.serial else { return [] }
+        guard found.serial > now.serial else { next = nil; return [] }
         guard found.minApk <= Self.level else { throw Problem("Nowe dodatki wymagają nowszego WAka. Wgraj nowy plik .ipa.") }
         let mine = now.files.mapValues(Self.sum)
         let changed = Set(found.files.filter { mine[$0.key] != $0.value && $0.key != "List.json" && !Self.androidOnly.contains($0.key) }.keys)
-        if changed.isEmpty { return [] }
+        if changed.isEmpty { next = nil; return [] }
         let list = try Self.catalog(try await file("List.json", found))
         next = found
         var out: [[String: String]] = [], base = false

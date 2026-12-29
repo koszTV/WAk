@@ -9,7 +9,7 @@ if (step === 0) {
   if (own.pack.downloaded) return "FAIL not a fresh app";
   if (!await until(60000, () => /checked|error/.test(own.packState))) return "FAIL the app does not look for updates by itself"; say();
   own.askPack("check", { tamper: "index" }); await until(40000, () => own.packState === "error"); say();
-  if (!/podpis/.test(own.packText) || own.news.length) return "FAIL a changed list was accepted";
+  if (!/podpis/.test(own.packText)) return "FAIL a changed list was accepted";
   own.askPack("check"); await until(40000, () => /checked|error/.test(own.packState)); say();
   if (!own.news.some(n => n.name === "Podstawa WAka") || !own.news.some(n => n.name === "Płynne przejścia") || WAk.packNews() !== own.news.length) return "FAIL old scripts not noticed";
   own.askPack("install", { tamper: "file" }); await until(60000, () => own.packState === "error"); say();
