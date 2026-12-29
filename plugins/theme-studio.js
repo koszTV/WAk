@@ -1731,9 +1731,8 @@
 
   /** Budowa dymka do zgłoszenia błędu: znaczniki, wymiary i kolory. Nigdy treść ani numery. */
   function report() {
-    const main = document.getElementById("main"), lines = ["Theme Studio 1.2 · " + (navigator.userAgent.match(/Chrome\/\d+/) || ["?"])[0]];
+    const main = document.getElementById("main"), lines = ["== WYGLĄD =="];
     const rows = main ? messageRows(main) : [];
-    if (window.__wakPanelNote) lines.push("panel naklejek: " + window.__wakPanelNote);
     lines.push("dymek pisania: " + (typing ? "rozpoznany" : "nie") + (typingNote ? " · " + typingNote : ""));
     lines.push("wiersze: " + rows.length + " · oznaczone: " + (main?.querySelectorAll("[data-wak-th-b]").length || 0));
     lines.push("wysuwany ekran: " + (Array.from(document.querySelectorAll('[data-wak-th-i^="d"],[data-wak-th-i^="n"]'), e => e.dataset.wakThI).join(",") || "brak"));
@@ -1775,8 +1774,40 @@
     }
     return lines.join("\n");
   }
+  // Błędy skryptów z ostatniego uruchomienia: rodzaj i miejsce, bez opisu, bo w opisie bywa treść strony.
+  const faults = new Map();
+  const fault = (kind, error, line) => {
+    const place = (String(error?.stack || "").match(/at ([\w$.]{1,40}) [^\n]*?:(\d+):\d+\)?/) || []).slice(1).join(":") || (line ? "linia " + line : "?");
+    const key = kind + " " + String(error?.name || "Error").replace(/\W/g, "").slice(0, 24) + " · " + place;
+    if (faults.has(key) || faults.size < 15) faults.set(key, (faults.get(key) || 0) + 1);
+  };
+  window.addEventListener("error", e => { if (e.error && !/static\.whatsapp|\/rsrc|fbcdn/.test(e.filename || "")) fault("błąd", e.error, e.lineno); });
+  window.addEventListener("unhandledrejection", e => { if (e.reason instanceof Error && !/static\.whatsapp|\/rsrc|fbcdn/.test(e.reason.stack || "")) fault("obietnica", e.reason); });
+  /** Raport z całego WAka: telefon, dodatki, panel naklejek, rozmowy, błędy i wygląd. Bez treści, nazw i numerów. */
+  function wholeReport() {
+    const agent = navigator.userAgent, part = (title, make) => { try { return ["== " + title + " ==", ...[].concat(make())]; } catch (e) { return ["== " + title + " ==", "nie udało się: " + e.name]; } };
+    const ask = (name, or) => { try { return typeof window.WAk?.[name] === "function" ? String(window.WAk[name]()).slice(0, 60) : or; } catch (_) { return or; } };
+    return [
+      "RAPORT WAk · " + new Date().toLocaleString("pl-PL"),
+      ...part("TELEFON", () => [
+        (agent.match(/Android [\d.]+/) || ["Android ?"])[0] + " · " + (agent.match(/Chrome\/\d+/) || ["?"])[0] + " · ekran " + innerWidth + "x" + innerHeight + " x" + devicePixelRatio,
+        "aktualizacja czeka: " + ask("packNews", "?") + " · edytor 3.6",
+        "stan strony: " + (Array.from(root.classList).filter(c => c.startsWith("wak-")).join(" ") || "brak")]),
+      ...part("DODATKI", () => [
+        "działają: " + (Array.from(document.querySelectorAll('style[id*="wak"]'), el => el.id.replace(/[^\w-]/g, "").slice(0, 40)).join(", ") || "brak"),
+        "z własnym ekranem: " + (Object.keys(window.__wakHubTools || {}).map(n => n.replace(/[^\w.-]/g, "")).join(", ") || "brak")]),
+      ...part("PANEL EMOTEK I NAKLEJEK", () => {
+        const notes = JSON.parse(localStorage.getItem("wak_xp_notes") || "{}"), list = Object.entries(notes).map(([key, note]) => "[" + key.slice(0, 10) + "] " + String(note).slice(0, 9000));
+        return list.length ? list : ["jeszcze nie otwierany: otwórz naklejki i emotki na 2 sekundy, potem skopiuj raport jeszcze raz"];
+      }),
+      ...part("POŁĄCZENIA", () => ["okno rozmowy: " + (Array.from(document.querySelectorAll("[data-wak-call-window]"), el => el.getAttribute("data-wak-call-window")).join(",") || "brak")]),
+      ...part("BŁĘDY SKRYPTÓW", () => faults.size ? Array.from(faults, ([key, n]) => key + (n > 1 ? " ×" + n : "")) : ["brak"]),
+      report()
+    ].join("\n");
+  }
   async function copyReport() {
-    const text = report();
+    let text;
+    try { text = wholeReport(); } catch (e) { toast("Nie udało się zrobić raportu"); return; }
     try { await navigator.clipboard.writeText(text); toast("Skopiowano raport"); }
     catch (_) {
       const area = make("textarea", { value: text, readOnly: true, style: "position:fixed;left:-9999px;top:0" });
@@ -2286,7 +2317,9 @@
       make("div", { class: "pair" }, make("button", { type: "button", class: "ghost", "data-act": "icon-file", onclick: () => pickImage(true, id => preview({ [key]: "p:" + id })) }, "Obrazek z galerii"),
         make("button", { type: "button", class: "ghost", onclick: () => set(null) }, "Bez zmian")))];
   }
-  const reportButton = () => make("button", { type: "button", class: "ghost", "data-act": "report", onclick: copyReport }, "Kopiuj raport techniczny");
+  const reportButton = () => make("button", { type: "button", class: "ghost", style: "width:100%", "data-act": "report", onclick: copyReport }, "Kopiuj raport z całego WAka");
+  /** Na dole każdej zakładki, żeby nie trzeba było go szukać. */
+  const reportView = () => [make("h3", {}, "Coś nie działa?"), make("p", { class: "note" }, "Raport mówi, co widzi WAk: telefon, dodatki, panel naklejek, połączenia, błędy i wygląd. Nie ma w nim treści rozmów, nazw ani numerów."), reportButton()];
   function slider(text, value, min, max, step, unit, onInput) {
     const out = make("output", {}, value + unit);
     return make("label", {}, make("span", {}, text), make("input", { type: "range", min, max, step, value, "aria-label": text,
@@ -2386,13 +2419,11 @@
     ].filter(Boolean),
     icons: () => [make("p", { class: "note" }, "Dotknij przycisku, który chcesz zmienić. Kolor zwykłych ikon ustawisz w zakładce Kolory."),
       ...Object.keys(ICONS).filter(k => !ICONS[k].app || hubReady()).flatMap(iconRow),
-      hubReady() ? null : make("p", { class: "note" }, "Pingwina zmienisz po zainstalowaniu WAk 1.1.18."), make("p", { class: "note" }, "Ikonka się nie zmienia? Skopiuj raport i wyślij go do poprawki."), reportButton()].filter(Boolean),
+      hubReady() ? null : make("p", { class: "note" }, "Pingwina zmienisz po zainstalowaniu WAk 1.1.18.")].filter(Boolean),
     bubbles: () => scope === "chat" ? [...["out", "in"].flatMap(colorRow), ...framesView()] : ["out", "in", "quote"].flatMap(colorRow).concat(framesView(),
       make("h3", {}, "Zaokrąglenie dymków"),
       slider("Rogi", draft.radius ?? 8, 0, 24, 1, " px", v => preview({ radius: v })),
-      make("button", { type: "button", class: "ghost", onclick: () => { preview({ radius: null }); render(); } }, "Zaokrąglenie bez zmian"),
-      make("p", { class: "note" }, "Dymek się nie zmienia? Skopiuj raport i wyślij go do poprawki. Nie ma w nim treści rozmów."),
-      reportButton()),
+      make("button", { type: "button", class: "ghost", onclick: () => { preview({ radius: null }); render(); } }, "Zaokrąglenie bez zmian")),
     text: () => [
       make("h3", {}, "Czcionka"),
       make("div", { class: "chips" }, ...Object.entries(FONTS).map(([key, [title, family]]) => make("button", { type: "button",
@@ -2517,7 +2548,7 @@
     if (!shadow) return;
     const top = sheet.querySelector(".body")?.scrollTop || 0;
     const keep = sheet.querySelector(".body")?.dataset.tab === tab;
-    const body = make("div", { class: "body", "data-tab": tab }, ...views[tab]());
+    const body = make("div", { class: "body", "data-tab": tab }, ...views[tab](), ...reportView());
     sheet.className = low ? "sheet low" : "sheet";
     sample.dataset.screen = screen;
     sheet.replaceChildren(

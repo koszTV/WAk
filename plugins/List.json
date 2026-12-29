@@ -183,9 +183,9 @@
     "optional": true,
     "enabled": true,
     "icon": "🎨",
-    "version": "3.5",
+    "version": "3.6",
     "uses": "Zapisuje w telefonie Twój wygląd, tapety i ikonki.",
-    "changes": "Raport mówi też, czy panel naklejek został rozpoznany. Ikonki kamery i słuchawki na liście Połączenia."
+    "changes": "Jeden raport z całego WAka na dole każdej zakładki: telefon, dodatki, panel naklejek, połączenia, błędy i wygląd."
   },
   {
     "name": "Żywe tapety",

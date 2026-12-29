@@ -67,7 +67,13 @@ localStorage.setItem(KEY, JSON.stringify({ v: 1, theme: START, saved: [], chats:
   if (QUOTE) { // editor: own row in Bubbles, light brown among the colours, cancel restores
     window.__wakHubTools['theme-studio.js'](); const ui = document.getElementById('wak-theme-studio-host').shadowRoot, tap = q => { check(ui.querySelector(q), 'no control ' + q); ui.querySelector(q).click(); };
     tap('[data-tab=bubbles]'); check(css(ui.querySelector('.reply'), 'display') === 'block' && css(ui.querySelector('.cite'), 'borderLeftColor') === mine, 'quote missing in the preview');
-    tap('[data-color=quote]'); tap('[aria-label="Kolor #dba686"]'); check(css($('#b_q_edge .n'), 'color') === colour && css(ui.querySelector('.cite b'), 'color') === colour, 'light brown'); tap('[data-act=cancel]'); check(css($('#b_q_edge .n'), 'color') === mine, 'cancel');
+    tap('[data-color=quote]'); tap('[aria-label="Kolor #dba686"]'); check(css($('#b_q_edge .n'), 'color') === colour && css(ui.querySelector('.cite b'), 'color') === colour, 'light brown');
+    // one report of everything, on every tab, without names or messages
+    let copied = ''; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async t => { copied = t; } } }); localStorage.setItem('wak_xp_notes', JSON.stringify({ sticker: 'dziś · ułożony · sticker' }));
+    for (const b of [...ui.querySelectorAll('[data-tab][role=tab]')].map(x => x.dataset.tab)) { tap('[data-tab=' + b + '][role=tab]'); check(ui.querySelectorAll('[data-act=report]').length === 1, 'report on the tab ' + b); }
+    tap('[data-act=report]'); await wait(50); for (const word of ['TELEFON', 'DODATKI', 'theme-studio.js', 'PANEL EMOTEK', '[sticker] dziś · ułożony', 'POŁĄCZENIA', 'BŁĘDY SKRYPTÓW', 'WYGLĄD', 'message-in:']) check(copied.includes(word), 'report without ' + word + ': ' + copied.slice(0, 500));
+    check(!/Treść|Ola|Romek|nie udało się/.test(copied), 'private words or a failed part in the report: ' + copied.slice(0, 900)); localStorage.removeItem('wak_xp_notes');
+    tap('[data-act=cancel]'); check(css($('#b_q_edge .n'), 'color') === mine, 'cancel');
   }
   if (FRAMES_ON) { // frames: drawn around the bubble, room between messages, the chat stays at its end, fire moves, cancel removes all
     const mid = $('#mid'), bub = $('#b_m1'), row = bub.closest('.message-in'), ui = () => document.getElementById('wak-theme-studio-host').shadowRoot, tap = q => { check(ui().querySelector(q), 'no control ' + q); ui().querySelector(q).click(); }, end = () => mid.scrollHeight - mid.scrollTop - mid.clientHeight;

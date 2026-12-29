@@ -1731,6 +1731,7 @@
     ${xpOn} [${XP}="search"]>*{flex:1 1 auto !important;margin-top:0 !important;margin-bottom:0 !important}
     ${xpOn.replace("html", "html:not(.wak-xp-search)")} [${XP}="search"]{visibility:hidden !important;pointer-events:none !important}
     ${xpOn.replace("html", "html.wak-xp-search")} [${XP}="tabs"]{visibility:hidden !important;pointer-events:none !important}
+    ${xpOn} [${XP}="grid"][data-wak-xp-fit]>:not(.wak-xp-recent){scale:var(--wak-xp-w,1) 1 !important;translate:var(--wak-xp-x,0) 0 !important;transform-origin:0 0 !important}
     .wak-xp-top{position:absolute !important;left:0;right:0;top:0;height:${XP_TOP}px;z-index:6;pointer-events:none;color:#e9edef}
     .wak-xp-top button{position:absolute;top:12px;width:48px;height:44px;padding:0;margin:0;border:0;background:none;color:inherit;display:flex;align-items:center;justify-content:center;pointer-events:auto;-webkit-tap-highlight-color:transparent}
     .wak-xp-top button:active{opacity:.55}
@@ -1747,7 +1748,7 @@
   `;
   document.head.appendChild(xpStyle);
 
-  const XP_ZOOM = "wak_xp_size", XP_RECENT = "wak_xp_recent";
+  const XP_ZOOM = "wak_xp_five", XP_FIT = "data-wak-xp-fit", XP_NOTES = "wak_xp_notes", XP_RECENT = "wak_xp_recent";
   const xpRead = (key, or) => { try { return JSON.parse(localStorage.getItem(key)) ?? or; } catch (_) { return or; } };
   const xpSave = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) {} };
   const xpMark = (el, value) => { if (el && el.getAttribute(XP) !== value) el.setAttribute(XP, value); };
@@ -1800,6 +1801,11 @@
     return { tabs, input, scroll, cat, search: old?.contains(input) ? old : xpBranch(input, panel, [scroll, cat, tabs], units) };
   }
 
+  /** Ostatni stan każdej zakładki, zapisany w telefonie, żeby raport miał go też po ponownym uruchomieniu WAka. */
+  function xpNote(panel, tab, head) {
+    window.__wakPanelNote = head + "\n" + xpShape(panel);
+    xpSave(XP_NOTES, { ...xpRead(XP_NOTES, {}), [tab || "?"]: new Date().toLocaleString("pl-PL") + " · " + window.__wakPanelNote });
+  }
   /** Budowa panelu bez treści: same rodzaje elementów i wymiary. Trafia do raportu, gdy czegoś nie rozpoznamy. */
   function xpShape(panel) {
     const grid = Array.from(panel.querySelectorAll("div")).filter(el => xpScrolls(el) && el.clientHeight > 40 && !el.querySelector("input")).sort((a, b) => b.scrollHeight - a.scrollHeight)[0];
@@ -1912,51 +1918,95 @@
     return steps.length ? Math.min(...steps) : 0;
   }
   const xpSize = (el, z) => { if (el.style.getPropertyValue("--wak-xp-z") !== String(z)) el.style.setProperty("--wak-xp-z", String(z)); };
+  /** Dopasowanie bez zmiany układu: WhatsApp dalej widzi swoje wymiary, więc nie dokłada kolumn. */
+  function xpFit(scroll, wide, move) {
+    if (wide === 1 && !move) { if (scroll.hasAttribute(XP_FIT)) { scroll.removeAttribute(XP_FIT); scroll.style.removeProperty("--wak-xp-w"); scroll.style.removeProperty("--wak-xp-x"); } return; }
+    const w = String(Number(wide.toFixed(4))), x = Math.round(move) + "px";
+    if (scroll.style.getPropertyValue("--wak-xp-w") !== w) scroll.style.setProperty("--wak-xp-w", w);
+    if (scroll.style.getPropertyValue("--wak-xp-x") !== x) scroll.style.setProperty("--wak-xp-x", x);
+    if (!scroll.hasAttribute(XP_FIT)) scroll.setAttribute(XP_FIT, "");
+  }
+  /** Rzędy naklejek razem z szarymi kwadratami, które stoją, zanim wczyta się obrazek. */
+  function xpTileRows(scroll, zoom) {
+    const rows = [], box = scroll.getBoundingClientRect(), move = parseFloat(scroll.style.getPropertyValue("--wak-xp-x")) || 0;
+    let big = 0;
+    for (const el of scroll.querySelectorAll('img, canvas, video, svg, button, [role="button"], div')) {
+      if (rows.length > 40 || el.closest(".wak-xp-recent")) continue;
+      const at = el.getBoundingClientRect(), w = at.width / zoom, h = at.height / zoom;
+      const pic = /^(img|canvas|video)$/i.test(el.tagName);
+      if (w < (pic ? 40 : 58) || w > 122 || h < 34 || h > 122 || !pic && Math.abs(w - h) > 24) continue;
+      if (pic) big = Math.max(big, w);
+      const x = (at.left + at.width / 2 - box.left) / zoom - move, y = at.top + at.height / 2, row = rows.find(o => Math.abs(o.y - y) < 16 * zoom + 3) || rows[rows.push({ y, xs: [] }) - 1];
+      if (!row.xs.some(o => Math.abs(o - x) < 26)) row.xs.push(x);
+    }
+    return { rows: rows.map(o => o.xs.sort((a, b) => a - b)), big };
+  }
   /**
    * WhatsApp dzieli szerokość przez stały rozmiar naklejki. W pomniejszonej siatce ma więcej miejsca i sam układa ich pięć.
-   * Rozmiar liczymy raz, z siatki w naturalnej wielkości. Potem najwyżej jedna mała poprawka, a gdy nie pomoże, zwykła wielkość. Nigdy w kółko.
+   * Rozmiar liczymy raz i trzymamy. Gdy siatka liczy kolumny tylko przy tworzeniu, próbujemy znów przy zmianie kategorii.
    */
-  let xpZoom = (z => z >= 0.62 && z <= 1 ? z : 0)(Number(xpRead(XP_ZOOM, 0))), xpFixes = 0;
-  const xpSeen = new WeakMap();
+  let xpZoom = (z => z >= 0.62 && z <= 1 ? z : 0)(Number(xpRead(XP_ZOOM, 0))), xpGiveUps = 0, xpColumns = 0;
+  const xpState = new WeakMap(), xpOf = el => xpState.get(el) || xpState.set(el, { at: Date.now(), step: 0, plain: false }).get(el);
   function xpGrid(scroll, tab) {
+    const now = Date.now(), st = xpOf(scroll);
+    if (st.tab !== tab) Object.assign(st, { tab, at: now, step: 0, plain: false });
     if (tab === "emoji") {
-      // Wiersz bywa zmierzony dla szerszego okna i ostatnia emotka wychodziła za ekran.
-      const z = Number(scroll.style.getPropertyValue("--wak-xp-z")) || 1, width = scroll.clientWidth * z;
-      const end = Math.max(0, ...xpRows(scroll, z, "span.emojik, img.emoji, [data-emoji]").slice(0, 12).map(xs => xs.at(-1)));
-      if (end + 18 > width / z + 1) xpSize(scroll, Math.max(0.7, Number((width / (end + 24)).toFixed(4))));
+      // WhatsApp mieści tu o pół emotki za dużo. Zwężamy rzędy o parę procent, a układ zostaje jego.
+      xpSize(scroll, st.small || 1);
+      const z = st.small || 1, wide = Number(scroll.style.getPropertyValue("--wak-xp-w")) || 1, width = scroll.clientWidth;
+      const rows = xpRows(scroll, z, "span.emojik, img.emoji, [data-emoji]").slice(0, 12), end = Math.max(0, ...rows.map(xs => xs.at(-1))) / wide;
+      xpColumns = Math.max(0, ...rows.map(xs => xs.length));
+      if (!end) return;
+      const need = end + 21, fit = Math.min(1, width / need);
+      if (fit >= 0.86 || st.small) { xpFit(scroll, Math.max(0.86, fit), 0); return; }
+      // Rzędy zostały po dużo szerszej siatce: prosimy o nowe, a w ostateczności pokazujemy całe, choć mniejsze.
+      if (st.step === 0) { st.step = 1; st.at = now; window.dispatchEvent(new Event("resize")); xpLater(); }
+      else if (now - st.at < 700) xpLater();
+      else { st.small = Math.max(0.7, Number(fit.toFixed(4))); xpFit(scroll, 1, 0); xpSize(scroll, st.small); }
       return;
     }
-    if (tab !== "sticker") { xpSize(scroll, 1); return; }
-    if (xpFixes === 9) { xpSize(scroll, 1); return; } // próbowaliśmy, ta wersja WhatsAppa układa po swojemu
-    if (xpZoom) xpSize(scroll, xpZoom);
-    const z = xpZoom || 1, now = Date.now(), seenAt = xpSeen.get(scroll) || xpSeen.set(scroll, now).get(scroll);
-    const rows = xpRows(scroll, z, "img, canvas, video, svg");
-    // „Ostatnie” rozciąga kolumny na całą szerokość, więc odstęp sam nie mówi, ile miejsca naklejka potrzebuje. Pilnuje tego jej wielkość.
-    const big = Math.max(0, ...Array.from(scroll.querySelectorAll("img, canvas")).slice(0, 40).map(el => el.getBoundingClientRect().width / z).filter(w => w < 130));
-    const gap = xpPitch(rows), pitch = big > 50 ? Math.min(gap, big + 14) : gap;
+    if (tab !== "sticker") { xpSize(scroll, 1); xpFit(scroll, 1, 0); return; }
+    const z = st.plain || !xpZoom ? 1 : xpZoom;
+    xpSize(scroll, z);
+    const { rows, big } = xpTileRows(scroll, z), full = rows.filter(xs => xs.length > 1), gap = xpPitch(full);
     if (!gap) return;
-    const width = scroll.clientWidth * z;
-    if (!xpZoom) {
-      if (pitch < 70 || pitch > 150) return; // nieznany układ: zostaje rozmiar WhatsAppa
-      const left = Math.max(0, Math.min(...rows.map(xs => xs[0])) - pitch / 2);
-      xpKeep(scroll, width / (5 * pitch + 2 * Math.min(left, 24) + 20)); // zapas na pasek przewijania i odstęp z prawej
+    const width = scroll.clientWidth * z, first = Math.min(...full.map(xs => xs[0])), last = Math.max(...full.map(xs => xs.at(-1)));
+    xpColumns = Math.round((last - first) / gap) + 1;
+    if (st.plain) { // zwykła wielkość: przynajmniej bez dziury z prawej strony
+      const right = width - last - gap / 2, left = first - gap / 2;
+      xpFit(scroll, 1, xpColumns >= 3 && right - left > 12 ? (right - left) / 2 : 0);
       return;
     }
-    if (xpFixes >= 3) return;
-    if (now - seenAt < 700) { xpLater(); return; }
-    const first = Math.min(...rows.map(xs => xs[0])), most = Math.round((Math.max(...rows.map(xs => xs.at(-1))) - first) / gap) + 1;
-    if (most >= 5 || rows.length < 2) return;
-    xpFixes++;
-    xpSeen.set(scroll, now);
-    if (xpFixes === 1) { window.dispatchEvent(new Event("resize")); xpLater(); } // może strona mierzy się tylko wtedy
-    else if (most === 4 && xpFixes === 2) xpKeep(scroll, xpZoom * 0.95);
-    else { xpZoom = 0; xpFixes = 9; xpSize(scroll, 1); xpSave(XP_ZOOM, 0); } // nie reaguje: wracamy do zwykłej wielkości
+    xpFit(scroll, 1, 0);
+    if (!xpZoom) {
+      const pitch = big > 50 ? Math.min(gap, big + 14) : gap; // „Ostatnie” potrafi rozciągnąć kolumny na całą szerokość
+      if (pitch < 70 || pitch > 150) return; // nieznany układ: zostaje rozmiar WhatsAppa
+      xpZoom = Math.min(1, Math.max(0.62, Number((width / (5 * pitch + 2 * Math.min(Math.max(0, first - gap / 2), 24) + 20)).toFixed(4)))); // zapas na pasek przewijania i odstęp z prawej
+      xpSave(XP_ZOOM, xpZoom);
+      xpSize(scroll, xpZoom);
+      st.at = now;
+      xpLater();
+      return;
+    }
+    if (xpColumns >= 5) { xpGiveUps = 0; return; }
+    if (full.length < 2) { st.at = now; return; } // za mało widać, żeby oceniać
+    if (now - st.at < 700) { xpLater(); return; }
+    st.at = now;
+    if (++st.step === 1) { window.dispatchEvent(new Event("resize")); xpLater(); }
+    else if (st.step === 2) { // schowanie i pokazanie: strona mierzy się wtedy od nowa
+      scroll.style.setProperty("display", "none", "important");
+      setTimeout(() => scroll.style.removeProperty("display"), 40);
+      xpLater();
+    } else { st.plain = true; xpGiveUps++; xpSize(scroll, 1); xpLater(); }
   }
-  function xpKeep(scroll, z) {
-    xpZoom = Math.min(1, Math.max(0.62, Number(z.toFixed(4))));
-    xpSave(XP_ZOOM, xpZoom);
+  /** Nowa kategoria albo zakładka to nowa siatka. Dostaje dobrą wielkość, zanim WhatsApp policzy kolumny. */
+  function xpFresh(panel) {
+    if (xpGiveUps >= 4) return;
+    const scroll = panel.querySelector(`[${XP}="grid"]`), st = scroll && xpState.get(scroll);
+    if (!st || st.tab !== "sticker" || !st.plain || !xpZoom) return;
+    Object.assign(st, { at: Date.now(), step: 0, plain: false });
+    xpFit(scroll, 1, 0);
     xpSize(scroll, xpZoom);
-    xpSeen.set(scroll, Date.now());
     xpLater();
   }
   let xpAgain = 0;
@@ -2039,7 +2089,7 @@
   let xpMissed = 0, xpTold = false, xpShapeTimer = 0;
   // Bezpiecznik: ułożony panel bez widocznych naklejek jest gorszy niż zwykły układ WhatsAppa.
   const xpOff = new WeakMap();
-  let xpIllAt = 0, xpHeals = 0;
+  let xpIllAt = 0, xpHeals = 0, xpSoon = 0;
   function xpIll(panel) {
     if (!panel.hasAttribute(XP) || xpHtml.classList.contains("wak-xp-search") || detectActiveEmojiTab(panel) === "gif") return false;
     const box = panel.getBoundingClientRect(), grid = panel.querySelector(`[${XP}="grid"]`), cat = panel.querySelector(`[${XP}="cat"]`);
@@ -2054,14 +2104,24 @@
   function xpHeal(panel) {
     if (!xpIll(panel)) { xpIllAt = 0; return; }
     xpIllAt ||= Date.now();
-    if (Date.now() - xpIllAt < (xpHeals ? 2500 : 1300)) return;
+    if (Date.now() - xpIllAt < (xpHeals ? 2500 : 1300)) { // naklejki właśnie się wczytują: sprawdzamy często, czy siatka już jest
+      clearTimeout(xpSoon);
+      xpSoon = setTimeout(() => {
+        const p = getActiveEmojiPanel();
+        if (!p) return;
+        xpDress(p);
+        p.querySelector(`[${XP}="grid"]`)?.dispatchEvent(new Event("scroll"));
+        xpHeal(p);
+      }, 90);
+      return;
+    }
     xpIllAt = 0;
     console.log("[WAk Panel] pusty panel, próba " + (xpHeals + 1) + "\n" + xpShape(panel));
     xpUndress(panel);
     if (++xpHeals < 3) { xpDress(panel); return; } // jeszcze raz, od zera
     xpHeals = 0;
     xpOff.set(panel, detectActiveEmojiTab(panel));
-    window.__wakPanelNote = "oddany WhatsAppowi · pusta siatka\n" + xpShape(panel);
+    xpNote(panel, detectActiveEmojiTab(panel), "oddany WhatsAppowi · pusta siatka");
   }
   function xpDress(panel) {
     if (xpOff.has(panel)) {
@@ -2074,7 +2134,7 @@
       xpMissed ||= Date.now();
       if (!xpTold && Date.now() - xpMissed > 1500) {
         xpTold = true;
-        window.__wakPanelNote = "nieułożony\n" + xpShape(panel);
+        xpNote(panel, detectActiveEmojiTab(panel), "nieułożony");
         console.log("[WAk Panel] " + window.__wakPanelNote);
       }
       return;
@@ -2094,9 +2154,9 @@
     xpMark(scroll, "grid");
     const tab = detectActiveEmojiTab(panel), top = xpTop(panel);
     if (top.dataset.tab !== tab) top.dataset.tab = tab;
-    window.__wakPanelNote = "ułożony · " + tab + " · naklejki x" + (xpZoom || 1) + " · poprawki " + xpFixes + (cat ? "" : " · bez kategorii") + (scroll ? "" : " · bez siatki");
+    window.__wakPanelNote = "ułożony · " + tab + " · naklejki x" + (xpZoom || 1) + " · wycofane " + xpGiveUps + (cat ? "" : " · bez kategorii") + (scroll ? "" : " · bez siatki");
     clearTimeout(xpShapeTimer);
-    xpShapeTimer = setTimeout(() => { if (panel.isConnected && panel.hasAttribute(XP)) window.__wakPanelNote += "\n" + xpShape(panel); }, 1200);
+    xpShapeTimer = setTimeout(() => { if (panel.isConnected && panel.hasAttribute(XP)) xpNote(panel, tab, window.__wakPanelNote.split("\n")[0] + " · w rzędzie " + xpColumns); }, 1200);
     if (!scroll) return;
     xpGrid(scroll, tab);
     xpRecent(parts, tab);
@@ -2106,6 +2166,7 @@
     const panel = e.target?.closest?.('[data-wak-xp~="on"]');
     if (!panel || e.target.closest(".wak-xp-top, .wak-xp-recent")) return;
     if (e.target.closest('[data-wak-xp="cat"]')) { // skok do kategorii
+      xpFresh(panel);
       const box = panel.querySelector(".wak-xp-recent");
       if (box) { for (const el of box.parentElement.children) el.style.removeProperty("margin-top"); box.remove(); }
       return;

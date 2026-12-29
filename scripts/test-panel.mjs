@@ -31,10 +31,10 @@ function list(grid) {
   const born = performance.now(); if (WA) setTimeout(() => draw(), 1600); // moving stickers load later
   const draw = () => {
     if (!grid.isConnected) return; // an old list, already gone
-    redraws++; const w = MEASURE === 'rect' ? grid.getBoundingClientRect().width : WA && tab === 'emoji' ? (grid.first ||= Math.max(420, innerWidth + 36)) : grid.clientWidth, sticker = tab === 'sticker', size = sticker ? 96 : 44, high = sticker ? 105 : 44, per = Math.max(1, Math.floor((w - 24) / size)), all = 240, head = tab === 'emoji' ? 34 : 0;
+    redraws++; const w = MEASURE === 'rect' ? grid.getBoundingClientRect().width : WA && tab === 'emoji' ? grid.clientWidth + 40 : MEASURE === 'mount' ? (grid.first ||= grid.clientWidth) : grid.clientWidth, sticker = tab === 'sticker', size = sticker ? 96 : 44, high = sticker ? 105 : 44, per = Math.max(1, Math.floor((w - 24) / size)), all = 240, head = tab === 'emoji' ? 34 : 0;
     columns = per; const rows = Math.ceil(all / per); inner.style.height = head + rows * high + 'px';
     const a = Math.max(0, Math.floor((grid.scrollTop - 300) / high)), b = Math.min(rows, Math.ceil((grid.scrollTop + grid.clientHeight + 300) / high));
-    inner.innerHTML = (head ? '<div class="r" style="top:8px;padding-left:16px"><span>Buźki i osoby</span></div>' : '') + Array.from({ length: Math.max(0, b - a) }, (_, i) => a + i).map(y => '<div class="r" role="row" style="top:' + (head + y * high) + 'px;padding-left:12px">' + Array.from({ length: per }, (_, x) => y * per + x).filter(n => n < all).map(n => sticker ? (n ? '<div class="st"><button data-n="' + n + '">' + (WA && n % 5 === 3 ? '<div style="width:84px;height:84px">' + (performance.now() - born > 1500 ? '<svg width="84" height="84"></svg>' : '') + '</div>' : '<img src="' + pic(n) + '">') + '</button></div>' : '<div class="st"><button>Utwórz</button></div>') : '<button class="em"><span data-emoji="' + EM[n % 32] + '"><span class="emojik">' + EM[n % 32] + '</span></span></button>').join('') + '</div>').join('');
+    inner.innerHTML = (head ? '<div class="r" style="top:8px;padding-left:16px"><span>Buźki i osoby</span></div>' : '') + Array.from({ length: Math.max(0, b - a) }, (_, i) => a + i).map(y => '<div class="r" role="row" style="top:' + (head + y * high) + 'px;padding-left:12px">' + Array.from({ length: per }, (_, x) => y * per + x).filter(n => n < all).map(n => sticker ? (n ? '<div class="st"><button data-n="' + n + '">' + (WA && (n % 5 === 3 || performance.now() - born < 1500) ? '<div style="width:84px;height:84px"><div style="width:72px;height:72px;margin:6px;border-radius:14px;background:#333"></div></div>' : '<img src="' + pic(n) + '">') + '</button></div>' : '<div class="st"><button>Utwórz</button></div>') : '<button class="em"><span data-emoji="' + EM[n % 32] + '"><span class="emojik">' + EM[n % 32] + '</span></span></button>').join('') + '</div>').join('');
   };
   grid.addEventListener('scroll', draw); new ResizeObserver(draw).observe(grid); draw();
 }
@@ -44,7 +44,7 @@ function fill(stage) {
   else if (NEST === 'inside') stage.innerHTML = cats + '<div class="grid">' + find + '</div>';
   else stage.innerHTML = (NEST ? '<div class="hd" style="padding:4px 0;position:relative">' + cats + find + '</div>' : cats + find) + '<div class="grid"></div>';
   list(stage.querySelector('.grid'));
-  stage.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { stage.querySelector('.grid').scrollTop = b.dataset.cat * 400; stage.querySelector('input').focus(); }); // WhatsApp puts the cursor in the search field by itself
+  stage.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { if (MEASURE === 'mount' && tab === 'sticker') { const g = stage.querySelector('.grid'); g.first = 0; g.replaceChildren(); list(g); } stage.querySelector('.grid').scrollTop = b.dataset.cat * 400; stage.querySelector('input').focus(); }); // WhatsApp puts the cursor in the search field by itself
 }
 function toggle() {
   if ($('#pop')) { $('#pop').remove(); return; }
@@ -74,15 +74,18 @@ const script = `(async () => { try {
     const after = [...document.querySelectorAll('.st')].map(at); check(!document.querySelector('[data-wak-emoji-body]') && after.filter(r => Math.abs(r.t - after[0].t) < 4).length === 5 && after[0].h > 50, 'one column of squeezed stickers ' + [after[0].w, after[0].h]);
     mood = 0; fill($('.stage')); for (let i = 0; i < 5; i++) { await wait(500); measured(); } }
   const row = () => { const all = [...document.querySelectorAll('.st')].map(e => at(e)).filter(r => r.t >= at('.grid').t - 1), y = Math.min(...all.map(r => r.t)); return all.filter(r => Math.abs(r.t - y) < 4); };
+  if (MEASURE === 'mount') { // the columns are counted once: a plain grid in the middle, and five in a row from the next category on
+    for (let i = 0; i < 5; i++) { await wait(800); measured(); } const old = row(), left = old[0].l, right = innerWidth - old.at(-1).r; check(getComputedStyle($('.grid')).zoom === '1' && Math.abs(left - right) < 24, 'not in the middle ' + [left, right]);
+    tap($('[data-cat="2"]')); $('.grid').scrollTop = 0; await wait(1000); measured(); check(columns >= 5 && row().at(-1).r <= innerWidth && getComputedStyle($('.grid')).zoom !== '1', 'next category: ' + columns); $('.grid').scrollTop = 0; await wait(300); }
   if (MEASURE === 'rect') { for (let i = 0; i < 4 && getComputedStyle($('.grid')).zoom !== '1'; i++) { await wait(800); measured(); } check(getComputedStyle($('.grid')).zoom === '1', 'a grid that does not react stays small: ' + window.__wakPanelNote); }
-  if (MEASURE === 'client') { check(columns === 5 && row().length === 5 && row().at(-1).r <= innerWidth && innerWidth - row().at(-1).r < 45, 'stickers in a row: ' + columns + ' right ' + row().at(-1)?.r); }
+  if (MEASURE !== 'rect') { check(columns === 5 && row().length === 5 && row().at(-1).r <= innerWidth && innerWidth - row().at(-1).r < 45, 'stickers in a row: ' + columns + ' right ' + row().at(-1)?.r); }
   else check(columns >= 3 && row().every(r => r.r <= innerWidth + 1) && row().at(-1).r > innerWidth * 0.7, 'grid broken where the page measures otherwise ' + columns);
   document.querySelector('[data-n="3"]').click(); check(sent.join() === '3', 'sticker not sent'); await wait(100); check(!localStorage.getItem('wak_xp_recent'), 'a sticker remembered as an emoji');
   const drawn = redraws; await wait(1500); check(redraws - drawn <= 1, 'the grid is measured in a loop: ' + (redraws - drawn));
   $('.grid').scrollTop = 1500; await wait(400); measured(); await wait(100); check(row().length === columns, 'rows after scrolling');
   // the handle makes the panel taller and back, and leaves the chat visible
   $('.xp-grab').click(); await wait(500); const tall = at('#pop'); check(tall.h >= innerHeight - 215 && tall.h < innerHeight - 120 && at('footer').b <= tall.t + 8, 'tall panel ' + tall.h + ' footer ' + at('footer').b); layout('tall'); $('.xp-grab').click(); await wait(500); check(Math.abs(at('#pop').h - p.h) < 2, 'back to the usual height');
-  await open('emoji'); layout('emoji'); check(WA || getComputedStyle($('.grid')).zoom === '1', 'emoji made smaller'); check([...document.querySelectorAll('.em')].every(e => at(e).r <= innerWidth + 1), 'emoji cut at the right edge: ' + Math.max(...[...document.querySelectorAll('.em')].map(e => at(e).r))); check(!$('.wak-xp-recent'), 'recent without anything sent');
+  await open('emoji'); layout('emoji'); check(getComputedStyle($('.grid')).zoom === '1' && columns === Math.floor(($('.grid').clientWidth + (WA ? 16 : -24)) / 44) && at('.em').h > 40, 'emoji made smaller ' + columns); check([...document.querySelectorAll('.em')].every(e => at(e).r <= innerWidth + 1), 'emoji cut at the right edge: ' + Math.max(...[...document.querySelectorAll('.em')].map(e => at(e).r))); check(!$('.wak-xp-recent'), 'recent without anything sent');
   const pick = n => document.querySelectorAll('.em')[n].click(); pick(0); pick(9); pick(0); await wait(500);
   let recent = [...document.querySelectorAll('.wak-xp-recent button')]; check(recent.map(b => b.dataset.e).join('') === EM[0] + EM[9], 'recent: ' + recent.map(b => b.dataset.e)); check(at('.em').t >= at('.wak-xp-recent').b + 20, 'recent covers the grid'); sent = [];
   recent[1].click(); check($('#box').textContent === EM[9] && !sent.length, 'recent not written: ' + $('#box').textContent); $('.xp-del').click(); await wait(50); check($('#box').textContent === '', 'not deleted: ' + $('#box').textContent);
@@ -101,7 +104,7 @@ if (!process.env.PANEL_PAGE) {
   try {
     const browser = [process.env.CHROMIUM_BIN, 'chromium', 'google-chrome', 'google-chrome-stable', 'chromium-browser'].filter(Boolean).find(c => spawnSync(c, ['--version'], { stdio: 'ignore' }).status === 0);
     assert.ok(browser, 'Install Chromium or set CHROMIUM_BIN');
-    for (const [nest, measure] of [['', 'client'], ['nest', 'client'], ['wa', 'client'], ['inside', 'client'], ['', 'rect']]) {
+    for (const [nest, measure] of [['', 'client'], ['nest', 'client'], ['wa', 'client'], ['inside', 'client'], ['', 'rect'], ['', 'mount']]) {
       const file = join(dir, 'fixture.html');
       writeFileSync(file, page(nest, measure, script));
       const res = spawnSync(browser, ['--headless', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--no-first-run', '--window-size=500,860', '--virtual-time-budget=60000', '--user-data-dir=' + join(dir, 'p' + (nest || 'plain') + measure), '--dump-dom', 'file://' + file], { encoding: 'utf8', timeout: 120000, maxBuffer: 16 * 1024 * 1024 });
