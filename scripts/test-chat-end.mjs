@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 // Recording 26306: older messages were loaded above, or a film got its height, and the chat stayed far from the newest message.
 const file = process.env.END_PLUGIN || new URL('../plugins/mobile-view-v68.js', import.meta.url);
 const plugin = readFileSync(file, 'utf8').replaceAll('</script', '<\\/script');
-const html = `<!doctype html><html class="wak-v62"><head><meta charset="utf-8"><style>body{margin:0}#main{height:600px;display:flex;flex-direction:column}#list{flex:1;overflow-y:auto;overflow-anchor:none;min-height:0}</style></head><body><div id="app"><div id="side"></div><div id="main"><header>x</header><div id="list"></div><footer><div contenteditable="true" role="textbox">a</div><button aria-label="Wyślij" id="send"></button></footer></div></div>
+const html = `<!doctype html><html class="wak-v62"><head><meta charset="utf-8"><style>body{margin:0}#main{height:600px;display:flex;flex-direction:column}#list{flex:1;overflow-y:auto;overflow-anchor:none;min-height:0}</style></head><body><div id="app"><div id="side"><div role="listitem" id="chatrow">x</div></div><div id="main"><header>x</header><div id="list"></div><footer><div contenteditable="true" role="textbox">a</div><button aria-label="Wyślij" id="send"></button></footer></div></div>
 <script>const wait = ms => new Promise(r => setTimeout(r, ms)), check = (ok, why) => { if (!ok) throw Error(why); }; window.requestAnimationFrame = f => setTimeout(() => f(performance.now()), 16);</script><script>try{${plugin}}catch(e){window.failed=e.message}</script>
 <script>(async () => { try {
   check(!window.failed, window.failed); const list = () => document.getElementById('list'), left = () => Math.round(list().scrollHeight - list().scrollTop - list().clientHeight);
@@ -16,6 +16,11 @@ const html = `<!doctype html><html class="wak-v62"><head><meta charset="utf-8"><
   const finger = (type, el = list()) => el.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { touches: type === 'touchstart' ? [{ clientX: 9, clientY: 9 }] : [] }));
   await wait(300); await chat(); list().append(row(200)); await wait(300); more(20, 90); await wait(300); check(left() <= 2, 'history loaded above: ' + left());
   list().children[15].style.height = '700px'; list().lastElementChild.append(document.createElement('i')); await wait(300); check(left() <= 2, 'a film got its height: ' + left());
+  // measured on the phone on 29 December: the tap that opened the chat counted as the user's own scrolling, so the end was given up
+  finger('touchstart', document.getElementById('chatrow')); finger('touchend', document.getElementById('chatrow')); await chat(); list().append(row(200)); await wait(150); more(20, 90); await wait(500); check(left() <= 2, 'after the tap that opened the chat: ' + left());
+  // a small drift hides the time under the last message, but a place chosen by the user stays
+  list().scrollTop -= 45; list().dispatchEvent(new Event('scroll')); await wait(300); check(left() <= 2, 'small drift: ' + left());
+  finger('touchstart'); list().scrollTop -= 45; list().dispatchEvent(new Event('scroll')); await wait(100); finger('touchend'); await wait(1600); list().firstElementChild.append(document.createElement('i')); await wait(300); check(left() > 40, 'moved from the place the user chose: ' + left());
   // the user reads older messages: nobody moves the page
   finger('touchstart'); list().scrollTop = 300; await wait(100); const A = left(); finger('touchend'); await wait(1600); const B = left(); more(3, 90); list().append(row(90)); await wait(400); check(left() > 500, 'the user was pulled down: ' + [A, B, left()]);
   // a fling goes on after the finger is up

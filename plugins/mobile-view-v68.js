@@ -5263,7 +5263,7 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
   if (window.__wakStayAtEnd || location.protocol === "https:" && location.hostname !== "web.whatsapp.com") return;
   window.__wakStayAtEnd = true;
   const NEAR = 60, now = () => performance.now();
-  let box = null, main = null, stick = null, hand = -1e9, down = false, scrolledAt = 0, fixes = [], frame = 0, sizes = null;
+  let box = null, main = null, stick = null, rest = 0, hand = -1e9, down = false, scrolledAt = 0, fixes = [], frame = 0, sizes = null;
   function findBox() {
     const here = document.getElementById("main");
     if (here !== main) { main = here; box = null; }
@@ -5275,6 +5275,8 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
     if (next !== box) {
       box = next;
       stick = null; // nowa rozmowa: o tym, gdzie się otwiera, decyduje WhatsApp
+      hand = -1e9; // stuknięcie, które ją otworzyło, to nie przewijanie
+      down = false;
       fixes = [];
       sizes?.disconnect();
       if (box) { sizes ||= new ResizeObserver(soon); sizes.observe(box); for (const child of box.children) sizes.observe(child); }
@@ -5287,17 +5289,18 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
     frame = 0;
     if (!document.documentElement.classList.contains("wak-mode-chat") || !findBox() || box.clientHeight < 100 || !box.querySelector('[role="row"], [data-id]')) return;
     const far = left();
-    if (down || now() - hand < 1200) { stick = far <= NEAR; return; }
-    if (stick === null) { stick = far <= NEAR; return; }
-    if (far <= NEAR) { stick = true; return; }
+    // „rest” to odstęp od końca, który zostawił użytkownik. Mały odjazd strony też poprawiamy, ale nie jego własny.
+    if (down || now() - hand < 1200 || stick === null) { stick = far <= NEAR; rest = far; return; }
+    if (far <= NEAR && (!stick || far <= rest + 2)) { stick = true; rest = far; return; }
     if (!stick || unread()) return;
     fixes = fixes.filter(t => now() - t < 4000);
     if (fixes.length >= 10) { stick = false; return; } // strona upiera się przy swoim: nie walczymy
     fixes.push(now());
+    rest = 0;
     box.scrollTop = box.scrollHeight;
   }
   function soon() { frame ||= requestAnimationFrame(judge); }
-  const inChat = e => e.target instanceof Element && !e.target.closest('#main footer, [data-wak-emoji-panel="1"], .wak-emoji-panel');
+  const inChat = e => e.target instanceof Element && e.target.closest("#main") && !e.target.closest('#main footer, [data-wak-emoji-panel="1"], .wak-emoji-panel');
   window.addEventListener("touchstart", e => { if (inChat(e)) { down = true; hand = now(); } }, { capture: true, passive: true });
   for (const n of ["touchend", "touchcancel"]) window.addEventListener(n, () => { if (down) { down = false; hand = now(); soon(); } }, { capture: true, passive: true });
   for (const n of ["wheel", "click", "pointerdown"]) window.addEventListener(n, e => { if (e.isTrusted && inChat(e)) hand = now(); }, { capture: true, passive: true });

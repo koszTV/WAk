@@ -1993,7 +1993,7 @@
       xpFit(scroll, 1, 0);
       xpSize(scroll, st.small);
       xpBig(scroll, true);
-      if (xpSmall !== st.small) { xpSmall = st.small; xpSave(XP_SMALL, xpSmall); }
+      if (!xpMetrics && xpSmall !== st.small) { xpSmall = st.small; xpSave(XP_SMALL, xpSmall); }
       return;
     }
     xpBig(scroll, false);
@@ -2061,6 +2061,26 @@
   const xpSeenWidths = new Set();
   const XP_SMALL = "wak_xp_emoji";
   let xpSmall = (z => z >= 0.6 && z < 1 ? z : 0)(Number(xpRead(XP_SMALL, 0)));
+  /**
+   * Panel emotek dostaje w WhatsAppie stałą szerokość z komputera (573 px), więc zawsze wychodzi 12 w rzędzie.
+   * Liczbę liczy jedna funkcja strony. Pilnujemy tylko, żeby nie dała więcej, niż mieści ekran. Bez niej zostaje zmniejszanie siatki.
+   */
+  const XP_METRICS = "WAWebEmojiPanelGridMetrics";
+  let xpMetrics = false;
+  function xpFitColumns() {
+    if (xpMetrics || typeof window.require !== "function") return xpMetrics;
+    try {
+      const known = window.require("__debug")?.modulesMap;
+      if (known && !known[XP_METRICS]) return false; // strona jeszcze jej nie wczytała
+      const m = window.require(XP_METRICS), was = m?.getNumColumns, cell = m?.getEmojiPanelWidthForColumns?.(2) - m?.getEmojiPanelWidthForColumns?.(1);
+      if (typeof was !== "function" || !(cell >= 24 && cell <= 80) || !(was(573) >= 1)) return false;
+      const fit = function (width) { return Math.max(1, Math.min(was.apply(this, arguments), Math.floor((innerWidth - 28) / cell))); };
+      m.getNumColumns = fit;
+      xpMetrics = m.getNumColumns === fit;
+      if (xpMetrics && xpSmall) { xpSmall = 0; xpSave(XP_SMALL, 0); }
+    } catch (_) {}
+    return xpMetrics;
+  }
   const xpBig = (scroll, yes) => { if (scroll.hasAttribute("data-wak-xp-big") !== yes) scroll.toggleAttribute("data-wak-xp-big", yes); };
   const xpTabButtons = tabs => Array.from(tabs.querySelectorAll('button, [role="button"], [role="tab"], [role="radio"]')).filter(el => el.offsetWidth > 20 && !el.querySelector('button, [role="button"], [role="tab"], [role="radio"]'));
   /**
@@ -2237,7 +2257,7 @@
     xpMark(scroll, "grid");
     const tab = detectActiveEmojiTab(panel), top = xpTop(panel);
     if (top.dataset.tab !== tab) top.dataset.tab = tab;
-    window.__wakPanelNote = "ułożony · " + tab + " · naklejki x" + (xpZoom || 1) + " · wycofane " + xpGiveUps + (cat ? "" : " · bez kategorii") + (scroll ? "" : " · bez siatki");
+    window.__wakPanelNote = "ułożony · " + tab + " · naklejki x" + (xpZoom || 1) + " · wycofane " + xpGiveUps + (xpMetrics ? " · kolumny z ekranu" : "") + (cat ? "" : " · bez kategorii") + (scroll ? "" : " · bez siatki");
     xpShapeTimer ||= setTimeout(() => { xpShapeTimer = 0; if (panel.isConnected && panel.hasAttribute(XP)) xpNote(panel, detectActiveEmojiTab(panel), window.__wakPanelNote.split("\n")[0] + " · w rzędzie " + xpColumns + (xpWidths ? " · " + xpWidths : "")); }, 1200);
     if (!scroll) return;
     xpGrid(scroll, tab);
@@ -2770,6 +2790,9 @@
     hookBackButton();
     observer.observe(document.body, { childList: true, subtree: true });
     for (const n of ["touchend", "click", "focusin"]) window.addEventListener(n, () => { domChanged = true; }, { capture: true, passive: true });
+    let tries = 0;
+    const early = setInterval(() => { if (xpFitColumns() || ++tries > 300) clearInterval(early); }, 1000);
+    window.addEventListener("touchstart", e => { if (!xpMetrics && e.target instanceof Element && e.target.closest("#main footer")) xpFitColumns(); }, { capture: true, passive: true });
     setInterval(() => { if (domChanged || performance.now() - lastScanAt > 2400 || busyNow()) runScan(); }, 400);
     runScan();
     console.log("[WAk Media & Emoji Fix v9] Aktywny!");
