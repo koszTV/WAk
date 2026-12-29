@@ -381,6 +381,87 @@
   }, true);
   window.__wakBackspace = box => { const target = getTargetComposeBox(box); return !!target && backspace(target); };
 
+  // 4. DOTKNIĘCIE POLA = KURSOR I KLAWIATURA
+  // Po wysłaniu pliku kilka skryptów pilnuje, żeby klawiatura nie wyskoczyła sama. Gdy dotykasz pola, Twój palec jest ważniejszy:
+  // przez chwilę nikt nie zabiera kursora, a jeśli mimo to go nie ma, stawiamy go sami. Kto przeszkadzał, trafia do raportu.
+  const nativeBlur = HTMLElement.prototype.blur;
+  let want = null;
+  const fieldNow = () => document.querySelector('#main footer div[contenteditable="true"], #main footer [role="textbox"], #main footer [contenteditable]');
+  const describe = el => {
+    if (!el || el.nodeType !== 1) return "nic";
+    const r = el.getBoundingClientRect(), id = /^(wak|main|side|app|pane)/.test(el.id) ? "#" + el.id : "";
+    return el.tagName.toLowerCase() + id + (el.getAttribute("role") ? "[" + el.getAttribute("role").slice(0, 16) + "]" : "") + " " + Array.from(el.attributes, a => a.name).filter(n => n.startsWith("data-wak") || n === "inert" || n === "aria-hidden").join(" ") + " " + [r.left, r.top, r.width, r.height].map(Math.round).join(",");
+  };
+  const caller = () => (new Error().stack || "").split("\n").slice(3, 7).map(l => (l.match(/at (?:async )?([\w$.<>]+)/) || [])[1]).filter(n => n && !/^(https?|HTML)/.test(n)).join("<") || "?";
+  const note = text => { if (want && want.notes.length < 14 && want.notes.at(-1) !== text) want.notes.push(text); };
+  const wanted = box => want && want.box === box && Date.now() < want.until;
+  function shield(box) {
+    if (box.__wakShield) return;
+    box.__wakShield = true;
+    box.blur = function () { if (wanted(box)) { note("zabranie kursora zatrzymane: " + caller()); return; } return nativeBlur.call(this); };
+    box.setAttribute = function (name, value) { if (name === "inputmode" && value === "none" && wanted(box)) { note("blokada klawiatury zatrzymana: " + caller()); return; } return Element.prototype.setAttribute.call(this, name, value); };
+  }
+  /** Czy nad polem leży coś, co naprawdę widać. Niewidoczna resztka po podglądzie się nie liczy. */
+  function covered(target, footer) {
+    for (let el = target; el && !el.contains(footer); el = el.parentElement) {
+      if (el.id.startsWith("wak-") || el.matches('[role="dialog"], [data-wak-emoji-panel], [data-animate-modal-popup="true"], img, video, canvas, svg, button, input')) return true;
+      const cs = getComputedStyle(el), alpha = (cs.backgroundColor.match(/^rgba\([^)]*,\s*([\d.]+)\)$/) || [])[1];
+      if (cs.opacity > 0.05 && (cs.backgroundImage !== "none" || !(alpha !== undefined && Number(alpha) < 0.05))) return true;
+    }
+    return !!target.textContent?.trim();
+  }
+  let tallest = 0;
+  const highNow = () => { const h = Math.round(window.visualViewport?.height || innerHeight); tallest = Math.max(tallest, h); return h; };
+  highNow();
+  window.addEventListener("touchstart", e => {
+    want = null;
+    const t = e.touches?.length === 1 && e.touches[0], box = t && fieldNow(), footer = box?.closest("footer");
+    if (!footer || !(e.target instanceof Element)) return;
+    const r = box.getBoundingClientRect(), row = footer.getBoundingClientRect();
+    if (r.width < 40 || t.clientX < r.left - 6 || t.clientX > r.right + 6 || t.clientY < Math.min(r.top, row.bottom - 62) - 4 || t.clientY > Math.max(r.bottom, row.bottom) + 2) return;
+    if (footer.contains(e.target) ? e.target.closest('button, [role="button"], a') : !e.target.contains(footer) && covered(e.target, footer)) return;
+    want = { box, x: t.clientX, y: t.clientY, until: Date.now() + 2500, notes: [], turns: 0, high: highNow(), again: false };
+    shield(box);
+    if (!footer.contains(e.target)) note("nad polem leży " + describe(e.target));
+  }, { capture: true, passive: true });
+  window.addEventListener("touchmove", e => { const t = e.touches?.[0]; if (want && t && Math.hypot(t.clientX - want.x, t.clientY - want.y) > 12) want = null; }, { capture: true, passive: true });
+  window.addEventListener("touchend", () => {
+    const mine = want;
+    if (!mine) return;
+    for (const ms of [70, 260, 600, 1000]) setTimeout(() => { if (want === mine) keepField(ms); }, ms);
+  }, { capture: true, passive: true });
+  function keepField(ms) {
+    if (!want.box.isConnected) { const box = fieldNow(); if (!box) return; note("pole narysowane od nowa"); want.box = box; shield(box); }
+    const box = want.box, stiff = box.closest("[inert]");
+    if (stiff) { note("wyłączone: " + describe(stiff)); stiff.inert = false; }
+    if (box.getAttribute("inputmode") === "none") { note("klawiatura była zablokowana"); box.removeAttribute("inputmode"); }
+    if (!box.isContentEditable) note("pole nie przyjmuje tekstu: " + box.getAttribute("contenteditable"));
+    if (!box.contains(document.activeElement)) {
+      note("brak kursora po " + ms + " ms, jest w: " + describe(document.activeElement));
+      giveFocus(box);
+      if (box.contains(document.activeElement) && !box.contains(getSelection().anchorNode)) { const sel = getSelection(); sel.selectAllChildren(box); sel.collapseToEnd(); }
+    } else if (ms >= 1000 && !want.again && highNow() > tallest - 90) {
+      want.again = true;
+      note("kursor jest, klawiatury brak");
+      nativeBlur.call(box);
+      giveFocus(box);
+    }
+    if (ms < 1000 || !want.notes.length) return;
+    logEvt("POLE", box.contains(document.activeElement) ? "naprawione" : "bez kursora");
+    const text = new Date().toLocaleString("pl-PL") + " · " + (box.contains(document.activeElement) ? "naprawione" : "NIE DZIAŁA") + " · okno " + want.high + "→" + highNow() + "\n " + want.notes.join("\n ") + "\n klasy: " + Array.from(document.documentElement.classList).filter(c => c.startsWith("wak-")).join(" ");
+    try { const old = JSON.parse(localStorage.getItem("wak_field_notes") || "[]"); localStorage.setItem("wak_field_notes", JSON.stringify([text.slice(0, 2500), ...old].slice(0, 4))); } catch (_) {}
+  }
+  document.addEventListener("focusout", e => {
+    if (!want || e.target !== want.box || Date.now() > want.until || want.turns >= 4 || want.again) return;
+    const mine = want, to = e.relatedTarget;
+    setTimeout(() => {
+      if (want !== mine || mine.box.contains(document.activeElement)) return;
+      mine.turns++;
+      note("kursor przeszedł do: " + describe(to || document.activeElement));
+      giveFocus(mine.box);
+    }, 0);
+  }, true);
+
   // Ustaw enterkeyhint="enter" na polu wiadomości, żeby klawiatura Androida wiedziała, że Enter to nowa linia
   document.addEventListener("focusin", e => {
     const compose = getTargetComposeBox(e.target);

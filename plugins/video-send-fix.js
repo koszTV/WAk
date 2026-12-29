@@ -400,6 +400,7 @@
       el.closest("#main footer") ||
       el.closest(".message-in") ||
       el.closest(".message-out") ||
+      el.closest('#main [role="row"], #main [data-id]') || // telefon nie ma klas message-in/out i wysłany film udawał otwarty podgląd
       el.closest('[data-pre-plain-text]') ||
       el.closest('[data-testid="conversation-panel-messages"]') ||
       el.closest("#wak-bottom-nav") ||
@@ -530,9 +531,10 @@
 
   function hasEditorMediaOrTools(el) {
     if (!el || !el.isConnected) return false;
-    if (el.querySelector('video, canvas, [data-icon*="crop"], [data-icon*="rotate"], [data-icon*="undo"], [data-icon*="redo"], [data-icon*="pencil"], [data-icon*="draw"], [data-icon*="hd"]')) {
+    if (Array.from(el.querySelectorAll('video, canvas, [data-icon*="crop"], [data-icon*="rotate"], [data-icon*="undo"], [data-icon*="redo"], [data-icon*="pencil"], [data-icon*="draw"], [data-icon*="hd"]')).some(n => !isInIgnoredZone(n))) {
       return true;
     }
+    if (el.id === "main" || el.querySelector("#main")) return false; // cała rozmowa to nie podgląd, choć pisze w niej „6 MB”
     const bigImg = Array.from(el.querySelectorAll("img")).some(im => {
       if (isInIgnoredZone(im) || im.closest('button, [role="button"]')) return false;
       const r = im.getBoundingClientRect();
@@ -545,8 +547,8 @@
 
   function hasCaptionBox(el) {
     if (!el || !el.isConnected) return false;
-    if (el.querySelector('[contenteditable="true"], [role="textbox"]')) return true;
-    const txt = (el.textContent || "").toLowerCase();
+    if (Array.from(el.querySelectorAll('[contenteditable="true"], [role="textbox"]')).some(n => !n.closest("#main footer"))) return true;
+    const txt = el.id === "main" || el.querySelector("#main") ? "" : (el.textContent || "").toLowerCase();
     return txt.includes("dodaj opis") || txt.includes("dodaj podpis") || txt.includes("add a caption");
   }
 

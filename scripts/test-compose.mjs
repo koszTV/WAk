@@ -45,6 +45,20 @@ const touch = type => box.dispatchEvent(Object.assign(new Event(type, { bubbles:
   // quick taps on the field: the cursor is set again once and then left alone, so the keyboard has time to come
   touch('touchend'); box.focus(); let lost = 0; box.addEventListener('blur', () => lost++); await wait(1600);
   for (let i = 0; i < 8; i++) { touch('touchstart'); await wait(60); touch('touchend'); await wait(140); } check(lost === 1 && document.activeElement === box && box.getAttribute('inputmode') !== 'none', 'quick taps: cursor taken ' + lost + ' times');
+  // after a file is sent the field was dead: whoever takes the cursor away, a tap wins, and the report says who it was
+  const main = document.getElementById('main'), foot = document.querySelector('footer'), at = () => { const r = box.getBoundingClientRect(); return { clientX: r.left + 40, clientY: r.top + 12 }; };
+  const finger = async (target = box) => { for (const type of ['touchstart', 'touchend']) { target.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true, composed: true }), { touches: type === 'touchstart' ? [at()] : [], changedTouches: [at()] })); await wait(40); } };
+  const away = async () => { document.body.dispatchEvent(Object.assign(new Event('touchstart', { bubbles: true }), { touches: [{ clientX: 5, clientY: 700 }] })); HTMLElement.prototype.blur.call(box); box.removeAttribute('inputmode'); document.getElementById('other').focus(); await wait(30); };
+  const alive = async why => { await wait(1300); check(document.activeElement === box && box.getAttribute('inputmode') !== 'none' && !box.closest('[inert]'), why + ', the cursor is in ' + document.activeElement.tagName + ' ' + box.getAttribute('inputmode')); };
+  const last = () => JSON.parse(localStorage.getItem('wak_field_notes') || '[]')[0] || '';
+  let angry = () => { box.setAttribute('inputmode', 'none'); box.blur(); }; box.addEventListener('focus', () => angry?.()); const again = setInterval(() => angry?.(), 200);
+  await away(); await finger(); await alive('a script that keeps taking the cursor'); check(last().includes('naprawione') && last().includes('angry'), 'report: ' + last());
+  await away(); check(document.activeElement !== box, 'the guard works without a tap'); angry = null; clearInterval(again);
+  await away(); main.inert = true; await finger(document.body); await alive('a disabled chat');
+  await away(); const veil = document.createElement('div'); veil.style.cssText = 'position:fixed;inset:0'; document.body.append(veil); await finger(veil); await alive('an invisible leftover on top'); check(last().includes('nad polem leży'), 'report: ' + last());
+  await away(); veil.style.background = '#123'; await finger(veil); await wait(1300); check(document.activeElement !== box, 'cursor taken from a real window'); veil.remove();
+  let steal = 3; box.addEventListener('focus', () => { if (steal-- > 0) setTimeout(() => document.getElementById('other').focus(), 5); }); await away(); await finger(); await alive('the page moves the cursor away');
+  await away(); await finger(document.getElementById('other')); await wait(1300); check(document.activeElement !== box, 'a button gave the cursor');
   document.body.setAttribute('data-result', 'pass');
 } catch (e) { document.body.setAttribute('data-result', 'fail'); document.body.setAttribute('data-reason', e.message); } })()</script></body></html>`;
 
@@ -57,5 +71,5 @@ try {
   const res = spawnSync(browser, ['--headless', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--no-first-run', '--window-size=500,860', '--virtual-time-budget=30000', '--user-data-dir=' + join(dir, 'p'), '--dump-dom', 'file://' + file], { encoding: 'utf8', timeout: 120000, maxBuffer: 16 * 1024 * 1024 });
   assert.equal(res.status, 0, res.error?.message || res.stderr);
   assert.match(res.stdout, /<body[^>]*data-result="pass"/, (/<body[^>]*>/.exec(res.stdout) || ['no page'])[0]);
-  console.log('Message field: the keyboard deletes emoji one by one, letters are left alone, the cursor stays, quick taps do not hide the keyboard.');
+  console.log('Message field: the keyboard deletes emoji one by one, letters are left alone, the cursor stays, quick taps do not hide the keyboard, a tap always gives the cursor.');
 } finally { rmSync(dir, { recursive: true, force: true }); }
