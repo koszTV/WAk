@@ -2553,7 +2553,7 @@
 
  // Naprawa uciętej o 1–3 px 9. emotki po prawej stronie (równa siatka 9 kolumn na 100% szerokości)
  function normalizeEmojiGrid(panelRoot) {
-   if (!panelRoot || !panelRoot.isConnected) return;
+   if (!panelRoot || !panelRoot.isConnected || panelRoot.hasAttribute("data-wak-xp")) return;
    const vw = window.innerWidth || 384;
 
    // 1. Zbij stałe desktopowe szerokości (> vw) na wrapperach wewnątrz panelu
@@ -2620,7 +2620,7 @@
 
  // Układ wewnętrzny panelu emotek / GIF / naklejek: dolny pasek z przyciskiem GIF zawsze widoczny!
  function layoutEmojiInternals(panelRoot) {
-   if (!panelRoot || !panelRoot.isConnected) return;
+   if (!panelRoot || !panelRoot.isConnected || panelRoot.hasAttribute("data-wak-xp")) return; // ułożony przez media-emoji-fix.js
 
    // 1. Znajdź dolny pasek przełączania (Emoji / GIF / Naklejki) po przycisku GIF
    const gifBtn = Array.from(panelRoot.querySelectorAll('button, [role="button"], [role="tab"]')).find(b => {

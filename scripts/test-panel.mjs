@@ -20,21 +20,27 @@ const NEST = ${JSON.stringify(NEST)}, MEASURE = '${MEASURE}', $ = s => document.
 const I = '<svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/></svg>', WA = NEST === 'wa', T = n => I.replace('><circle', '><title>ic-' + n + '</title><circle');
 const EM = [...'😀😃😄😁😆🥹😅😂😇🙂🙃😉😌😍🥰😘😛😝😜🤪🤨🧐🤓😎🥸🤩🥳😏😒😞😔😟'], NAMES = { emoji: 'Szukaj emotikonów', gif: 'Szukaj GIF-ów w GIPHY', sticker: 'Wyszukaj naklejki w WhatsAppie i w GIPHY' };
 const pic = n => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="84" height="84"><rect width="84" height="84" rx="14" fill="hsl(' + n * 47 % 360 + ' 60% 45%)"/><text x="42" y="54" font-size="34" text-anchor="middle" fill="white">' + n + '</text></svg>');
-let tab = 'sticker', sent = [], columns = 0, redraws = 0;
+let mood = 0, tab = 'sticker', sent = [], columns = 0, redraws = 0;
 /** A list that draws only the rows near the screen, as WhatsApp does. */
 function list(grid) {
   const inner = document.createElement('div'); inner.className = 'inner'; grid.append(inner);
+  if (mood) { // one plain box with all the stickers, wrapped into rows; the old layout squeezed them into one column
+    inner.innerHTML = '<div style="display:flex;flex-wrap:wrap;padding-left:12px">' + Array.from({ length: 60 }, (_, n) => '<div class="st"><button data-n="' + n + '"><img src="' + pic(n) + '"></button></div>').join('') + '</div>';
+    const count = () => { columns = Math.floor((grid.clientWidth - 12) / 96); redraws++; }; new ResizeObserver(count).observe(grid); grid.addEventListener('scroll', count); count(); return;
+  }
+  const born = performance.now(); if (WA) setTimeout(() => draw(), 1600); // moving stickers load later
   const draw = () => {
-    redraws++; const w = MEASURE === 'rect' ? grid.getBoundingClientRect().width : grid.clientWidth, sticker = tab === 'sticker', size = sticker ? 96 : 44, high = sticker ? 105 : 44, per = Math.max(1, Math.floor((w - 24) / size)), all = 240, head = tab === 'emoji' ? 34 : 0;
+    if (!grid.isConnected) return; // an old list, already gone
+    redraws++; const w = MEASURE === 'rect' ? grid.getBoundingClientRect().width : WA && tab === 'emoji' ? (grid.first ||= Math.max(420, innerWidth + 36)) : grid.clientWidth, sticker = tab === 'sticker', size = sticker ? 96 : 44, high = sticker ? 105 : 44, per = Math.max(1, Math.floor((w - 24) / size)), all = 240, head = tab === 'emoji' ? 34 : 0;
     columns = per; const rows = Math.ceil(all / per); inner.style.height = head + rows * high + 'px';
     const a = Math.max(0, Math.floor((grid.scrollTop - 300) / high)), b = Math.min(rows, Math.ceil((grid.scrollTop + grid.clientHeight + 300) / high));
-    inner.innerHTML = (head ? '<div class="r" style="top:8px;padding-left:16px"><span>Buźki i osoby</span></div>' : '') + Array.from({ length: Math.max(0, b - a) }, (_, i) => a + i).map(y => '<div class="r" role="row" style="top:' + (head + y * high) + 'px;padding-left:12px">' + Array.from({ length: per }, (_, x) => y * per + x).filter(n => n < all).map(n => sticker ? (n ? '<div class="st"><button data-n="' + n + '"><img src="' + pic(n) + '"></button></div>' : '<div class="st"><button>Utwórz</button></div>') : '<button class="em"><span data-emoji="' + EM[n % 32] + '"><span class="emojik">' + EM[n % 32] + '</span></span></button>').join('') + '</div>').join('');
+    inner.innerHTML = (head ? '<div class="r" style="top:8px;padding-left:16px"><span>Buźki i osoby</span></div>' : '') + Array.from({ length: Math.max(0, b - a) }, (_, i) => a + i).map(y => '<div class="r" role="row" style="top:' + (head + y * high) + 'px;padding-left:12px">' + Array.from({ length: per }, (_, x) => y * per + x).filter(n => n < all).map(n => sticker ? (n ? '<div class="st"><button data-n="' + n + '">' + (WA && n % 5 === 3 ? '<div style="width:84px;height:84px">' + (performance.now() - born > 1500 ? '<svg width="84" height="84"></svg>' : '') + '</div>' : '<img src="' + pic(n) + '">') + '</button></div>' : '<div class="st"><button>Utwórz</button></div>') : '<button class="em"><span data-emoji="' + EM[n % 32] + '"><span class="emojik">' + EM[n % 32] + '</span></span></button>').join('') + '</div>').join('');
   };
   grid.addEventListener('scroll', draw); new ResizeObserver(draw).observe(grid); draw();
 }
 function fill(stage) {
   const cats = '<div class="cats" role="tablist">' + Array.from({ length: tab === 'emoji' ? 8 : 9 }, (_, i) => '<button role="tab" data-cat="' + i + '"' + (i ? '' : ' class="on"') + '>' + I + '</button>').join('') + '</div>', find = '<div class="find"><label>' + I + '<input placeholder="' + NAMES[tab] + '"></label></div>';
-  if (WA) stage.innerHTML = '<div style="position:absolute;inset:0;transform:translateY(0);contain:layout;display:flex;flex-direction:column"><div class="hd" style="padding:4px 0;position:relative;will-change:transform">' + cats.replace('role="tablist"', '').replace(/<button role="tab"/g, '<button').replace(/button/g, 'div').replace(/class="on"/, 'class="on"') + find + '</div><div style="flex:1;min-height:0;position:relative;overflow:hidden"><div class="grid" style="position:absolute;inset:0"></div></div></div>';
+  if (WA) stage.innerHTML = '<div style="position:absolute;inset:0;transform:translateY(0);contain:layout;display:flex;flex-direction:column"><div class="hd" style="padding:4px 0;position:relative;will-change:transform">' + cats.replace('role="tablist"', '').replace(/<button role="tab"/g, '<button').replace(/button/g, 'div').replace(/class="on"/, 'class="on"') + find + '</div><div style="flex:1;min-height:0;position:relative;overflow:hidden"><div class="grid" style="position:absolute;inset:0"></div></div></div>', stage.style.overflowY = 'auto';
   else if (NEST === 'inside') stage.innerHTML = cats + '<div class="grid">' + find + '</div>';
   else stage.innerHTML = (NEST ? '<div class="hd" style="padding:4px 0;position:relative">' + cats + find + '</div>' : cats + find) + '<div class="grid"></div>';
   list(stage.querySelector('.grid'));
@@ -61,7 +67,14 @@ const script = `(async () => { try {
   const layout = why => { const P = at('#pop'), bar = at('.bar'), cats = at('.cats'), grid = at('.grid'); check(bar.t >= P.t + 8 && bar.b <= P.t + 60, why + ': tabs not at the top ' + (bar.t - P.t)); check(Math.abs(cats.b - P.b) <= 3 && cats.w >= innerWidth - 2, why + ': categories not at the bottom ' + (P.b - cats.b));
     check(Math.abs(grid.t - P.t - 58) <= 2 && Math.abs(P.b - grid.b - 46) <= 3 && grid.w >= innerWidth - 2, why + ': grid ' + [grid.t - P.t, P.b - grid.b, grid.w]); check(getComputedStyle($('.find input')).visibility === 'hidden' && hit('.xp-find') && hit('[data-t=gif]') && hit('[data-cat="4"]'), why + ': cannot touch search, tabs or categories'); };
   layout('stickers');
+  // the third way to lay the stickers out, in a category of a mood
+  if (WA) { mood = 1; fill($('.stage')); await wait(1700); layout('mood'); const all = [...document.querySelectorAll('.st')].map(at); check(all.every(r => Math.abs(r.w - all[0].w) < 1 && r.h > 50), 'squeezed stickers ' + [all[0].w, all[0].h]); const top = all.filter(r => Math.abs(r.t - all[0].t) < 4).length; check(top === 5, 'mood: in a row ' + top); 
+    // the old layout took this box for a panel with bars and pressed all the stickers into one column
+    const box = $('.st').parentElement; box.setAttribute('data-wak-emoji-shell', '1'); [...box.children].forEach(el => el.setAttribute('data-wak-emoji-body', '1')); $('.grid').append(document.createElement('i')); await wait(900);
+    const after = [...document.querySelectorAll('.st')].map(at); check(!document.querySelector('[data-wak-emoji-body]') && after.filter(r => Math.abs(r.t - after[0].t) < 4).length === 5 && after[0].h > 50, 'one column of squeezed stickers ' + [after[0].w, after[0].h]);
+    mood = 0; fill($('.stage')); for (let i = 0; i < 5; i++) { await wait(500); measured(); } }
   const row = () => { const all = [...document.querySelectorAll('.st')].map(e => at(e)).filter(r => r.t >= at('.grid').t - 1), y = Math.min(...all.map(r => r.t)); return all.filter(r => Math.abs(r.t - y) < 4); };
+  if (MEASURE === 'rect') { for (let i = 0; i < 4 && getComputedStyle($('.grid')).zoom !== '1'; i++) { await wait(800); measured(); } check(getComputedStyle($('.grid')).zoom === '1', 'a grid that does not react stays small: ' + window.__wakPanelNote); }
   if (MEASURE === 'client') { check(columns === 5 && row().length === 5 && row().at(-1).r <= innerWidth && innerWidth - row().at(-1).r < 45, 'stickers in a row: ' + columns + ' right ' + row().at(-1)?.r); }
   else check(columns >= 3 && row().every(r => r.r <= innerWidth + 1) && row().at(-1).r > innerWidth * 0.7, 'grid broken where the page measures otherwise ' + columns);
   document.querySelector('[data-n="3"]').click(); check(sent.join() === '3', 'sticker not sent'); await wait(100); check(!localStorage.getItem('wak_xp_recent'), 'a sticker remembered as an emoji');
@@ -69,7 +82,7 @@ const script = `(async () => { try {
   $('.grid').scrollTop = 1500; await wait(400); measured(); await wait(100); check(row().length === columns, 'rows after scrolling');
   // the handle makes the panel taller and back, and leaves the chat visible
   $('.xp-grab').click(); await wait(500); const tall = at('#pop'); check(tall.h >= innerHeight - 215 && tall.h < innerHeight - 120 && at('footer').b <= tall.t + 8, 'tall panel ' + tall.h + ' footer ' + at('footer').b); layout('tall'); $('.xp-grab').click(); await wait(500); check(Math.abs(at('#pop').h - p.h) < 2, 'back to the usual height');
-  await open('emoji'); layout('emoji'); check(getComputedStyle($('.grid')).zoom === '1', 'emoji made smaller'); check(!$('.wak-xp-recent'), 'recent without anything sent');
+  await open('emoji'); layout('emoji'); check(WA || getComputedStyle($('.grid')).zoom === '1', 'emoji made smaller'); check([...document.querySelectorAll('.em')].every(e => at(e).r <= innerWidth + 1), 'emoji cut at the right edge: ' + Math.max(...[...document.querySelectorAll('.em')].map(e => at(e).r))); check(!$('.wak-xp-recent'), 'recent without anything sent');
   const pick = n => document.querySelectorAll('.em')[n].click(); pick(0); pick(9); pick(0); await wait(500);
   let recent = [...document.querySelectorAll('.wak-xp-recent button')]; check(recent.map(b => b.dataset.e).join('') === EM[0] + EM[9], 'recent: ' + recent.map(b => b.dataset.e)); check(at('.em').t >= at('.wak-xp-recent').b + 20, 'recent covers the grid'); sent = [];
   recent[1].click(); check($('#box').textContent === EM[9] && !sent.length, 'recent not written: ' + $('#box').textContent); $('.xp-del').click(); await wait(50); check($('#box').textContent === '', 'not deleted: ' + $('#box').textContent);
