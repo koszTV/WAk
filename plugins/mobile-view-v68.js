@@ -4497,7 +4497,7 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
 
  // === 1b. KLAWIATURA ZOSTAJE PO WYSŁANIU ===
  // Dotknięcie Wyślij przenosi fokus na przycisk, a wtedy Android chowa klawiaturę. Zatrzymujemy go w polu.
- let composingWord = false, keepKbdUntil = 0;
+ let composingWord = false, keepKbdUntil = 0, keepTurns = 0;
  document.addEventListener("compositionstart", e => { if (e.target === getComposeBox()) composingWord = true; }, true);
  document.addEventListener("compositionend", () => { composingWord = false; }, true);
  function refocusCompose(compose) {
@@ -4512,6 +4512,7 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
    e.preventDefault();
    if (!isKeyboardOpenNow()) return;
    keepKbdUntil = Date.now() + 700;
+   keepTurns = 0;
    if (!composingWord) return;
    // Zatwierdź podkreślone słowo, inaczej klawiatura dopisałaby je do następnej wiadomości.
    const sel = getSelection(), range = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
@@ -4520,7 +4521,7 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
    if (range && compose.contains(range.startContainer)) { sel.removeAllRanges(); sel.addRange(range); }
  }, { capture: true, passive: false });
  document.addEventListener("focusout", e => {
-   if (Date.now() > keepKbdUntil || e.target !== getComposeBox() || e.relatedTarget) return;
+   if (Date.now() > keepKbdUntil || e.target !== getComposeBox() || e.relatedTarget || ++keepTurns > 6) return; // dwa skrypty nie mogą przerzucać się kursorem bez końca
    queueMicrotask(() => {
      const compose = getComposeBox();
      if (compose && !activeEmojiEl && Date.now() <= keepKbdUntil && (!document.activeElement || document.activeElement === document.body)) refocusCompose(compose);

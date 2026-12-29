@@ -1344,7 +1344,8 @@
   if (window.visualViewport) {
     window.visualViewport.addEventListener("resize", scheduleSync, { passive: true });
   }
-  window.addEventListener("focus", () => {
+  window.addEventListener("focus", e => {
+    if (e.target !== window && e.target !== document) return; // tylko powrót do okna, nie każde pole
     if (Date.now() < expectingPickerUntil) {
       [50, 150, 350, 700, 1200, 1800].forEach(ms => setTimeout(syncVideoEditor, ms));
     }

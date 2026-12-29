@@ -93,8 +93,14 @@
   let sheetOpen = false;
   let instanceDestroyed = false;
 
+  // Podczas odpowiadania strona kilka razy przenosi kursor (menu, wiadomość, pole) i klawiatura skakała w górę i w dół.
+  // Przez ten czas nikt nie rusza kursora, a na końcu stawiamy go w polu raz.
+  let quietUntil = 0;
+  const quiet = ms => { quietUntil = ms ? Date.now() + ms : 0; };
+  for (const n of ["pointerdown", "touchstart"]) addWinListener(n, () => quiet(0), { capture: true, passive: true });
   window.__wakFocusBlockers.msgActions = el => {
     if (instanceDestroyed) return false;
+    if (Date.now() < quietUntil) return true;
     return !!(
       (sheetOpen || Date.now() < blockComposeFocusUntil) &&
       el &&
@@ -166,6 +172,7 @@
       html.wak-v62.wak-mf-on.wak-ms-stealth [data-wak-mf-card="1"],
       html.wak-v62.wak-mf-on.wak-ms-stealth [data-wak-mf-backdrop="1"],
       html.wak-v62.wak-mf-on.wak-ms-stealth [data-wak-react-bar="1"],
+      html.wak-ms-stealth [data-wak-ms-veil],
       html.wak-ms-stealth [data-wak-mf-card="1"],
       html.wak-ms-stealth [data-wak-mf-backdrop="1"],
       html.wak-ms-stealth [data-wak-react-bar="1"],
@@ -467,6 +474,7 @@
   let stealthTimer = 0;
   let stealthPoll = 0;
   let stealthObs = null;
+  const MENU_PARTS = '[role="menu"], [role="menuitem"], [role="application"] li, [role="application"] [role="button"], ul li, [data-animate-dropdown-item="true"], [data-animate-reaction-picker="true"]';
 
   function beginStealth(maxMs = 2000) {
     document.documentElement.classList.add("wak-ms-stealth");
@@ -478,7 +486,12 @@
     }
     findReactionBarElement();
     if (document.body) {
-      stealthObs = new MutationObserver(() => {
+      stealthObs = new MutationObserver(list => {
+        // Menu dostaje zasłonę, zanim przeglądarka zdąży je narysować. Okna z pytaniem zostają widoczne.
+        for (const m of list) for (const n of m.addedNodes) {
+          if (n.nodeType !== 1 || n.id === HOST_ID || n.closest("#main, #side") || n.querySelector('#main, #side, [data-animate-modal-popup="true"]') || n.matches('[data-animate-modal-popup="true"]')) continue;
+          if (n.matches(MENU_PARTS) || n.querySelector(MENU_PARTS)) n.setAttribute("data-wak-ms-veil", "");
+        }
         findReactionBarElement();
       });
       stealthObs.observe(document.body, { childList: true, subtree: true });
@@ -503,6 +516,7 @@
       stealthObs = null;
     }
     document.documentElement.classList.remove("wak-ms-stealth");
+    document.querySelectorAll("[data-wak-ms-veil]").forEach(el => el.removeAttribute("data-wak-ms-veil"));
   }
 
   // --- WEWNETRZNE API WHATSAPPA (REAKCJE, ODPOWIEDZ, GWIAZDKA) ---
@@ -755,6 +769,15 @@
     return footer.getBoundingClientRect().height > 92;
   }
 
+  /** Podpis paska z cytatem: pusty, gdy go nie ma. Zmienia się, gdy cytujesz inną wiadomość. */
+  function quoteSign() {
+    if (!hasFooterReplyBanner()) return "";
+    const footer = document.querySelector("#main footer"), box = getComposeBox(), out = [];
+    const walk = document.createTreeWalker(footer, NodeFilter.SHOW_TEXT);
+    for (let n; (n = walk.nextNode());) if (!box?.contains(n)) out.push(n.data);
+    return "+" + out.join("|") + footer.querySelectorAll("img").length;
+  }
+
   function getComposeBox() {
     return document.querySelector('#main footer div[contenteditable="true"], #main footer [role="textbox"]');
   }
@@ -806,32 +829,27 @@
     if (!onlyKeep) back();
   }
 
+  let quoteWays = 2; // ile dróg bez menu jeszcze próbować: 2 = funkcja strony i pole rozmowy, 1 = samo pole, 0 = tylko menu
   function tryReplyInternal(msgEl, onResult) {
     resolveWaInternalApis();
-    // Bez jawnej funkcji replyFn nie ruszamy chat.quotedMsg (w WA Web 2026 nie odswieza UI cytatu!)
-    if (!waApi.replyFn) {
-      onResult(false);
-      return;
-    }
-
-    const msgModel = getMsgModelFromDom(msgEl);
-    const chat = getChatForMsg(msgModel);
-    if (!msgModel || !chat) {
-      onResult(false);
-      return;
-    }
+    const msgModel = getMsgModelFromDom(msgEl), chat = getChatForMsg(msgModel);
+    const byField = chat && "composeQuotedMsg" in chat, odd = /^(revoked|e2e_notification|notification|notification_template|gp2|call_log|protocol|debug)$/.test(msgModel?.type || "");
+    if (!msgModel || !chat || odd || !quoteWays || !(waApi.replyFn && quoteWays === 2) && !byField) { onResult(false); return; }
 
     const footer = document.querySelector("#main footer");
-    const beforeH = footer ? footer.getBoundingClientRect().height : 0;
-    const hadBanner = hasFooterReplyBanner();
+    const beforeH = footer ? footer.getBoundingClientRect().height : 0, before = quoteSign(), old = byField ? chat.composeQuotedMsg : null;
+    const same = byField && old === msgModel;
+    const byFn = waApi.replyFn && quoteWays === 2;
 
+    quiet(1500);
     try {
-      holdCompose(true);
-      waApi.replyFn(chat, msgModel);
+      if (same) { quiet(0); holdCompose(); onResult(true); return; }
+      if (byFn) waApi.replyFn(chat, msgModel); else chat.composeQuotedMsg = msgModel;
     } catch (err) {
-      holdEnd?.();
+      quiet(0);
+      quoteWays--;
       console.warn("[WAk Msg v25] Reply API blad:", err);
-      onResult(false);
+      tryReplyInternal(msgEl, onResult);
       return;
     }
 
@@ -839,21 +857,27 @@
     // porażkę uruchamiało drugą drogę (menu): klawiatura chowała się i wyskakiwała jeszcze raz.
     const started = performance.now();
     const look = () => {
-      const now = document.querySelector("#main footer");
-      const grew = now && now.getBoundingClientRect().height >= beforeH + 6;
+      const now = document.querySelector("#main footer"), sign = quoteSign();
       const waited = performance.now() - started;
-      if (grew || (hasFooterReplyBanner() && (!hadBanner || waited >= 90))) {
-        console.log("[WAk Msg v25] Odpowiedz OK (internal)");
-        holdCompose();
+      if (sign && sign !== before || !before && now && now.getBoundingClientRect().height >= beforeH + 6 || before && sign && waited >= 500 && old && old.body === msgModel.body && chat.composeQuotedMsg === msgModel) {
+        console.log("[WAk Msg v25] Odpowiedz OK (" + (byFn ? "funkcja" : "pole rozmowy") + ")");
+        finishReply();
         onResult(true);
       } else if (waited < 900) {
         setTimeout(look, 40);
       } else {
-        holdEnd?.();
-        onResult(false);
+        // Ta droga tu nie działa: sprzątamy po niej i więcej jej nie próbujemy.
+        quoteWays--;
+        if (!byFn) try { chat.composeQuotedMsg = old; } catch (_) {}
+        tryReplyInternal(msgEl, onResult);
       }
     };
     setTimeout(look, 40);
+  }
+  /** Koniec odpowiadania: kursor w polu raz, a przez chwilę strona nie przenosi go z powrotem. */
+  function finishReply() {
+    quiet(500);
+    holdCompose();
   }
 
   async function tryStarInternal(msgEl) {
@@ -1712,6 +1736,7 @@
   function executeWaMenuAction(msgEl, origTarget, matchList, opts = {}) {
     if (!msgEl || !msgEl.isConnected || waOpInFlight) return;
     lockWaOp();
+    if (opts.focusCompose) quiet(3200);
 
     const { focusCompose = false, notFoundToast = "Niedostępne dla tej wiadomości" } = opts;
 
@@ -1721,10 +1746,11 @@
         dismissNativePopups();
         clearHoverOnMessage(msgEl);
         unlockWaOp();
-        if (focusCompose) holdCompose();
+        if (focusCompose) finishReply();
         return;
       }
       if (!items || items.length < 2) {
+        quiet(0);
         dismissNativePopups();
         clearHoverOnMessage(msgEl);
         setTimeout(() => {
@@ -1739,6 +1765,7 @@
       );
 
       if (!hit) {
+        quiet(0);
         dismissNativePopups();
         clearHoverOnMessage(msgEl);
         setTimeout(() => {
@@ -1764,7 +1791,7 @@
             clearTimeout(waOpSafetyTimer);
             waOpSafetyTimer = 0;
           }
-          if (focusCompose) holdCompose();
+          if (focusCompose) whenQuoted(finishReply);
           setTimeout(() => {
             if (!waOpInFlight) endStealth();
           }, 360);
@@ -1773,13 +1800,23 @@
     });
   }
 
+  let quoteBefore = "";
+  /** Kursor wraca dopiero razem z cytatem, więc klawiatura wyjeżdża raz. */
+  function whenQuoted(done) {
+    const from = performance.now();
+    (function look() {
+      const sign = quoteSign();
+      if (sign && sign !== quoteBefore || performance.now() - from > 700) done(); else setTimeout(look, 40);
+    })();
+  }
   function runReplyAction(msgEl, origTarget) {
     if (!msgEl || !msgEl.isConnected || waOpInFlight) return;
+    quoteBefore = quoteSign();
     tryReplyInternal(msgEl, ok => {
       if (!ok) {
         executeWaMenuAction(msgEl, origTarget, ["odpowiedz", "reply"], {
           focusCompose: true,
-          already: hasFooterReplyBanner,
+          already: () => { const sign = quoteSign(); return !!sign && sign !== quoteBefore; },
           notFoundToast: "Nie można odpowiedzieć na tę wiadomość"
         });
       }
@@ -2142,6 +2179,14 @@
         e.stopImmediatePropagation();
       }
     };
+
+    // „✕” przy cytacie nie zabiera kursora z pola, więc klawiatura zostaje.
+    addWinListener("mousedown", e => {
+      const btn = e.target instanceof Element && e.target.closest('#main footer button, #main footer [role="button"]'), box = getComposeBox();
+      if (!btn || !box || !box.contains(document.activeElement) || !hasFooterReplyBanner()) return;
+      const name = ((btn.getAttribute("aria-label") || "") + " " + Array.from(btn.querySelectorAll("[data-icon]"), i => i.getAttribute("data-icon")).join(" ") + " " + (btn.querySelector("svg title")?.textContent || "")).toLowerCase();
+      if (/anuluj|zamknij|cancel|close|(^|\s|-)x(\s|-|$)/.test(name) || btn.getBoundingClientRect().bottom <= box.getBoundingClientRect().top + 4) e.preventDefault();
+    }, true);
 
     addWinListener("pointerup", swallowGhost, true);
     addWinListener("pointercancel", swallowGhost, true);

@@ -35,16 +35,46 @@ for (const n of ['contextmenu', 'mouseover', 'click']) $('m').addEventListener(n
   document.body.setAttribute('data-result', 'pass');
 } catch (e) { document.body.setAttribute('data-result', 'fail'); document.body.setAttribute('data-reason', e.message); } })();
 </script></body></html>`;
+// Recording 26302: the page has no reply function, so WAk went through the menu. The menu and the page moved the cursor
+// several times, the keyboard jumped up and down, the menu flashed, and an older quote stayed in the field.
+const swipe = (way, open) => `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><div id="app"><div id="main"><header></header><div role="row"><div data-id="A" id="m"><div class="copyable-text" data-pre-plain-text="[x]" style="width:200px;height:40px">Nowa</div></div></div>
+<footer style="min-height:60px"><div id="quote"></div><div contenteditable="true" role="textbox" id="box" style="height:40px">.</div></footer></div></div><button id="other">x</button>
+<script>
+const wait = ms => new Promise(r => setTimeout(r, ms)), check = (ok, why) => { if (!ok) throw Error(why); }, $ = id => document.getElementById(id);
+let menus = 0, seen = 0, blinks = 0; const show = t => { $('quote').innerHTML = '<div style="height:60px"><span>' + t + '</span><button aria-label="Anuluj" id="x" style="width:30px;height:30px"></button></div>'; };
+let quoted; const chat = { id: 'c' }, msg = { id: { _serialized: 'A' }, type: 'chat', t: 1, chat };
+if (${JSON.stringify(way)} !== 'menu') Object.defineProperty(chat, 'composeQuotedMsg', { get: () => quoted, set(v) { quoted = v; if (v && ${JSON.stringify(way)} === 'field') { setTimeout(() => $('other').focus(), 60); setTimeout(() => show('Nowa'), 300); setTimeout(() => $('box').focus(), 200); } } });
+const mods = { WAWebMsgCollection: { MsgCollection: { get: () => msg } } };
+window.require = n => n === '__debug' ? { modulesMap: Object.fromEntries(Object.keys(mods).map(k => [k, { exports: mods[k] }])) } : mods[n];
+const menu = () => { if ($('menu')) return; menus++; const d = document.createElement('div'); d.id = 'menu'; d.style.cssText = 'position:fixed;left:100px;top:200px;background:#222'; d.innerHTML = '<ul role="menu" tabindex="-1">' + ['Odpowiedz', 'Kopiuj', 'Przekaż'].map(t => '<li role="menuitem" tabindex="0" style="width:160px;height:40px">' + t + '</li>').join('') + '</ul>'; document.body.append(d);
+  d.querySelector('li').focus(); setTimeout(() => { if (d.isConnected && getComputedStyle(d).opacity > 0.1) seen++; }, 0);
+  d.querySelector('li').addEventListener('click', () => { d.remove(); $('box').focus(); setTimeout(() => $('other').focus(), 60); setTimeout(() => $('box').focus(), 160); setTimeout(() => show('Nowa'), 260); }); };
+$('m').addEventListener('contextmenu', e => { e.preventDefault(); menu(); }); document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('menu')) { $('menu').remove(); $('box').focus(); } });
+</script><script>try{${code}}catch(e){window.failed=e.message}</script><script>
+(async () => { try {
+  check(!window.failed, window.failed); await wait(400); show('Stara'); const box = $('box');
+  if (${open}) box.focus(); else document.activeElement.blur();
+  let last = document.activeElement === box; const look = () => { const on = document.activeElement === box; if (on !== last) { blinks++; last = on; } };
+  for (const n of ['focusin', 'focusout']) document.addEventListener(n, () => setTimeout(look, 0)); setInterval(look, 10);
+  window.__reply($('m'), $('m')); await wait(4500);
+  check($('quote').textContent.includes('Nowa'), 'an older quote stays: ' + $('quote').textContent); check(document.activeElement === box, 'no cursor'); check(blinks === (${open} ? 0 : 1), 'the keyboard moved ' + blinks + ' times'); check(!seen, 'the menu was visible'); check(${JSON.stringify(way)} !== 'field' || !menus, 'menu not needed');
+  // the cross of the quote leaves the keyboard alone
+  const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true }); $('x').dispatchEvent(down); check(down.defaultPrevented, 'the cross takes the cursor');
+  $('other').focus(); await wait(300); check(document.activeElement === $('other'), 'the field keeps the focus for ever');
+  document.body.setAttribute('data-result', 'pass');
+} catch (e) { document.body.setAttribute('data-result', 'fail'); document.body.setAttribute('data-reason', e.message); } })();
+</script></body></html>`;
 const browser = [process.env.CHROMIUM_BIN, 'chromium', 'google-chrome', 'google-chrome-stable', 'chromium-browser'].filter(Boolean).find(c => spawnSync(c, ['--version'], { stdio: 'ignore' }).status === 0);
 assert.ok(browser, 'Install Chromium or set CHROMIUM_BIN');
-for (const [delay, steal] of [[20, false], [450, false], [450, true]]) {
+const pages = [[20, false], [450, false], [450, true]].map(([d, st]) => [d + '/' + st, page(d, st)]).concat(['field', 'dead', 'menu'].flatMap(w => [true, false].map(o => [w + '/' + (o ? 'keyboard' : 'no keyboard'), swipe(w, o)])));
+for (const [name, text] of pages) {
   const dir = mkdtempSync(join(tmpdir(), 'wak-reply-'));
   try {
-    writeFileSync(join(dir, 'page.html'), page(delay, steal));
+    writeFileSync(join(dir, 'page.html'), text);
     const res = spawnSync(browser, ['--headless', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--disable-background-networking', '--no-first-run', '--window-size=500,860',
       '--virtual-time-budget=20000', '--user-data-dir=' + join(dir, 'profile'), '--dump-dom', 'file://' + join(dir, 'page.html')], { encoding: 'utf8', timeout: 60000, maxBuffer: 8 * 1024 * 1024 });
     const body = (/<body[^>]*>/.exec(res.stdout || '') || ['no page'])[0];
-    assert.match(body, /data-result="pass"/, delay + '/' + steal + ' ' + body);
+    assert.match(body, /data-result="pass"/, name + ' ' + body);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
-console.log('Reply: answered once, the keyboard stays open while the quote slides in, a touch ends the guard.');
+console.log('Reply: answered once, the keyboard moves at most once, the menu is never seen, a new quote replaces the old one, a touch ends the guard.');

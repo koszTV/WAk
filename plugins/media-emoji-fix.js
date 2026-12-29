@@ -2346,8 +2346,13 @@
   let edTouchY = 0;
 
   // Po powrocie z systemowego wyboru plików Androida: zablokuj niechcianą klawiaturę i szybko wyłap edytor!
-  function onReturnFromFilePicker() {
-    if (Date.now() > expectingMediaEditorUntil) return;
+  // Raz na wybór pliku. Zdarzenie „focus” zgłasza też każde pole, a nie tylko okno: przez 25 s po użyciu spinacza zabierało to
+  // kursor z pola pisania i walczyło ze skryptem, który go oddaje. Tysiące takich rund zatykały zegary strony i WAk stawał.
+  let pickerOpen = false;
+  function onReturnFromFilePicker(e) {
+    if (e && e.target !== window && e.target !== document) return;
+    if (!pickerOpen || Date.now() > expectingMediaEditorUntil) return;
+    pickerOpen = false;
     blockEditorCaptionFocusUntil = Date.now() + 1800;
     blockComposeAutoFocusUntil = Date.now() + 1800;
     const act = document.activeElement;
@@ -2376,6 +2381,7 @@
     // 1. Tapnięcie pozycji w menu spinacza (Dokument / Zdjęcia i filmy / Kamera / Audio) -> oczekuj powrotu z pliku
     if (t.closest('[data-wak-attach-menu="1"]')) {
       expectingMediaEditorUntil = Date.now() + 25000;
+      pickerOpen = true;
       return;
     }
 
