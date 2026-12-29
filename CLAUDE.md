@@ -1,6 +1,6 @@
 # CLAUDE.md: kontekst pracy nad WAkiem
 
-Stan na 29.12.2026, wersja skryptów z rewizji `a46ec0b`. Ten plik jest dla każdego, kto przejmuje pracę (Claude albo człowiek). Po większej zmianie popraw rozdziały 1, 7 i 8.
+Stan na 30.12.2026, wersja skryptów z rewizji `1465fae`. Ten plik jest dla każdego, kto przejmuje pracę (Claude albo człowiek). Po większej zmianie popraw rozdziały 1, 7 i 8.
 
 WAk to nieoficjalna aplikacja na Androida (Kotlin + WebView), która otwiera WhatsApp Web i dokłada do niego skrypty JS: układ na telefon, motywy, powiadomienia, głosówki, notatki. Szczegóły techniczne kolejnych wersji są w `README.md`.
 
@@ -13,8 +13,9 @@ WAk to nieoficjalna aplikacja na Androida (Kotlin + WebView), która otwiera Wha
 | Gałąź robocza | `feature/wak-hub-v1.1` (PR #1 do `main`, otwarty) |
 | `main` | `d99dfd1`, stary kod, nie ruszać |
 | APK | 1.3.5, `versionCode` 32, `applicationId` `com.wak.app`, minSdk 26, w Releases |
-| Paczka skryptów | rewizja `a46ec0b`, 33 pliki, `minApk` 25, gałąź `wak-packs` |
-| Theme Studio | 4.2 |
+| Paczka skryptów | rewizja `1465fae`, 33 pliki, `minApk` 25, gałąź `wak-packs` |
+| Theme Studio | 4.3 |
+| Kotlin | na gałęzi są zmiany czekające na następny APK (rozdział 7.5). APK wydajemy dopiero na znak właściciela |
 | iPhone | wersja próbna `ios-v0.1.0`, sprawdzona tylko w symulatorze |
 
 ## 2. Zasady właściciela
@@ -106,9 +107,11 @@ Telefon testowy: Samsung, WebView Chrome/161, ekran 384×750 px CSS, klawiatura 
 
 ## 6. Diagnozowanie
 
-Właściciel przysyła film z ekranu i raport: Theme Studio → na dole każdej zakładki → „Kopiuj raport z całego WAka”. Raport ma części: TELEFON, DODATKI, PANEL EMOTEK I NAKLEJEK, POŁĄCZENIA, ZACIĘCIA, PISANIE, BŁĘDY SKRYPTÓW, WYGLĄD. Zawiera budowę strony i liczby, bez treści wiadomości.
+Właściciel przysyła film z ekranu i raport: Theme Studio → na dole każdej zakładki → „Kopiuj raport z całego WAka”. Raport ma części: TELEFON, DODATKI, PANEL EMOTEK I NAKLEJEK, POŁĄCZENIA, MIKROFON I KAMERA, ZACIĘCIA, PISANIE, BŁĘDY SKRYPTÓW, WYGLĄD. Zawiera budowę strony i liczby, bez treści wiadomości.
 
 Najpierw znajdź przyczynę w filmie i raporcie, potem odtwórz ją w atrapie i dopiero wtedy poprawiaj. Zgadywanie kilka razy wydłużyło naprawy.
+
+`scripts/phone-log.sh` pokazuje na żywo (przez `adb`) rodzaj i ważność powiadomień WAka, dzwonek, stan ekranu i błędy aplikacji, bez nazw i treści. Konsola strony nie trafia do logów Androida, widać ją tylko w małej konsoli.
 
 Po wydaniu paczki telefon może jeszcze do 5 minut widzieć starą listę (pamięć podręczna GitHuba).
 
@@ -139,30 +142,42 @@ Naklejka nie ma dymka, więc zostaje w Theme Studio na liście `pending` i co kl
 - `keepBottom` wyrównuje teraz tylko o tyle, o ile rozmowa urosła. Test: `scripts/test-sticker-scroll.mjs` (stara wersja przez `THEME_PLUGIN`).
 - Po każdej zmianie w trzymaniu końca sprawdź na telefonie także przewijanie w górę, i to w czacie z naklejkami.
 
-### 7.4 Do obserwowania
+### 7.4 Lupa zamykała panel emotek (naprawione, potwierdzone na telefonie 30.12.2026)
 
-- Hub: po „Pozostań na tej stronie” przy przeładowaniu znika przycisk „Zastosuj zmiany”, choć strona działa na starych skryptach (Kotlin, do następnego APK).
-- Mikrofon albo kamera czasem odmawiają zaraz po ponownym otwarciu WAka. Przyczyna nieznana.
+Klawiatura zmienia wysokość strony, a WhatsApp zamyka wtedy okienka z ustawieniem `dismissOnWindowResize` (`WAWebUim`) i oddaje kursor do pola pisania. Jego odbiorca `resize` zgłasza się przed skryptami WAka, więc `stopImmediatePropagation` go nie zatrzymuje.
+
+- `keepPanelOnResize` w `media-emoji-fix.js` wyłącza to ustawienie tylko temu panelowi, a kursor idzie prosto do wyszukiwarki. Gdy strona zmieni budowę, wraca stara droga przez ukryte pole.
+- Test: `scripts/test-panel.mjs`, układ `metrics`, część z `KEYBOARD`.
+
+### 7.5 Czeka na następny APK (Kotlin, na gałęzi)
+
+- Hub: `RunningPage` pamięta, z czym strona naprawdę ruszyła, więc „Zastosuj zmiany” zostaje po „Pozostań na tej stronie”. Próba na emulatorze: `storeOfAddons`.
+- Odmowy mikrofonu i kamery zapisuje `CaptureLog` (część MIKROFON I KAMERA w raporcie). Odmowy widziane przez stronę zapisuje `call-camera.js` i działają już teraz, bez nowego APK.
+
+### 7.6 Do obserwowania
+
+- Mikrofon albo kamera czasem odmawiają zaraz po ponownym otwarciu WAka. Przyczyna nieznana, czekamy na raport. Trop niesprawdzony: przerwane pytanie Androida wraca puste i `mediaPermissionLauncher` traktuje je jak zgodę (w zapisie „pytanie-przerwane”).
+- Karta w ostatnich aplikacjach jest szara zamiast granatowej, gdy inna aplikacja otworzy się wprost nad WAkiem. To celowe: nie ma czasu zasłonić czatu, więc zdjęcie jest zabronione.
 
 ### Naprawione i potwierdzone na telefonie
 
 - Pisanie i wysyłanie zaraz po wysłaniu filmu. Przyczyną był `onReturnFromFilePicker`.
 - Zacięcie strony po „Wyślij”: na ostatnim filmie nie wróciło.
 - Kasowanie emotek i naklejki po 5 w rzędzie.
+- Odpowiadanie przesunięciem: klawiatura spokojna, nowy cytat zastępuje stary, ✕ zostawia klawiaturę.
+- Koniec rozmowy po wysłaniu i przy otwartej klawiaturze, przewijanie w górę także z naklejkami.
+- Karta w ostatnich aplikacjach nie pokazuje czatu.
 
 ## 8. Zadania
 
 **Teraz**
 
-1. Błędy 7.1, 7.2 i 7.3 są zamknięte. Następne w kolejce jest sprawdzenie listy poniżej.
+1. Właściciel wybiera nową funkcję do następnego APK. Razem z nią wychodzą zmiany z 7.5.
 
 **Do sprawdzenia na telefonie**
 
-- odpowiadanie przesunięciem: klawiatura spokojna, nowy cytat zastępuje stary, ✕ zostawia klawiaturę,
 - okno przychodzącej rozmowy,
-- dotknięcia na liście połączeń (nieodebrane i ostatnie),
-- jednolita karta w kolorze ekranu blokady na liście ostatnich aplikacji Samsunga,
-- lupa w panelu emotek,
+- dotknięcia na liście połączeń (nieodebrane i ostatnie). Skrypt tylko otwiera menu, ale reakcji samego WhatsAppa na wiersz nie znamy, więc nie testuj tego automatem,
 - powiadomienia od firm,
 - wersja na prawdziwym iPhonie.
 
