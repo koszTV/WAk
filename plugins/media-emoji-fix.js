@@ -1592,9 +1592,28 @@
     return true;
   }
 
+  /** WhatsApp zamyka swoje okienko, gdy klawiatura zmienia wysokość strony. Zdarzenia nie da się zatrzymać: jego odbiorca zgłosił się
+   * przed naszymi skryptami, a dla okna liczy się tylko kolejność. Wyłączamy więc to ustawienie temu jednemu panelowi. */
+  function keepPanelOnResize(panel) {
+    let kept = false;
+    try {
+      const uim = Object.values(window.require("WAWebUim")).find(x => x?.Manager);
+      const walk = item => {
+        const node = item.getNode?.();
+        if (node && item.dismissOnWindowResize && (node.contains(panel) || panel.contains(node))) item.dismissOnWindowResize = false;
+        if (node && item.dismissOnWindowResize === false && (node.contains(panel) || panel.contains(node))) kept = true;
+        for (const child of item.children || []) walk(child);
+      };
+      walk(uim.Manager.root);
+    } catch (_) {}
+    return kept;
+  }
+
   function startKeyboardHandoffForSearch(wantedTab) {
     cancelKbdToEmoji();
     cancelSearchHandoff();
+    const here = getActiveEmojiPanel();
+    if (here && keepPanelOnResize(here) && focusRealSearchInput()) return; // bez objazdu przez ukryte pole
     ensureBridgeMounted();
 
     blockSearchAutoFocusUntil = 0;

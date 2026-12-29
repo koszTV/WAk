@@ -1792,7 +1792,7 @@
       "RAPORT WAk · " + new Date().toLocaleString("pl-PL"),
       ...part("TELEFON", () => [
         (agent.match(/Android [\d.]+/) || ["Android ?"])[0] + " · " + (agent.match(/Chrome\/\d+/) || ["?"])[0] + " · ekran " + innerWidth + "x" + innerHeight + " x" + devicePixelRatio,
-        "aktualizacja czeka: " + ask("packNews", "?") + " · edytor 4.2",
+        "aktualizacja czeka: " + ask("packNews", "?") + " · edytor 4.3",
         "stan strony: " + (Array.from(root.classList).filter(c => c.startsWith("wak-")).join(" ") || "brak")]),
       ...part("DODATKI", () => [
         "działają: " + (Array.from(document.querySelectorAll('style[id*="wak"]'), el => el.id.replace(/[^\w-]/g, "").slice(0, 40)).join(", ") || "brak"),
@@ -1802,6 +1802,12 @@
         return list.length ? list : ["jeszcze nie otwierany: otwórz naklejki i emotki na 2 sekundy, potem skopiuj raport jeszcze raz"];
       }),
       ...part("POŁĄCZENIA", () => ["okno rozmowy: " + (Array.from(document.querySelectorAll("[data-wak-call-window]"), el => el.getAttribute("data-wak-call-window")).join(",") || "brak")]),
+      ...part("MIKROFON I KAMERA", () => {
+        let app = null;
+        try { if (typeof window.WAk?.captureNotes === "function") app = JSON.parse(window.WAk.captureNotes()); } catch (_) { app = ["zapis nieczytelny"]; }
+        const page = JSON.parse(localStorage.getItem("wak_capture_notes") || "[]"), line = t => " " + String(t).slice(0, 220);
+        return ["odmowy w aplikacji: " + (app ? app.length || "brak" : "zapis dopiero w następnym APK"), ...(app || []).map(line), "odmowy na stronie: " + (page.length || "brak"), ...page.map(line)];
+      }),
       ...part("ZACIĘCIA", () => { const list = JSON.parse(localStorage.getItem("wak_pulse_notes") || "[]"); return list.length ? list.map(String) : ["brak"]; }),
       ...part("PISANIE", () => {
         const box = document.querySelector('#main footer [contenteditable="true"], #main footer [role="textbox"]');

@@ -59,6 +59,19 @@
     note("kamera:" + kind(e));
     if (e?.name === "NotAllowedError") setGranted(false);
   }
+  // ------------------------------------------------------------ zapis odmów do raportu: tylko czas, urządzenie i rodzaj błędu
+  const REFUSED = "wak_capture_notes", WORDS = ["Permission denied by system", "Permission denied", "Permission dismissed", "Could not start audio source", "Could not start video source", "Requested device not found", "Failed due to shutdown", "Invalid state"];
+  let shownAt = performance.now();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) shownAt = performance.now(); });
+  function refused(ask, e, from) {
+    try {
+      const list = JSON.parse(localStorage.getItem(REFUSED) || "[]"), s = ms => (ms / 1000).toFixed(1) + " s", p = n => String(n).padStart(2, "0"), d = new Date(), now = performance.now();
+      const words = WORDS.find(w => String(e?.message || "").startsWith(w));
+      list.push(p(d.getDate()) + "." + p(d.getMonth() + 1) + " " + p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds()) + " · " + (ask?.audio && ask?.video ? "mikrofon i kamera" : ask?.video ? "kamera" : "mikrofon") +
+        " · błąd na stronie: " + kind(e) + (words ? " (" + words + ")" : "") + " · odpowiedź po " + s(now - from) + " · na ekranie od " + s(now - shownAt) + ", strona od " + s(now) + (document.hidden ? " · w tle" : ""));
+      localStorage.setItem(REFUSED, JSON.stringify(list.slice(-12)));
+    } catch (_) {}
+  }
   async function openFor(ask) {
     try { return done(await open(ask)); } catch (e) {
       failed(e);
@@ -68,10 +81,15 @@
     }
   }
   Object.defineProperty(md, "getUserMedia", { configurable: true, writable: true, value: function (...args) {
-    if (!args[0]?.video) return Reflect.apply(original, this, args);
+    const from = performance.now();
+    if (!args[0]?.video) {
+      const answer = Reflect.apply(original, this, args);
+      answer?.then?.(null, e => refused(args[0], e, from)); // strona dostaje tę samą odpowiedź, tu tylko zapis
+      return answer;
+    }
     asked++;
     note("strona-prosi");
-    return openFor(args[0]);
+    return openFor(args[0]).catch(e => { refused(args[0], e, from); throw e; });
   } });
 
   // ------------------------------------------------------------ dotknięcie kamery, na które strona nie reaguje
@@ -96,7 +114,7 @@
     opening = 1;
     try {
       note("wak-otwiera");
-      const stream = done(await open({ video: { facingMode: "user" } }));
+      const from = performance.now(), stream = done(await open({ video: { facingMode: "user" } }).catch(e => { refused({ video: true }, e, from); throw e; }));
       stream.getTracks().forEach(track => track.stop());
       await wait(1000); // na wiadomość o zgodzie strona może zareagować sama
       if (asked === before && btn.isConnected && talking()) { note("ponowne-dotkniecie"); btn.click(); }

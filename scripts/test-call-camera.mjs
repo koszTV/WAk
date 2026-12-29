@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 // Android WebView answers "prompt" about the camera for ever (aw_permission_manager.cc), so WhatsApp's
 // camera button did nothing on a phone recording of 1.2.1. The page here behaves like that button.
-const source = readFileSync(new URL('../plugins/call-camera.js', import.meta.url), 'utf8');
+const source = readFileSync(process.env.CAMERA_PLUGIN || new URL('../plugins/call-camera.js', import.meta.url), 'utf8');
 const TRUST = 'if (!e.isTrusted) return;';
 assert.ok(source.includes(TRUST), 'only a real touch may open the camera');
 const code = source.replace(TRUST, '').replaceAll('</script', '<\\/script');
@@ -15,7 +15,7 @@ const page = mode => `<!doctype html><html><head><meta charset="utf-8"></head><b
 <button id="mic" aria-label="Wycisz mikrofon"><span data-icon="mic"></span></button></div><button id="outside" aria-label="Rozmowa wideo">x</button>
 <script>
 const mode = ${JSON.stringify(mode)}, wait = ms => new Promise(r => setTimeout(r, ms)), check = (ok, why) => { if (!ok) throw Error(why); };
-let talk = true, live = 0, opened = [], toasts = [], infos = [], changes = 0, devices = 0;
+let talk = true, live = 0, opened = [], toasts = [], infos = [], changes = 0, devices = 0, micFails = null;
 window.WAk = { toast: t => toasts.push(t) };
 window.__wakCallAudioTraceV1 = () => ({ inCall: talk });
 console.info = t => infos.push(String(t));
@@ -27,6 +27,7 @@ const md = new EventTarget();
 md.getUserMedia = async ask => {
   await wait(120);
   opened.push(ask);
+  if (micFails && !ask.video) throw micFails;
   if (mode === 'refused' && ask.video) throw new DOMException('no', 'NotAllowedError');
   if (mode === 'picky' && ask.video?.deviceId) throw new DOMException('no', 'OverconstrainedError');
   const track = new EventTarget();
@@ -73,6 +74,16 @@ early.addEventListener('change', () => changes++);
   }
   await navigator.mediaDevices.getUserMedia({ audio: true });
   check(opened.at(-1).audio === true && !('video' in opened.at(-1)), 'the microphone request was changed');
+  // The report gets the reason, never the text of the page; the page gets the very same error.
+  const notes = () => JSON.parse(localStorage.getItem('wak_capture_notes') || '[]');
+  const old = notes().length; check((mode === 'refused') === notes().some(n => n.includes(' · kamera · błąd na stronie: NotAllowedError')), 'camera refusal ' + notes());
+  micFails = new DOMException('Could not start audio source', 'NotReadableError'); let got = null;
+  try { await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { got = e; }
+  await wait(50); check(got === micFails, 'the page got another error');
+  check(notes().length === old + 1 && /^\\d\\d\\.\\d\\d \\d\\d:\\d\\d:\\d\\d · mikrofon · błąd na stronie: NotReadableError \\(Could not start audio source\\) · odpowiedź po [\\d.]+ s · na ekranie od [\\d.]+ s, strona od [\\d.]+ s/.test(notes().at(-1)), 'microphone refusal ' + notes().at(-1));
+  micFails = new DOMException('Jan 600700800', 'AbortError');
+  for (let i = 0; i < 15; i++) try { await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (_) {}
+  await wait(50); check(notes().length === 12 && !JSON.stringify(notes()).includes('600700800'), 'private text or too many notes ' + notes());
   document.body.setAttribute('data-result', 'pass');
 } catch (e) { document.body.setAttribute('data-result', 'fail'); document.body.setAttribute('data-reason', e.message); } })();
 </script></body></html>`;

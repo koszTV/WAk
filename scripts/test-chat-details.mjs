@@ -38,7 +38,7 @@ ${msg('last', 'out', '')}</div>
 <div id="spin"><div style="width:40px;height:40px;margin:0 auto;background:#333"><svg width="20" height="20"></svg></div></div></div>
 <footer><div contenteditable="true">pole</div></footer></div></div>
 <script>const wait = ms => new Promise(r => setTimeout(r, ms)), check = (ok, why) => { if (!ok) throw Error(why); }, $ = q => document.querySelector(q), css = (el, p, ps) => getComputedStyle(el, ps)[p];
-window.WAk = { toast() {}, hubTools: () => true }; const MODELS = [['Ola', '481@c.us', 5], ['Tata', '482@c.us', 9], ['Klasa', '483@g.us', 3], ['Kanał', '484@newsletter', 10]].map(([n, i, t]) => ({ id: { _serialized: i, server: i.split('@')[1] }, formattedTitle: n, t })); let active = MODELS[0]; window.require = n => n === 'WAWebCollections' ? { Chat: { getActive: () => active, getModelsArray: () => MODELS } } : null;
+window.WAk = { toast() {}, hubTools: () => true, captureNotes: () => JSON.stringify(['29.12 10:00:00 · mikrofon · odmówił: Android · brak-zgody']) }; const MODELS = [['Ola', '481@c.us', 5], ['Tata', '482@c.us', 9], ['Klasa', '483@g.us', 3], ['Kanał', '484@newsletter', 10]].map(([n, i, t]) => ({ id: { _serialized: i, server: i.split('@')[1] }, formattedTitle: n, t })); let active = MODELS[0]; window.require = n => n === 'WAWebCollections' ? { Chat: { getActive: () => active, getModelsArray: () => MODELS } } : null;
 const T = ${JSON.stringify(typing)}, KEY = 'wak_theme_studio_v1', BASE = { in: '#363533', out: '#000000', radius: 24 };
 localStorage.setItem(KEY, JSON.stringify({ v: 1, theme: START, saved: [], chats: {} }));</script>
 <script>try { ${plugin} } catch (e) { window.failed = e.message; }</script>
@@ -71,7 +71,7 @@ localStorage.setItem(KEY, JSON.stringify({ v: 1, theme: START, saved: [], chats:
     // one report of everything, on every tab, without names or messages
     let copied = ''; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async t => { copied = t; } } }); localStorage.setItem('wak_xp_notes', JSON.stringify({ sticker: 'dziś · ułożony · sticker' }));
     for (const b of [...ui.querySelectorAll('[data-tab][role=tab]')].map(x => x.dataset.tab)) { tap('[data-tab=' + b + '][role=tab]'); check(ui.querySelectorAll('[data-act=report]').length === 1, 'report on the tab ' + b); }
-    tap('[data-act=report]'); await wait(50); for (const word of ['TELEFON', 'DODATKI', 'theme-studio.js', 'PANEL EMOTEK', '[sticker] dziś · ułożony', 'POŁĄCZENIA', 'ZACIĘCIA', 'PISANIE', 'BŁĘDY SKRYPTÓW', 'WYGLĄD', 'message-in:']) check(copied.includes(word), 'report without ' + word + ': ' + copied.slice(0, 500));
+    tap('[data-act=report]'); await wait(50); for (const word of ['TELEFON', 'DODATKI', 'theme-studio.js', 'PANEL EMOTEK', '[sticker] dziś · ułożony', 'POŁĄCZENIA', 'MIKROFON I KAMERA', 'odmowy w aplikacji: 1', 'odmówił: Android · brak-zgody', 'odmowy na stronie: brak', 'ZACIĘCIA', 'PISANIE', 'BŁĘDY SKRYPTÓW', 'WYGLĄD', 'message-in:']) check(copied.includes(word), 'report without ' + word + ': ' + copied.slice(0, 500));
     check(!/Treść|Ola|Romek|nie udało się/.test(copied), 'private words or a failed part in the report: ' + copied.slice(0, 900)); localStorage.removeItem('wak_xp_notes');
     tap('[data-act=cancel]'); check(css($('#b_q_edge .n'), 'color') === mine, 'cancel');
   }

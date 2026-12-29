@@ -4551,6 +4551,12 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
 
    // Tapnięcie w wyszukiwarkę emoji ("Szukaj emotikonów") — również na pigułce obok tekstu!
    if (activeEmojiEl && activeEmojiEl.contains(target)) {
+     if (target.closest(".xp-find")) { // lupa: kursor stawia panel, tu tylko nie blokujemy pola
+       emojiSearchUserTappedUntil = Date.now() + 15000;
+       emojiOpeningGuardUntil = 0;
+       emojiOpenedUntil = 0;
+       return;
+     }
      const searchInp = findEmojiSearchInputFromTarget(target, activeEmojiEl);
      if (searchInp) {
        emojiSearchUserTappedUntil = Date.now() + 15000;
