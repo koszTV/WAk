@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 // A phone recording of 1.1.16 showed a running call without any way to hang up: the mobile
 // layout hid the part of the page that holds WhatsApp's call window. Synthetic page only.
-const plugin = f => readFileSync(new URL('../plugins/' + f, import.meta.url), 'utf8').replaceAll('</script', '<\\/script');
+const plugin = f => readFileSync(process.env.CALL_PLUGIN && f === 'call-buttons.js' ? process.env.CALL_PLUGIN : new URL('../plugins/' + f, import.meta.url), 'utf8').replaceAll('</script', '<\\/script');
 const page = where => `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;overflow:hidden}#app>div{display:flex;height:100vh}.rail{width:64px;flex:0 0 64px}.ws{display:flex;flex:1}.col{height:100%;flex:0 0 40%}.col.r{flex:1 1 60%}
 #main header{display:flex;height:60px}#main footer{display:flex;height:62px}</style></head><body><div id="app"><div>
 <header class="rail"><button aria-label="Czaty" aria-selected="true"><span data-icon="chats"></span></button><button aria-label="Połączenia"><span data-icon="calls"></span></button><button aria-label="Ustawienia"><span data-icon="settings"></span></button></header>
@@ -37,6 +37,14 @@ const check = (ok, why) => { if (!ok) throw Error(why); };
     await wait(2600);
     for (const id of ['no', 'yes']) { const r = document.getElementById(id).getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); check(r.width > 0 && hit?.closest('#' + id), 'ringing: cannot reach ' + id); }
     check(document.querySelector('#main footer').offsetWidth > 300 && document.documentElement.classList.contains('wak-call-open') && !own(), 'ringing: chat lost or two windows'); check(!did.length, 'answered or declined by itself');
+    // Measured on the phone on 30 December: WhatsApp's window can be dragged, the release lands on another element and no click follows.
+    const finger = (el, name, C, at = {}) => { const r = el.getBoundingClientRect(), ev = new C(name, { bubbles: true, cancelable: true, isPrimary: true, pointerId: 1, pointerType: 'touch', clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, ...at }); ev.__wakTest = true; el.dispatchEvent(ev); };
+    const touch = async (id, how = '') => { const el = document.getElementById(id); finger(el, 'pointerdown', PointerEvent); finger(el, 'pointerup', PointerEvent, how === 'drag' ? { clientX: 5, clientY: 5 } : {}); finger(el, 'mousedown', MouseEvent); finger(how === 'whole' ? el : win, 'mouseup', MouseEvent); if (how === 'whole') finger(el, 'click', MouseEvent); await wait(400); if (how === 'late') { finger(el, 'click', MouseEvent); await wait(50); } };
+    for (const id of ['no', 'yes']) { await touch(id); check(did.join() === id, 'the touch on ' + id + ' got lost: ' + did); did.length = 0; }
+    await touch('no', 'whole'); check(did.join() === 'no', 'an ordinary click counted twice: ' + did); did.length = 0;
+    await touch('no', 'late'); check(did.join() === 'no', 'a late click counted twice: ' + did); did.length = 0;
+    await touch('no'); await touch('no'); check(did.join() === 'no,no', 'the second touch: ' + did); did.length = 0;
+    await touch('no', 'drag'); check(!did.length, 'dragging the window pressed a button'); document.getElementById('no').disabled = true; await touch('no'); check(!did.length, 'disabled button pressed'); document.getElementById('no').disabled = false;
     document.getElementById('no').click(); check(did.join() === 'no', 'decline');
     win.querySelector('#bts').remove(); win.querySelector('#say').innerHTML = '<span>Rozmowa zakończona</span>'; await wait(1500);
     const box = win.getBoundingClientRect(), main = document.querySelector('#main').getBoundingClientRect(); check(box.height <= 90 && box.width > 200, 'after the call the window is too big: ' + box.height); check(main.width > 300 && main.height > 400 && document.documentElement.classList.contains('wak-mode-chat'), 'after the call the chat is gone');

@@ -486,7 +486,9 @@ covered = headerButton('okno', false, 0);
 assert.equal(touch(10), 1, 'a window on top');
 const callWindowAt = buttonSource.indexOf('  // ------------------------------------------------------------ okno rozmowy');
 assert.ok(callWindowAt > 0 && !/\.click\(/.test(buttonSource.slice(0, callWindowAt)) && !/disabled *=/.test(buttonSource), 'never enables or presses the call control');
-assert.equal(buttonSource.split('.click(').length, 2, 'the only press is hanging up, after the user taps the bar');
+assert.equal(buttonSource.split('.click(').length, 3, 'only two presses: hanging up from the bar and finishing a touch whose click got lost');
+assert.ok(/const real = e => e\.isTrusted \|\| e\.__wakTest === true;/.test(buttonSource) && /const btn = real\(e\) && e\.isPrimary/.test(buttonSource) &&
+  /if \(mine\.done \|\| press !== mine \|\| !mine\.btn\.isConnected \|\| off\(mine\.btn\)\) return;\s*mine\.done = true;\s*sent = mine;\s*mine\.btn\.click\(\);/.test(buttonSource), 'the lost click needs a real touch of the same button, once');
 console.log('Grey call button: explains on tap, never enables or presses anything.');
 
 // Consent and scope of everyday calls: off by default, asked for, exact page only.

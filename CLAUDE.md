@@ -15,7 +15,7 @@ WAk to nieoficjalna aplikacja na Androida (Kotlin + WebView), która otwiera Wha
 | APK | 1.3.5, `versionCode` 32, `applicationId` `com.wak.app`, minSdk 26, w Releases |
 | Paczka skryptów | rewizja `1465fae`, 33 pliki, `minApk` 25, gałąź `wak-packs` |
 | Theme Studio | 4.3 |
-| Kotlin | na gałęzi są zmiany czekające na następny APK (rozdział 7.5). APK wydajemy dopiero na znak właściciela |
+| Kotlin | na gałęzi są zmiany czekające na następny APK (rozdział 7.6). APK wydajemy dopiero na znak właściciela |
 | iPhone | wersja próbna `ios-v0.1.0`, sprawdzona tylko w symulatorze |
 
 ## 2. Zasady właściciela
@@ -149,12 +149,19 @@ Klawiatura zmienia wysokość strony, a WhatsApp zamyka wtedy okienka z ustawien
 - `keepPanelOnResize` w `media-emoji-fix.js` wyłącza to ustawienie tylko temu panelowi, a kursor idzie prosto do wyszukiwarki. Gdy strona zmieni budowę, wraca stara droga przez ukryte pole.
 - Test: `scripts/test-panel.mjs`, układ `metrics`, część z `KEYBOARD`.
 
-### 7.5 Czeka na następny APK (Kotlin, na gałęzi)
+### 7.5 Odrzuć, Odbierz i Rozłącz nie działały (naprawione, sposób sprawdzony na telefonie 30.12.2026)
+
+Okno rozmowy WhatsAppa da się przeciągać. Po naciśnięciu przycisku palcem `mouseup` trafia w inny element (`div`), więc przeglądarka nie wysyła `click` do przycisku. Myszą na komputerze tego nie widać.
+
+- `call-buttons.js`: gdy po prawdziwym dotknięciu przycisku w `[data-wak-call-root]` kliknięcie nie dojdzie w 160 ms, dodatek dosyła je raz. Sam z siebie niczego nie naciska. Test: `scripts/test-call-window.mjs` (stara wersja przez `CALL_PLUGIN`).
+- Dźwięk rozmowy idzie głośniczkiem przy uchu. WAk nie ma przełącznika na głośnik.
+
+### 7.6 Czeka na następny APK (Kotlin, na gałęzi)
 
 - Hub: `RunningPage` pamięta, z czym strona naprawdę ruszyła, więc „Zastosuj zmiany” zostaje po „Pozostań na tej stronie”. Próba na emulatorze: `storeOfAddons`.
 - Odmowy mikrofonu i kamery zapisuje `CaptureLog` (część MIKROFON I KAMERA w raporcie). Odmowy widziane przez stronę zapisuje `call-camera.js` i działają już teraz, bez nowego APK.
 
-### 7.6 Do obserwowania
+### 7.7 Do obserwowania
 
 - Mikrofon albo kamera czasem odmawiają zaraz po ponownym otwarciu WAka. Przyczyna nieznana, czekamy na raport. Trop niesprawdzony: przerwane pytanie Androida wraca puste i `mediaPermissionLauncher` traktuje je jak zgodę (w zapisie „pytanie-przerwane”).
 - Karta w ostatnich aplikacjach jest szara zamiast granatowej, gdy inna aplikacja otworzy się wprost nad WAkiem. To celowe: nie ma czasu zasłonić czatu, więc zdjęcie jest zabronione.
@@ -167,22 +174,24 @@ Klawiatura zmienia wysokość strony, a WhatsApp zamyka wtedy okienka z ustawien
 - Odpowiadanie przesunięciem: klawiatura spokojna, nowy cytat zastępuje stary, ✕ zostawia klawiaturę.
 - Koniec rozmowy po wysłaniu i przy otwartej klawiaturze, przewijanie w górę także z naklejkami.
 - Karta w ostatnich aplikacjach nie pokazuje czatu.
+- Dotknięcie nieodebranego połączenia otwiera tylko menu.
 
 ## 8. Zadania
 
 **Teraz**
 
-1. Właściciel wybiera nową funkcję do następnego APK. Razem z nią wychodzą zmiany z 7.5.
+1. Właściciel wybiera nową funkcję do następnego APK. Razem z nią wychodzą zmiany z 7.6.
 
 **Do sprawdzenia na telefonie**
 
-- okno przychodzącej rozmowy,
-- dotknięcia na liście połączeń (nieodebrane i ostatnie). Skrypt tylko otwiera menu, ale reakcji samego WhatsAppa na wiersz nie znamy, więc nie testuj tego automatem,
+- włączanie kamery w trakcie rozmowy,
 - powiadomienia od firm,
 - wersja na prawdziwym iPhonie.
 
 **Pomysły na następny APK (zaproponowane, niezatwierdzone)**
 
+- „Odbierz” i „Odrzuć” w powiadomieniu o rozmowie (dziś dotknięcie tylko otwiera WAka),
+- przełącznik głośnika w rozmowie,
 - „Przypomnij mi o tej wiadomości”,
 - ukryte czaty,
 - na iPhonie przełącznik powiadomień działających dzięki cichemu dźwiękowi w tle.

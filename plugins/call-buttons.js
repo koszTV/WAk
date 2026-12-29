@@ -241,6 +241,33 @@
     if (open) try { window.WAk?.setOverlayOpen?.(true); } catch (_) {} // pingwin nie może zasłaniać rozłączania
     if (end || inCall || after) timer = setTimeout(place, end || inCall ? 900 : 300);
   }
+  // Okno rozmowy WhatsAppa da się przeciągać. Po naciśnięciu przycisku palcem „puszczenie” trafia w inny element, więc przeglądarka
+  // nie wysyła kliknięcia: Odrzuć, Odbierz i Rozłącz milczały. Gdy po dotknięciu przycisku kliknięcie nie doszło, dosyłamy je, raz.
+  let press = null, sent = null;
+  const real = e => e.isTrusted || e.__wakTest === true;
+  const off = btn => btn.disabled || btn.getAttribute("aria-disabled") === "true";
+  window.addEventListener("pointerdown", e => {
+    const btn = real(e) && e.isPrimary && e.pointerType !== "mouse" && e.target.closest?.('button, [role="button"]');
+    press = btn && btn.closest("[data-wak-call-root]") ? { btn, x: e.clientX, y: e.clientY, at: performance.now(), done: false } : null;
+  }, { capture: true, passive: true });
+  window.addEventListener("pointercancel", () => { press = null; }, { capture: true, passive: true });
+  window.addEventListener("click", e => {
+    if (!real(e)) return;
+    if (press?.btn.contains(e.target)) press.done = true;
+    // Spóźnione prawdziwe kliknięcie po naszym byłoby drugim naciśnięciem.
+    if (sent && sent.btn.contains(e.target) && !(press && press !== sent) && performance.now() - sent.at < 1500) { e.preventDefault(); e.stopImmediatePropagation(); sent = null; }
+  }, true);
+  window.addEventListener("pointerup", e => {
+    const mine = press;
+    if (!mine || !real(e) || Math.hypot(e.clientX - mine.x, e.clientY - mine.y) > 12 || performance.now() - mine.at > 900) { press = null; return; }
+    setTimeout(() => {
+      if (mine.done || press !== mine || !mine.btn.isConnected || off(mine.btn)) return;
+      mine.done = true;
+      sent = mine;
+      mine.btn.click();
+    }, 160);
+  }, { capture: true, passive: true });
+
   let queued = 0, looked = -9999;
   new MutationObserver(records => {
     if (queued || timer || !records.some(r => r.addedNodes.length && !r.target.closest?.('#pane-side, [role="row"]'))) return;
