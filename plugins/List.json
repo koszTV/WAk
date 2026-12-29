@@ -183,9 +183,9 @@
     "optional": true,
     "enabled": true,
     "icon": "🎨",
-    "version": "3.4",
+    "version": "3.5",
     "uses": "Zapisuje w telefonie Twój wygląd, tapety i ikonki.",
-    "changes": "Ikonki kamery i słuchawki także na liście Połączenia. Ramki nie znikają na moment po zamknięciu rozmowy."
+    "changes": "Raport mówi też, czy panel naklejek został rozpoznany. Ikonki kamery i słuchawki na liście Połączenia."
   },
   {
     "name": "Żywe tapety",
