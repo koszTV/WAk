@@ -90,6 +90,7 @@ jobs:
           node scripts/test-call-camera.mjs
           node scripts/test-typing.mjs
           node scripts/test-compose.mjs
+          node scripts/test-pulse.mjs
           node scripts/test-chat-details.mjs
           node scripts/test-panel.mjs
           node scripts/test-media-preview.mjs

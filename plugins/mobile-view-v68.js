@@ -5140,3 +5140,93 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
 
  console.log("[WAk Mobile View v6.8 Unified] Aktywny!");
 })();
+
+/* CZUJNIK ZACIĘCIA. Film 26300: po „Wyślij” stanęły wszystkie zegary strony (setInterval, setTimeout), choć obraz i dotyk działały.
+ * Wiadomości wtedy nie wychodzą. Czujnik to rozpoznaje, zapisuje w telefonie, co działo się tuż przed, i proponuje odświeżenie.
+ * Zapis ma same rodzaje zdarzeń i miejsca, nigdy treść. */
+(() => {
+  "use strict";
+  if (window.__wakPulse || location.protocol === "https:" && location.hostname !== "web.whatsapp.com") return;
+  const KEY = "wak_pulse_notes", now = () => performance.now(), trail = [], counts = {};
+  let every = now(), once = now(), port = now(), probing = false, shown = false, quietUntil = 0;
+  setInterval(() => { every = now(); }, 500);
+  (function again() { once = now(); setTimeout(again, 500); })();
+  const line = new MessageChannel();
+  line.port1.onmessage = () => { port = now(); };
+  const place = el => {
+    if (!(el instanceof Element)) return "strona";
+    const part = el.closest("#main footer") ? "pole" : el.closest("#main header") ? "nagłówek" : el.closest("#main") ? "rozmowa" : el.closest("#side") ? "lista" : el.closest('[id^="wak-"]') ? "wak" : "inne";
+    return part + "/" + el.tagName.toLowerCase() + (el.isContentEditable ? "*" : "");
+  };
+  const count = name => { counts[name] = (counts[name] || 0) + 1; };
+  const add = (name, el) => {
+    count(name);
+    const text = name + " " + (el ? place(el) : ""), last = trail.at(-1);
+    if (last && last.text === text) { last.n++; last.to = now(); return; }
+    trail.push({ at: now(), to: now(), text, n: 1 });
+    if (trail.length > 36) trail.shift();
+  };
+  for (const name of ["touchstart", "touchend", "touchcancel", "click", "focusin", "focusout", "compositionstart", "compositionend", "input", "beforeinput"]) window.addEventListener(name, e => { add(name, e.target); check(); }, { capture: true, passive: true });
+  window.addEventListener("keydown", e => { add("klawisz " + (e.keyCode === 229 ? "229" : e.isTrusted ? "" : "sztuczny"), e.target); }, { capture: true, passive: true });
+  document.addEventListener("selectionchange", () => count("selectionchange"), true);
+  window.addEventListener("scroll", () => count("scroll"), { capture: true, passive: true });
+  window.addEventListener("resize", () => add("okno " + innerHeight));
+  document.addEventListener("visibilitychange", () => add("widoczność " + document.visibilityState));
+  window.addEventListener("wak-screen", check);
+
+  function check() {
+    if (probing || shown || document.visibilityState === "hidden" || now() < quietUntil || now() - Math.max(every, once) < 2500) return;
+    // Zegary milczą. Po powrocie z tła ruszają od razu, więc patrzymy jeszcze 1,5 s, klatka po klatce.
+    probing = true;
+    const start = now(), before = { ...counts }, wereAt = Math.max(every, once), changes = {};
+    let frames = 0, moved = 0;
+    const eye = new MutationObserver(list => { moved += list.length; for (const m of list) { const k = (m.attributeName || "elementy") + " " + place(m.target.nodeType === 1 ? m.target : m.target.parentElement); changes[k] = (changes[k] || 0) + 1; } });
+    eye.observe(document, { subtree: true, childList: true, attributes: true });
+    line.port2.postMessage(0);
+    const step = () => {
+      frames++;
+      line.port2.postMessage(0);
+      if (Math.max(every, once) > start) { probing = false; eye.disconnect(); quietUntil = now() + 3000; return; }
+      if (now() - start < 1500 || frames < 15) { requestAnimationFrame(step); return; }
+      probing = false;
+      eye.disconnect();
+      const busy = Object.entries(counts).map(([k, n]) => [k, n - (before[k] || 0)]).filter(x => x[1]).sort((a, b) => b[1] - a[1]).slice(0, 6).map(x => x.join("=")).join(", ");
+      const what = Object.entries(changes).sort((a, b) => b[1] - a[1]).slice(0, 6).map(x => x.join("=")).join(", ");
+      const text = new Date().toLocaleString("pl-PL") + " · zegary stoją od " + Math.round((now() - wereAt) / 100) / 10 + " s · klatki " + frames + " · wiadomości między skryptami " + (port > start ? "działają" : "stoją") +
+        "\n w 1,5 s: " + (busy || "cisza") + "\n zmiany na stronie: " + moved + (what ? " · " + what : "") + "\n klasy: " + Array.from(document.documentElement.classList).filter(c => c.startsWith("wak-")).join(" ") +
+        "\n przedtem (sekundy względem zatrzymania): " + trail.map(t => ((t.at - wereAt) / 1000).toFixed(1) + " " + t.text + (t.n > 1 ? " ×" + t.n + " do " + ((t.to - wereAt) / 1000).toFixed(1) : "")).join("; ");
+      try { const old = JSON.parse(localStorage.getItem(KEY) || "[]"); localStorage.setItem(KEY, JSON.stringify([text.slice(0, 4000), ...old].slice(0, 3))); } catch (_) {}
+      offer();
+    };
+    requestAnimationFrame(step);
+  }
+  function offer() {
+    if (shown) return;
+    shown = true;
+    const bar = document.createElement("div"), text = document.createElement("span"), go = document.createElement("button"), no = document.createElement("button");
+    bar.id = "wak-pulse";
+    bar.style.cssText = "position:fixed;left:10px;right:10px;top:70px;z-index:2147483600;display:flex;align-items:center;gap:6px;padding:8px 6px 8px 14px;border-radius:16px;background:#16202c;color:#eef4fa;border:1px solid #38bdf8;box-shadow:0 8px 28px rgba(0,0,0,.6);font:14px/1.35 system-ui,Roboto,sans-serif";
+    text.textContent = "WAk się zaciął i nie wysyła wiadomości.";
+    text.style.flex = "1";
+    go.textContent = "Odśwież";
+    no.textContent = "✕";
+    no.setAttribute("aria-label", "Zamknij");
+    for (const b of [go, no]) { b.type = "button"; b.style.cssText = "min-width:44px;min-height:44px;border:0;border-radius:12px;background:none;color:#7dd3fc;font:600 14px system-ui,Roboto,sans-serif;padding:0 10px"; }
+    for (const n of ["touchstart", "touchend", "pointerdown", "mousedown", "click"]) bar.addEventListener(n, e => e.stopPropagation());
+    go.addEventListener("click", () => location.reload());
+    no.addEventListener("click", () => { bar.remove(); shown = false; quietUntil = now() + 60000; });
+    bar.append(text, go, no);
+    document.documentElement.append(bar);
+  }
+  Object.defineProperty(window, "__wakPulse", { value: () => ({ every, once, port }) });
+
+  // Drugie stuknięcie w „Wyślij” trafiało w film, bo klawiatura schowała się pod palcem i rozmowa zjechała niżej.
+  let fromField = 0;
+  window.addEventListener("touchstart", e => { fromField = e.touches?.length === 1 && e.target instanceof Element && e.target.closest("#main footer") ? now() : 0; }, { capture: true, passive: true });
+  window.addEventListener("click", e => {
+    if (!fromField || !e.isTrusted && !e.__wakTest || now() - fromField > 1500 || !(e.target instanceof Element) || !e.target.closest('#main [role="row"], #main [data-id]')) return;
+    fromField = 0;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
+})();
