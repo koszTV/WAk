@@ -1732,6 +1732,7 @@
     ${xpOn.replace("html", "html:not(.wak-xp-search)")} [${XP}="search"]{visibility:hidden !important;pointer-events:none !important}
     ${xpOn.replace("html", "html.wak-xp-search")} [${XP}="tabs"]{visibility:hidden !important;pointer-events:none !important}
     ${xpOn} [${XP}="grid"][data-wak-xp-fit]>:not(.wak-xp-recent){scale:var(--wak-xp-w,1) 1 !important;translate:var(--wak-xp-x,0) 0 !important;transform-origin:0 0 !important}
+    ${xpOn} [${XP}="grid"][data-wak-xp-big] :is(span.emojik,img.emoji){scale:1.26 !important}
     .wak-xp-top{position:absolute !important;left:0;right:0;top:0;height:${XP_TOP}px;z-index:6;pointer-events:none;color:#e9edef}
     .wak-xp-top button{position:absolute;top:12px;width:48px;height:44px;padding:0;margin:0;border:0;background:none;color:inherit;display:flex;align-items:center;justify-content:center;pointer-events:auto;-webkit-tap-highlight-color:transparent}
     .wak-xp-top button:active{opacity:.55}
@@ -1808,17 +1809,42 @@
   }
   /** Budowa panelu bez treści: same rodzaje elementów i wymiary. Trafia do raportu, gdy czegoś nie rozpoznamy. */
   function xpShape(panel) {
-    const grid = Array.from(panel.querySelectorAll("div")).filter(el => xpScrolls(el) && el.clientHeight > 40 && !el.querySelector("input")).sort((a, b) => b.scrollHeight - a.scrollHeight)[0];
-    const lines = [], walk = (el, deep) => {
-      if (lines.length > 90 || deep > 16 || !el.offsetWidth && !/^svg$/i.test(el.tagName)) return;
-      const at = el.getBoundingClientRect(), cs = getComputedStyle(el), icons = el.querySelectorAll("svg").length;
-      lines.push(" ".repeat(deep) + el.tagName.toLowerCase() + (el.getAttribute("role") ? "[" + el.getAttribute("role") + "]" : "") + " " + [at.left, at.top, at.width, at.height].map(Math.round).join(",") +
-        (cs.position !== "static" ? " " + cs.position : "") + (el === grid ? " siatka" : /auto|scroll/.test(cs.overflowY) ? " przewija" : "") + (icons ? " ikon:" + icons : "") + (/gif/i.test(xpWords(el)) ? " gif" : "") + (el.getAttribute(XP) ? " =" + el.getAttribute(XP) : ""));
-      if (at.height < 34 && icons <= 1 || deep > 14) return;
-      Array.from(el.children).slice(0, el === grid || grid?.contains(el) ? 3 : 12).forEach(child => walk(child, deep + 1)); // z siatki wystarczy początek
+    const grid = panel.querySelector(`[${XP}="grid"]`);
+    const lines = [], walk = (el, deep, most) => {
+      if (lines.length > 90 || deep > 24) return;
+      const at = el.getBoundingClientRect(), cs = getComputedStyle(el), icons = el.querySelectorAll("svg").length, inGrid = grid?.contains(el), pic = el.matches("img, .emojik, [data-emoji]");
+      lines.push(" ".repeat(deep) + el.tagName.toLowerCase() + (el.getAttribute("role") ? "[" + el.getAttribute("role") + "]" : "") + (pic ? " emotka" : "") + " " + [at.left, at.top, at.width, at.height].map(Math.round).join(",") +
+        (cs.position !== "static" ? " " + cs.position : "") + (cs.display !== "block" ? " " + cs.display : "") + (el === grid ? " siatka " + el.scrollHeight : /auto|scroll/.test(cs.overflowY) ? " przewija" : "") + (cs.transform !== "none" ? " przesunięte" : "") + (inGrid && el.style.cssText ? " {" + el.style.cssText.replace(/url\([^)]*\)/g, "obraz").slice(0, 90) + "}" : "") + (icons && !inGrid ? " ikon:" + icons : "") + (inGrid && el.childElementCount > 3 ? " dzieci:" + el.childElementCount : "") + (el.getAttribute(XP) ? " =" + el.getAttribute(XP) : ""));
+      if (/^svg$/i.test(el.tagName) || pic && !el.childElementCount || !inGrid && at.height < 34 && icons <= 1 && el.offsetWidth) return;
+      Array.from(el.children).slice(0, inGrid ? 2 : most).forEach(child => walk(child, deep + 1, most));
     };
-    walk(panel, 0);
+    if (grid) { lines.push("siatka:"); walk(grid, 0, 2); lines.push(xpTwelve(grid)); }
+    lines.push("panel:");
+    walk(panel, 0, 6);
     return lines.join("\n");
+  }
+  /** Skąd strona bierze liczbę emotek w rzędzie: same miejsca i liczby. */
+  function xpTwelve(grid) {
+    const key = Object.keys(grid).find(k => k.startsWith("__reactFiber$")), out = [], seen = xpColumns;
+    if (!key || seen < 7) return "liczba w rzędzie: brak danych";
+    const from = Array.from(grid.querySelectorAll("div")).slice(0, 6).concat(grid), done = new Set();
+    for (const el of from) for (let f = el[key], up = 0; f && up < 30 && out.length < 30; f = f.return, up++) {
+      if (done.has(f)) continue;
+      done.add(f);
+      const name = typeof f.type === "function" ? f.type.displayName || f.type.name || "fn" : typeof f.type === "string" ? f.type : f.type ? "obj" : "?";
+      for (const [k, v] of Object.entries(f.memoizedProps || {})) {
+        if (v === seen || v === seen * 44) out.push(name + "." + k + "=" + v);
+        else if (Array.isArray(v) && Array.isArray(v[0]) && v.some(x => x?.length === seen)) out.push(name + "." + k + "[" + v.length + "][" + seen + "]");
+      }
+      if (typeof f.type === "string") continue;
+      let hook = f.memoizedState;
+      for (let n = 0; hook && typeof hook === "object" && "next" in hook && n < 40; hook = hook.next, n++) {
+        const m = hook.memoizedState, v = Array.isArray(m) && m.length === 2 ? m[0] : m?.current ?? m;
+        if (v === seen) out.push(name + "#" + n + "=" + v + (Array.isArray(m) ? " z " + (m[1] || []).filter(x => typeof x === "number").join("/") : ""));
+        else if (Array.isArray(v) && v.some(x => (Array.isArray(x) ? x : x?.items || x?.emojis || x?.row)?.length === seen)) out.push(name + "#" + n + "[" + v.length + "][" + seen + "]" + (Array.isArray(m) && m[1] ? " z " + m[1].map(x => typeof x === "number" ? x : typeof x).join("/") : ""));
+      }
+    }
+    return "liczba w rzędzie " + seen + ": " + (out.join(" ; ") || "nie znaleziono");
   }
 
   function xpTop(panel) {
@@ -1952,19 +1978,25 @@
     if (st.tab !== tab) Object.assign(st, { tab, at: now, step: 0, plain: false, small: 0 });
     if (tab === "emoji") {
       // WhatsApp mieści tu o pół emotki za dużo. Zwężamy rzędy o parę procent, a układ zostaje jego.
+      if (!st.small && xpSmall && !st.free) st.small = xpSmall; // tak było ostatnio: bez mrugnięcia dużymi emotkami
       xpSize(scroll, st.small || 1);
       const z = st.small || 1, wide = Number(scroll.style.getPropertyValue("--wak-xp-w")) || 1, width = scroll.clientWidth;
       const rows = xpRows(scroll, z, "span.emojik, img.emoji, [data-emoji]").slice(0, 12), end = Math.max(0, ...rows.map(xs => xs.at(-1))) / wide;
       xpColumns = Math.max(0, ...rows.map(xs => xs.length));
-      if (!end) return;
+      if (!end) { xpBig(scroll, !!st.small); return; }
+      if (st.small && xpColumns && xpColumns < 10) { st.small = 0; st.free = true; xpSmall = 0; xpSave(XP_SMALL, 0); xpBig(scroll, false); xpSize(scroll, 1); xpLater(120); return; } // ta wersja strony ma mniej emotek w rzędzie
       const need = end + 21, fit = Math.min(1, width / need);
-      if (fit >= 0.86 || st.small) { xpFit(scroll, Math.max(0.86, fit), 0); return; }
+      if (fit >= 0.86 || st.small) { xpBig(scroll, !!st.small); xpFit(scroll, Math.max(0.86, fit), 0); return; }
       // Rzędy zostały po dużo szerszej siatce: prosimy o nowe, a w ostateczności pokazujemy całe, choć mniejsze.
-      if (st.step < 2 && now - st.at >= (st.step ? 200 : 0)) { st.step++; st.at = now; if (!xpTellWidth(scroll, width)) window.dispatchEvent(new Event("resize")); xpLater(210); }
-      else if (now - st.at < 200) xpLater(210);
-      else { st.small = Math.max(0.7, Number(fit.toFixed(4))); xpFit(scroll, 1, 0); xpSize(scroll, st.small); }
+      // WhatsApp ma tu stałą liczbę emotek w rzędzie, za dużą na telefon. Mieścimy je wszystkie od razu, a same znaki powiększamy.
+      st.small = Math.max(0.66, Number(fit.toFixed(4)));
+      xpFit(scroll, 1, 0);
+      xpSize(scroll, st.small);
+      xpBig(scroll, true);
+      if (xpSmall !== st.small) { xpSmall = st.small; xpSave(XP_SMALL, xpSmall); }
       return;
     }
+    xpBig(scroll, false);
     if (tab !== "sticker") { xpSize(scroll, 1); xpFit(scroll, 1, 0); return; }
     const z = st.plain || !xpZoom ? 1 : xpZoom;
     xpSize(scroll, z);
@@ -2027,6 +2059,9 @@
     return told > 0;
   }
   const xpSeenWidths = new Set();
+  const XP_SMALL = "wak_xp_emoji";
+  let xpSmall = (z => z >= 0.6 && z < 1 ? z : 0)(Number(xpRead(XP_SMALL, 0)));
+  const xpBig = (scroll, yes) => { if (scroll.hasAttribute("data-wak-xp-big") !== yes) scroll.toggleAttribute("data-wak-xp-big", yes); };
   const xpTabButtons = tabs => Array.from(tabs.querySelectorAll('button, [role="button"], [role="tab"], [role="radio"]')).filter(el => el.offsetWidth > 20 && !el.querySelector('button, [role="button"], [role="tab"], [role="radio"]'));
   /**
    * Siatka to jeden element dla wszystkich zakładek i zostaje na nim pomniejszenie z naklejek.
@@ -2041,7 +2076,7 @@
     if (to < 0 && e.isTrusted) { const away = e.clientX - innerWidth / 2; to = away < -30 ? 0 : away > 30 ? 2 : 1; }
     if (to < 0 || ["emoji", "gif", "sticker"][to] === detectActiveEmojiTab(panel)) return;
     xpFit(scroll, 1, 0);
-    xpSize(scroll, to === 2 && xpZoom ? xpZoom : 1);
+    xpSize(scroll, to === 2 && xpZoom ? xpZoom : to === 0 && xpSmall ? xpSmall : 1);
     if (to !== 1) xpTellWidth(scroll, scroll.clientWidth);
   }
   /** Nowa kategoria albo zakładka to nowa siatka. Dostaje dobrą wielkość, zanim WhatsApp policzy kolumny. */
@@ -2203,7 +2238,7 @@
     const tab = detectActiveEmojiTab(panel), top = xpTop(panel);
     if (top.dataset.tab !== tab) top.dataset.tab = tab;
     window.__wakPanelNote = "ułożony · " + tab + " · naklejki x" + (xpZoom || 1) + " · wycofane " + xpGiveUps + (cat ? "" : " · bez kategorii") + (scroll ? "" : " · bez siatki");
-    xpShapeTimer ||= setTimeout(() => { xpShapeTimer = 0; if (panel.isConnected && panel.hasAttribute(XP)) xpNote(panel, tab, window.__wakPanelNote.split("\n")[0] + " · w rzędzie " + xpColumns + (xpWidths ? " · " + xpWidths : "")); }, 1200);
+    xpShapeTimer ||= setTimeout(() => { xpShapeTimer = 0; if (panel.isConnected && panel.hasAttribute(XP)) xpNote(panel, detectActiveEmojiTab(panel), window.__wakPanelNote.split("\n")[0] + " · w rzędzie " + xpColumns + (xpWidths ? " · " + xpWidths : "")); }, 1200);
     if (!scroll) return;
     xpGrid(scroll, tab);
     xpRecent(parts, tab);

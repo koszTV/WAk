@@ -1791,13 +1791,13 @@
       "RAPORT WAk · " + new Date().toLocaleString("pl-PL"),
       ...part("TELEFON", () => [
         (agent.match(/Android [\d.]+/) || ["Android ?"])[0] + " · " + (agent.match(/Chrome\/\d+/) || ["?"])[0] + " · ekran " + innerWidth + "x" + innerHeight + " x" + devicePixelRatio,
-        "aktualizacja czeka: " + ask("packNews", "?") + " · edytor 4.0",
+        "aktualizacja czeka: " + ask("packNews", "?") + " · edytor 4.1",
         "stan strony: " + (Array.from(root.classList).filter(c => c.startsWith("wak-")).join(" ") || "brak")]),
       ...part("DODATKI", () => [
         "działają: " + (Array.from(document.querySelectorAll('style[id*="wak"]'), el => el.id.replace(/[^\w-]/g, "").slice(0, 40)).join(", ") || "brak"),
         "z własnym ekranem: " + (Object.keys(window.__wakHubTools || {}).map(n => n.replace(/[^\w.-]/g, "")).join(", ") || "brak")]),
       ...part("PANEL EMOTEK I NAKLEJEK", () => {
-        const notes = JSON.parse(localStorage.getItem("wak_xp_notes") || "{}"), list = Object.entries(notes).map(([key, note]) => "[" + key.slice(0, 10) + "] " + String(note).slice(0, 9000));
+        const notes = JSON.parse(localStorage.getItem("wak_xp_notes") || "{}"), list = Object.entries(notes).map(([key, note]) => "[" + key.slice(0, 10) + "] " + String(note).slice(0, 7000));
         return list.length ? list : ["jeszcze nie otwierany: otwórz naklejki i emotki na 2 sekundy, potem skopiuj raport jeszcze raz"];
       }),
       ...part("POŁĄCZENIA", () => ["okno rozmowy: " + (Array.from(document.querySelectorAll("[data-wak-call-window]"), el => el.getAttribute("data-wak-call-window")).join(",") || "brak")]),

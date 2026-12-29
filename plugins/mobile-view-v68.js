@@ -5255,3 +5255,70 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
     e.stopImmediatePropagation();
   }, true);
 })();
+
+/* KONIEC ROZMOWY. Byłeś na najnowszej wiadomości, WhatsApp dociągnął starsze albo dorysował film, a widok zostawał daleko w górze.
+ * Pilnujemy końca tylko wtedy, gdy na nim byłeś i sam nie przewijasz. Twój ruch zawsze jest ważniejszy. */
+(() => {
+  "use strict";
+  if (window.__wakStayAtEnd || location.protocol === "https:" && location.hostname !== "web.whatsapp.com") return;
+  window.__wakStayAtEnd = true;
+  const NEAR = 60, now = () => performance.now();
+  let box = null, main = null, stick = null, hand = -1e9, down = false, scrolledAt = 0, fixes = [], frame = 0, sizes = null;
+  function findBox() {
+    const here = document.getElementById("main");
+    if (here !== main) { main = here; box = null; }
+    if (box?.isConnected && main?.contains(box)) return box;
+    const row = main && Array.from(main.querySelectorAll('[role="row"], [data-id]')).at(-1);
+    let el = row?.parentElement;
+    while (el && el !== main && !/auto|scroll/.test(getComputedStyle(el).overflowY)) el = el.parentElement;
+    const next = el && el !== main ? el : null;
+    if (next !== box) {
+      box = next;
+      stick = null; // nowa rozmowa: o tym, gdzie się otwiera, decyduje WhatsApp
+      fixes = [];
+      sizes?.disconnect();
+      if (box) { sizes ||= new ResizeObserver(soon); sizes.observe(box); for (const child of box.children) sizes.observe(child); }
+    }
+    return box;
+  }
+  const left = () => box.scrollHeight - box.scrollTop - box.clientHeight;
+  const unread = () => Array.from(box.querySelectorAll("span, div")).some(el => !el.childElementCount && el.textContent.length < 48 && /^\s*\d+\s+(nieprzeczytan|unread)/i.test(el.textContent));
+  function judge() {
+    frame = 0;
+    if (!document.documentElement.classList.contains("wak-mode-chat") || !findBox() || box.clientHeight < 100 || !box.querySelector('[role="row"], [data-id]')) return;
+    const far = left();
+    if (down || now() - hand < 1200) { stick = far <= NEAR; return; }
+    if (stick === null) { stick = far <= NEAR; return; }
+    if (far <= NEAR) { stick = true; return; }
+    if (!stick || unread()) return;
+    fixes = fixes.filter(t => now() - t < 4000);
+    if (fixes.length >= 10) { stick = false; return; } // strona upiera się przy swoim: nie walczymy
+    fixes.push(now());
+    box.scrollTop = box.scrollHeight;
+  }
+  function soon() { frame ||= requestAnimationFrame(judge); }
+  const inChat = e => e.target instanceof Element && !e.target.closest('#main footer, [data-wak-emoji-panel="1"], .wak-emoji-panel');
+  window.addEventListener("touchstart", e => { if (inChat(e)) { down = true; hand = now(); } }, { capture: true, passive: true });
+  for (const n of ["touchend", "touchcancel"]) window.addEventListener(n, () => { if (down) { down = false; hand = now(); soon(); } }, { capture: true, passive: true });
+  for (const n of ["wheel", "click", "pointerdown"]) window.addEventListener(n, e => { if (e.isTrusted && inChat(e)) hand = now(); }, { capture: true, passive: true });
+  window.addEventListener("keydown", e => { if (/^(Page|Home|End|Arrow(Up|Down))/.test(e.key)) hand = now(); }, { capture: true, passive: true });
+  document.addEventListener("scroll", e => {
+    if (e.target !== box) return;
+    // Rozpędzona lista przewija się jeszcze długo po puszczeniu palca. To dalej Twój ruch.
+    if (now() - hand < 1200 && now() - scrolledAt < 200) hand = now();
+    scrolledAt = now();
+    soon();
+  }, { capture: true, passive: true });
+  // „Wyślij” i klawisz Enter prowadzą na koniec, jak w WhatsAppie.
+  window.addEventListener("click", e => {
+    const btn = e.target instanceof Element && e.target.closest('#main footer button, #main footer [role="button"]');
+    if (btn && (/wyślij|\bsend\b/i.test((btn.getAttribute("aria-label") || "") + " " + (btn.title || "")) || btn.querySelector('[data-icon*="send"]')) && findBox()) { stick = true; hand = -1e9; fixes = []; soon(); }
+  }, true);
+  new MutationObserver(list => {
+    if (!list.some(m => m.addedNodes.length || m.removedNodes.length)) return;
+    if (box && sizes) for (const m of list) if (m.target === box) for (const n of m.addedNodes) if (n.nodeType === 1) sizes.observe(n);
+    if (document.getElementById("main") !== main || !box?.isConnected || list.some(m => box.contains(m.target))) soon();
+  }).observe(document.body, { childList: true, subtree: true });
+  window.addEventListener("resize", soon, { passive: true });
+  document.addEventListener("load", e => { if (box?.contains(e.target)) soon(); }, true);
+})();

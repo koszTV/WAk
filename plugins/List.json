@@ -183,9 +183,9 @@
     "optional": true,
     "enabled": true,
     "icon": "🎨",
-    "version": "4.0",
+    "version": "4.1",
     "uses": "Zapisuje w telefonie Twój wygląd, tapety i ikonki.",
-    "changes": "Raport z całego WAka mówi też, jak kasują się emotki i jaką szerokość ma panel. Znajdziesz go na dole każdej zakładki."
+    "changes": "Raport z całego WAka pokazuje też budowę listy emotek. Znajdziesz go na dole każdej zakładki."
   },
   {
     "name": "Żywe tapety",

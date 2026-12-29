@@ -92,6 +92,7 @@ jobs:
           node scripts/test-compose.mjs
           node scripts/test-pulse.mjs
           node scripts/test-picker.mjs
+          node scripts/test-chat-end.mjs
           node scripts/test-chat-details.mjs
           node scripts/test-panel.mjs
           node scripts/test-media-preview.mjs
