@@ -13,11 +13,19 @@
   window.WAk = {
     toast, hubTools: () => true, setOverlayOpen() {}, reload: () => location.reload(),
     speechState: () => '{"supported":false,"ready":false}', // zamiana głosówek na tekst jest na razie tylko na Androidzie
+    packNews: () => own.news.length,
     openManager: () => window.__wakOpenHub?.(),
     storeGet: name => answer(String(name)),
     storeSet: (name, value) => { if (!/^[a-z][a-z0-9-]{0,39}$/.test(name) || String(value).length > 9e6) return false; files[name] = String(value); post({ t: "store", name, value: String(value) }); return true; },
     saveBase64File: (url, name) => { const data = String(url).split(",")[1]; if (data) post({ t: "file", name: String(name), data }); }
   };
+  // Aktualizacje dodatków. Pobiera je i sprawdza aplikacja, instaluje dopiero przycisk w Hubie.
+  own.news = []; own.packState = ""; own.packText = "";
+  let asked = 0;
+  own.askPack = (what, extra) => { own.packState = what; own.packText = ""; if (what === "check") asked = Date.now(); post({ t: "pack", do: what, ...extra }); own.onPack?.(); };
+  window.__wakPack = info => { own.packState = info.state; own.packText = String(info.text || ""); if (info.state === "checked") own.news = info.items || []; own.onPack?.(); };
+  const quiet = () => { if (ready && document.visibilityState === "visible" && Date.now() - asked > 6e5 && !/^(check|install|restore)$/.test(own.packState)) own.askPack("check"); };
+  setInterval(quiet, 5000);
   // Dodatki włączone domyślnie jak na Androidzie, chyba że użytkownik wybrał inaczej.
   let picked = {};
   try { picked = JSON.parse(answer("hub") || "{}") || {}; } catch (_) {}

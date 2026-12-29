@@ -9,10 +9,29 @@
     button{min-height:44px;border:0;border-radius:12px;background:#22304a;color:#7dd3fc;font-size:15px;font-weight:600;padding:0 14px}button:active{opacity:.6}.x{min-width:44px;background:none;color:#f1f5f7;font-size:18px;padding:0}
     .list{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:0 14px 20px}.item{display:flex;align-items:center;gap:12px;margin-bottom:8px;padding:12px;border-radius:16px;background:#172033}.icon{font-size:22px;width:30px;text-align:center}.text{flex:1;min-width:0}
     b{display:block;font-size:16px}small{display:block;margin-top:2px;font-size:13px;line-height:1.35;color:#b6c2ca}.sw{flex:0 0 50px;width:50px;min-height:30px;height:30px;padding:0;border-radius:15px;background:#3b4a54;position:relative}.sw::after{content:"";position:absolute;left:3px;top:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:transform .15s}.sw[aria-checked=true]{background:#38bdf8}.sw[aria-checked=true]::after{transform:translateX(20px)}
+    .up{margin-bottom:12px;padding:14px;border-radius:16px;background:#172033}.up.new{background:#12324a}.up ul{margin:8px 0 0;padding-left:18px;font-size:14px;line-height:1.45}.up .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.up .do{background:#7dd3fc;color:#08202e}
     .go{margin:0 14px 14px;min-height:50px;background:#7dd3fc;color:#08202e}.foot{padding:4px 4px 0;font-size:13px;line-height:1.45;color:#b6c2ca}`;
   let host = null, changed = false;
   const at = new Map(own.list.map(p => [p.file, own.isOn(p)]));
-  function close() { if (!host) return false; host.remove(); host = null; return true; }
+  function close() { if (!host) return false; host.remove(); host = null; own.onPack = null; return true; }
+  /** Aktualizacja samych dodatków, bez wgrywania aplikacji od nowa. */
+  function updates() {
+    const box = make("div", { class: "up", "aria-live": "polite" });
+    const draw = () => {
+      const s = own.packState, n = own.news, busy = /^(check|install|restore)$/.test(s);
+      box.className = "up" + (n.length ? " new" : "");
+      const title = s === "install" ? "Pobieram i sprawdzam dodatki…" : s === "restore" ? "Przywracam…" : s === "check" ? "Sprawdzam aktualizację…" : s === "error" ? "Nie udało się" : n.length ? "Jest aktualizacja dodatków" : s === "checked" ? "Masz najnowsze dodatki" : "Aktualizacja dodatków";
+      const from = own.pack?.downloaded ? "Pobrane z GitHuba · " + own.pack.revision.slice(0, 7) : "Wgrane razem z aplikacją";
+      box.replaceChildren(make("b", {}, title), make("small", {}, s === "error" ? own.packText : from));
+      if (n.length && !busy) box.append(make("ul", {}, ...n.map(i => make("li", {}, i.name + (i.version ? " " + i.version : "") + (i.changes ? ": " + i.changes : "")))));
+      if (busy) return;
+      box.append(make("div", { class: "row" },
+        n.length ? make("button", { type: "button", class: "do", "data-act": "install", onclick: () => own.askPack("install") }, "Zainstaluj i przeładuj") : make("button", { type: "button", "data-act": "check", onclick: () => own.askPack("check") }, "Sprawdź teraz"),
+        own.pack?.downloaded ? make("button", { type: "button", "data-act": "restore", onclick: () => own.askPack("restore") }, "Wróć do wersji z aplikacji") : null));
+    };
+    own.onPack = draw; draw();
+    return box;
+  }
   function open() {
     if (host) return;
     host = make("div", { id: "wak-ios-hub" });
@@ -20,6 +39,7 @@
     sheet.textContent = CSS;
     const go = make("button", { class: "go", type: "button", "data-act": "reload", onclick: () => location.reload() }, "Zastosuj zmiany");
     go.style.display = changed ? "" : "none";
+    list.append(updates());
     for (const item of own.list.filter(p => p.optional)) {
       const tool = window.__wakHubTools?.[item.file] || (item.file === "ghost-mode.js" && window.__wakHubOpenGhost), broken = own.broken.includes(item.file);
       const sw = make("button", { type: "button", class: "sw", role: "switch", "aria-checked": String(own.isOn(item)), "aria-label": item.name, onclick: () => {

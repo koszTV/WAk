@@ -28,7 +28,7 @@ on:
         type: boolean
         default: false
       ios_try:
-        description: "Tylko iPhone - które próby: all, login albo why"
+        description: "Tylko iPhone - które próby: all, login, update albo why"
         type: string
         default: all
       ios_mac:

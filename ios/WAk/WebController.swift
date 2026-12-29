@@ -4,10 +4,10 @@ import WebKit
 /// One window with WhatsApp Web and the add-ons of WAk. Only web.whatsapp.com may open here; every other link goes to Safari.
 final class WebController: UIViewController {
     static let home = URL(string: "https://web.whatsapp.com/")!
-    /// These need Android itself: its notifications, its camera question or opening the official app.
-    static let androidOnly: Set<String> = ["notify-bridge.js", "wak-notifications-v3.js", "call-camera.js", "view-once-open.js"]
 
     private let store = Store()
+    private let packs = Packs()
+    private var packBusy = false, plain = false
     private var web: WKWebView!
     private var downloads: [ObjectIdentifier: URL] = [:]
     private var crashes: [Date] = []
@@ -23,16 +23,11 @@ final class WebController: UIViewController {
         config.limitsNavigationsToAppBoundDomains = true // without it iOS switches off service workers, which WhatsApp uses
         config.defaultWebpagePreferences.preferredContentMode = .mobile
         config.userContentController.add(Weak(self), name: "wak")
-        var plain = false
         #if targetEnvironment(simulator)
         let test = ProcessInfo.processInfo.environment
         plain = test["WAK_PLAIN"] != nil
         if test["WAK_FREE"] != nil { config.limitsNavigationsToAppBoundDomains = false }
-        if let path = test["WAK_PROBE"], let probe = try? String(contentsOfFile: path, encoding: .utf8) {
-            config.userContentController.addUserScript(WKUserScript(source: probe, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        }
         #endif
-        if !plain { for script in scripts() { config.userContentController.addUserScript(script) } }
 
         web = WKWebView(frame: .zero, configuration: config)
         // The page for phones only offers the App Store. The layout is adapted to a small screen by the add-ons.
@@ -63,6 +58,7 @@ final class WebController: UIViewController {
     private func open() {
         #if targetEnvironment(simulator)
         if let path = ProcessInfo.processInfo.environment["WAK_MOCK"], let html = try? String(contentsOfFile: path, encoding: .utf8) {
+            renewScripts()
             web.loadHTMLString(html, baseURL: Self.home)
             return
         }
@@ -77,17 +73,56 @@ final class WebController: UIViewController {
 
     // MARK: scripts
 
+    /// Before every loading of the page: it gets the current scripts, notes and switches, not those from the start of the app.
+    private func renewScripts() {
+        let content = web.configuration.userContentController
+        content.removeAllUserScripts()
+        #if targetEnvironment(simulator)
+        if let path = ProcessInfo.processInfo.environment["WAK_PROBE"], let probe = try? String(contentsOfFile: path, encoding: .utf8) {
+            content.addUserScript(WKUserScript(source: probe, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        #endif
+        if !plain { for script in scripts() { content.addUserScript(script) } }
+    }
+
+    /// Updates of add-ons, asked for by the Hub. The answer goes back to the page.
+    private func pack(_ wish: String) {
+        if packBusy { return }
+        packBusy = true
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.packBusy = false }
+            do {
+                switch wish {
+                case "check": self.tell(["state": "checked", "items": try await self.packs.check()])
+                case "install": try await self.packs.install(); self.reload()
+                case "restore": self.packs.restore(); self.reload()
+                default: break
+                }
+            } catch { self.tell(["state": "error", "text": error.localizedDescription]) }
+        }
+    }
+    private func tell(_ info: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: info), let json = String(data: data, encoding: .utf8) else { return }
+        web.evaluateJavaScript("window.__wakPack&&window.__wakPack(\(json))")
+    }
+    private func reload() {
+        #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.environment["WAK_MOCK"] != nil { open(); return }
+        #endif
+        web.reload()
+    }
+
     private func scripts() -> [WKUserScript] {
         func text(_ path: String) -> String { (try? String(contentsOf: Bundle.main.bundleURL.appendingPathComponent(path), encoding: .utf8)) ?? "" }
         func json(_ value: Any) -> String { (try? JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed])).flatMap { String(data: $0, encoding: .utf8) } ?? "null" }
-        let list = ((try? JSONSerialization.jsonObject(with: Data(text("plugins/List.json").utf8))) as? [[String: Any]] ?? [])
-            .filter { !Self.androidOnly.contains($0["file"] as? String ?? "") }
+        let now = packs.now, list = now.list.filter { !Packs.androidOnly.contains($0["file"] as? String ?? "") }
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-        let start = "window.__wakIOS={version:\(json(version)),files:\(json(store.all())),list:\(json(list))};\n" + text("js/shim.js")
+        let start = "window.__wakIOS={version:\(json(version)),files:\(json(store.all())),list:\(json(list)),pack:\(json(["revision": now.revision, "downloaded": now.downloaded]))};\n" + text("js/shim.js")
         var out = [WKUserScript(source: start, injectionTime: .atDocumentStart, forMainFrameOnly: true)]
         for item in list {
             guard let file = item["file"] as? String else { continue }
-            out.append(WKUserScript(source: "window.__wakAdd&&__wakAdd(\(json(file)),()=>{\n\(text("plugins/" + file))\n});", injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+            out.append(WKUserScript(source: "window.__wakAdd&&__wakAdd(\(json(file)),()=>{\n\(now.files[file].map { String(decoding: $0, as: UTF8.self) } ?? "")\n});", injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         }
         out.append(WKUserScript(source: "window.__wakAdd&&__wakAdd(\"\",()=>{\n\(text("js/hub.js"))\n});", injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         return out
@@ -103,6 +138,11 @@ final class WebController: UIViewController {
             let safe = name.components(separatedBy: CharacterSet(charactersIn: "/\\:\0")).joined(separator: "_")
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(safe.isEmpty ? "WAk.json" : safe)
             if (try? data.write(to: url)) != nil { share(url) }
+        case "pack":
+            #if targetEnvironment(simulator)
+            packs.tamper = body["tamper"] as? String ?? ""
+            #endif
+            pack(body["do"] as? String ?? "")
         case "scroll": // the login page is longer than the screen, the chats never are
             web.scrollView.isScrollEnabled = body["on"] as? Bool == true
             if !web.scrollView.isScrollEnabled { web.scrollView.contentOffset = .zero }
@@ -152,8 +192,19 @@ extension WebController: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if action.shouldPerformDownload { decisionHandler(.download); return }
         guard let url = action.request.url, action.targetFrame?.isMainFrame ?? true else { decisionHandler(.allow); return }
-        if isHome(url) || url.scheme == "about" || url.scheme == "blob" { decisionHandler(.allow); return }
+        if isHome(url) {
+            #if targetEnvironment(simulator)
+            // The mock is a text, so loading "the same address" again would open the real page.
+            if action.navigationType == .reload, ProcessInfo.processInfo.environment["WAK_MOCK"] != nil { decisionHandler(.cancel); open(); return }
+            #endif
+            if action.targetFrame?.isMainFrame == true { renewScripts() }
+            decisionHandler(.allow)
+            return
+        }
+        if url.scheme == "about" || url.scheme == "blob" { decisionHandler(.allow); return }
         decisionHandler(.cancel)
+        // The button of a view-once message leads to the same chat in the ordinary WhatsApp.
+        if url.scheme == "whatsapp" || (url.scheme == "https" && url.host == "wa.me") { UIApplication.shared.open(url); return }
         if action.navigationType == .linkActivated || action.targetFrame == nil { outside(url) }
     }
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
@@ -182,7 +233,7 @@ extension WebController: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate 
         // iOS closes the page when memory runs out. Three times in a minute means that reloading does not help.
         crashes = crashes.filter { $0.timeIntervalSinceNow > -60 } + [Date()]
         NSLog("WAK page process ended, %d", crashes.count)
-        if crashes.count <= 3 { webView.reload() }
+        if crashes.count <= 3 { reload() }
     }
 
     // The microphone and camera only for WhatsApp itself; iOS asks the user first.

@@ -40,6 +40,7 @@ case "${IOS_TRY:-all}" in
     fresh; run wak login.js
     exit 0 ;;
   login) fresh; run login login.js ;;
-  *) run login login.js; run chats check.js mock.html; run again check.js mock.html ;;
+  update) fresh; export SIMCTL_CHILD_WAK_OLD=1; run update update.js mock.html ;;
+  *) run login login.js; ( export SIMCTL_CHILD_WAK_OLD=1; run update update.js mock.html; exit $failed ) || failed=1; fresh; run chats check.js mock.html; run again check.js mock.html ;;
 esac
 exit $failed
