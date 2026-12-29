@@ -101,6 +101,26 @@ class BrandTest {
         until(15, "button above the list") { js("document.getElementById('wak-hub-top')?.offsetWidth > 0") == "true" }
     }
 
+    /** In the list of recent apps WAk is a grey card without the chat; the open app can still be photographed. */
+    @Test fun greyCardInRecents() {
+        js("(() => { const d = document.createElement('div'); d.id = 'wak-test-red'; d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#ff0000'; document.body.append(d); })()")
+        SystemClock.sleep(1500L)
+        fun share(what: (Int, Int, Int) -> Boolean): Int {
+            val shot = instrumentation.uiAutomation.takeScreenshot()!!.copy(Bitmap.Config.ARGB_8888, false)
+            var hit = 0; var all = 0
+            for (y in 0 until shot.height step 12) for (x in 0 until shot.width step 12) { val c = shot.getPixel(x, y); all++; if (what(c shr 16 and 255, c shr 8 and 255, c and 255)) hit++ }
+            return hit * 100 / all
+        }
+        val red = { r: Int, g: Int, b: Int -> r > 200 && g < 60 && b < 60 }
+        val open = share(red); assertTrue("the open app cannot be photographed: $open", open > 60)
+        instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS)
+        SystemClock.sleep(5000L); picture("recents")
+        val seen = share(red); val grey = share { r, g, b -> r in 0x21..0x29 && g in 0x21..0x29 && b in 0x21..0x29 }
+        log("recents: page $seen %, grey card $grey %")
+        instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME); SystemClock.sleep(1500L)
+        assertEquals("the chat is seen in recent apps", 0, seen); assertTrue("no grey card: $grey", grey > 15)
+    }
+
     /** The penguin sits above the list; the floating one is hidden all the time and returns when there is no button. */
     @Test fun penguinAboveTheList() {
         openList()

@@ -2405,6 +2405,7 @@
    if (h < 520) {
      return Math.max(195, Math.min(285, h - 108));
    }
+   if (window.__wakEmojiTall) return Math.max(300, h - 210); // rozciągnięty uchwytem
    return Math.max(300, Math.min(365, Math.round(h * 0.44)));
  }
 
@@ -2635,11 +2636,11 @@
      let shell = gifBtn.parentElement;
      while (shell && shell !== panelRoot.parentElement && panelRoot.contains(shell)) {
        const visKids = Array.from(shell.children).filter(ch => {
-         if (ch.tagName === "SCRIPT" || ch.tagName === "STYLE") return false;
+         if (ch.tagName === "SCRIPT" || ch.tagName === "STYLE" || String(ch.id).startsWith("wak-")) return false;
          return getComputedStyle(ch).display !== "none";
        });
        if (visKids.length >= 2) {
-         const otherBig = visKids.some(k => k !== bottomChild && (k.querySelector('input, [role="tablist"], img, svg') || k.getBoundingClientRect().height >= 60));
+         const otherBig = visKids.some(k => k !== bottomChild && (k.querySelector('input, [role="tablist"], img') || k.getBoundingClientRect().height >= 60));
          const bottomSmall = bottomChild.getBoundingClientRect().height <= 76 && !bottomChild.querySelector("input");
          if (otherBig && bottomSmall) {
            // Oznacz wszystkie pojedyncze wrappery od panelRoot w dół do shell
@@ -2669,7 +2670,7 @@
    let cur = stageRoot;
    for (let depth = 0; depth < 6 && cur; depth++) {
      const visibleKids = Array.from(cur.children).filter(ch => {
-       if (ch.tagName === "SCRIPT" || ch.tagName === "STYLE") return false;
+       if (ch.tagName === "SCRIPT" || ch.tagName === "STYLE" || String(ch.id).startsWith("wak-")) return false;
        if (ch.getAttribute("data-wak-emoji-bottombar") === "1") return false;
        return getComputedStyle(ch).display !== "none";
      });

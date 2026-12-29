@@ -274,6 +274,12 @@ The back arrow, the number pad and the circles **Nowa grupa / Nowy kontakt / Now
 
 **Quicker text.** The published speech files have no quick instructions on ARM. After the download the phone rewrites them once (`convert.h`, q5_0 to q4_0, q5_1 to q8_0) and deletes the original; files already on the phone are rewritten at the next use, without a new download. If that fails, the original is used. Measured on an ARM server with `scripts/speech-speed.py`, a 9 s message: "Dokładny" 25.9 s before, 7.9 s after, wrong words 8.3 % and 9.5 %; "Szybki" 6.4 s and 2.7 s, 19.3 % and 18.5 %. The first try rounded ties always the same way and produced nonsense; the emulator test compares the text with what was said, so it would catch that again.
 
+## WAk 1.3.3 — the panel of stickers and the grey card
+
+- `media-emoji-fix.js`, section 5: the panel is laid out as in the ordinary WhatsApp. A handle, search, Emoji / GIF / Stickers and delete at the top, categories at the bottom, five stickers in a row, recently sent emoji. Only parts that were surely recognised are moved; otherwise the panel stays as it was.
+- Five in a row: WhatsApp divides the width by a fixed size, so the grid gets CSS `zoom` and the page itself lays out five. A page that measures otherwise keeps its own size.
+- From Android 13 the card in recent apps is grey (`setRecentsScreenshotEnabled(false)`). Screenshots and recordings of the open app still work, unlike with `FLAG_SECURE`.
+
 ## WAk 1.3.2 — the dot does not wait for the Hub
 
 - The app asks for the signed list of versions 1.5 s after it comes to the screen and then every five minutes while it stays there (before: 15 s after, and at most once in three hours). GitHub keeps the list for five minutes itself. Without internet it asks again after a minute. In the background it does not ask.
