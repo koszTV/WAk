@@ -127,8 +127,14 @@ class StoreTest {
         switch().let { s -> main { s.performClick() } }; SystemClock.sleep(400L); assertEquals(!was, scripts.isRemotePluginEnabled(clean)); assertEquals(!was, switch().isChecked); picture("przelacznik")
         switch().let { s -> main { s.performClick() } }; SystemClock.sleep(400L); assertEquals(was, scripts.isRemotePluginEnabled(clean))
         tap("Ustawienia WAka"); assertTrue(texts().toString(), texts().any { it.startsWith("WAk 1.") } && texts().contains("Powiadomienia")); picture("ustawienia")
-        js("window.__before = 1"); tap("Zastosuj zmiany")
+        // "Pozostań na tej stronie": the page did not load again, so a Hub opened later still offers it
+        val openHub = { main { MainActivity::class.java.getDeclaredMethod("openScriptsManager").apply { isAccessible = true }.invoke(activity) }; until(10, "Hub again") { hub.isShowing }; SystemClock.sleep(1500L) }
+        js("window.__before = 1"); main { field<android.app.Dialog>(hub, "dialog").dismiss() }; openHub()
+        assertTrue("reload still offered: " + texts(), texts().any { it.startsWith("Zastosuj zmiany") }); assertEquals("1", js("window.__before"))
+        tap("Zastosuj zmiany")
         until(60, "new add-on runs after the reload") { js("!window.__before && window.__demo === 1") == "true" }
+        openHub(); assertFalse("nothing waits after the reload: " + texts(), texts().any { it.startsWith("Zastosuj zmiany") })
+        main { field<android.app.Dialog>(hub, "dialog").dismiss() }
         main { PluginPackRepository(app).restoreBundled(); MainActivity::class.java.getDeclaredField("activePack").apply { isAccessible = true }.set(activity, PluginPackRepository(app).loadActive()) }
         log("RESULT store: one add-on installed without touching the others, removed, put back, running after the reload")
     }

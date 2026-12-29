@@ -45,6 +45,7 @@ import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import kotlin.math.abs
+import org.json.JSONArray
 import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
@@ -54,6 +55,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var scriptStore: ScriptStore
     private lateinit var packRepository: PluginPackRepository
     private lateinit var activePack: PluginPack
+    /** Set only when the scripts go into a page; a refused reload leaves it as it was. */
+    private var runningPage: RunningPage? = null
     private var hub: WakHubDialog? = null
     private var pageGeneration = 0L
     private var injectedGeneration = -1L
@@ -86,6 +89,14 @@ class MainActivity : AppCompatActivity() {
 
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingWebPermissionRequest: PermissionRequest? = null
+    private val captureLog by lazy {
+        val prefs = getSharedPreferences("wak_capture_log", MODE_PRIVATE)
+        CaptureLog({ prefs.getString("lines", "").orEmpty() }, { prefs.edit().putString("lines", it).apply() },
+            uptime = android.os.SystemClock::elapsedRealtime)
+    }
+    private fun noteRefusal(req: PermissionRequest, who: CaptureLog.Who, code: String) = captureLog.refused(
+        req.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE),
+        req.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE), who, code)
     private var lastBackPressTime = 0L
     private var notifCounter = 100
     private var nativeNotifications: WakNotifications? = null
@@ -156,15 +167,24 @@ class MainActivity : AppCompatActivity() {
         pendingWebPermissionRequest = null
 
         val allGranted = grants.values.all { it }
+        // An interrupted question comes back empty, which counts as "all granted" below. Only noted for now.
+        if (grants.isEmpty()) noteRefusal(req, CaptureLog.Who.ANDROID, "pytanie-przerwane")
         try {
             if (allGranted && isWhatsAppOrigin(req.origin.toString()) && isWhatsAppOrigin(webView.url)) {
                 req.grant(req.resources)
                 if (req.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) callAudioRoute?.prepare()
             } else {
+                // Android refuses without a question when the user has blocked it before.
+                when {
+                    allGranted -> noteRefusal(req, CaptureLog.Who.WAK, "inna-strona-po-pytaniu")
+                    grants.any { !it.value && !shouldShowRequestPermissionRationale(it.key) } -> noteRefusal(req, CaptureLog.Who.ANDROID, "brak-zgody-bez-pytania")
+                    else -> noteRefusal(req, CaptureLog.Who.ANDROID, "brak-zgody")
+                }
                 req.deny()
                 Toast.makeText(this, "Brak uprawnień mikrofonu/kamery", Toast.LENGTH_SHORT).show()
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            noteRefusal(req, CaptureLog.Who.WAK, "blad-" + e.javaClass.simpleName)
         }
     }
 
@@ -457,6 +477,7 @@ class MainActivity : AppCompatActivity() {
                 super.onPageFinished(view, url)
                 if (isWhatsAppOrigin(url) && isWhatsAppOrigin(wv.url) && injectedGeneration != pageGeneration) {
                     injectedGeneration = pageGeneration
+                    captureLog.pageLoaded()
                     comparisonCleanActive = comparisonCleanRequested || callCompatibilityActive
                     documentSafeMode = !comparisonCleanActive && scriptStore.isSafeMode()
                     documentPackFingerprint = activePack.fingerprint.take(12)
@@ -514,6 +535,7 @@ class MainActivity : AppCompatActivity() {
                                 it != PermissionRequest.RESOURCE_AUDIO_CAPTURE && it != PermissionRequest.RESOURCE_VIDEO_CAPTURE
                             }))) {
                         android.util.Log.w("WAk", "Odmowa mikrofonu lub kamery: ${req.origin}, tryb zgodności $callCompatibilityActive/$callCompatibilityBlocked")
+                        noteRefusal(req, CaptureLog.Who.WAK, if (isWhatsAppOrigin(req.origin.toString())) "tryb-polaczen" else "inna-strona")
                         req.deny()
                         return@runOnUiThread
                     }
@@ -533,9 +555,12 @@ class MainActivity : AppCompatActivity() {
                         try {
                             req.grant(req.resources)
                             if (req.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) callAudioRoute?.prepare()
-                        } catch (_: Exception) {
+                        } catch (e: Exception) {
+                            noteRefusal(req, CaptureLog.Who.WAK, "blad-" + e.javaClass.simpleName)
                         }
                     } else {
+                        // Only one question can wait; the older one never gets its answer.
+                        pendingWebPermissionRequest?.let { noteRefusal(it, CaptureLog.Who.WAK, "zastapione-nowa-prosba") }
                         pendingWebPermissionRequest = req
                         wakFeatures.suppressLockOnce()
                         mediaPermissionLauncher.launch(needed.toTypedArray())
@@ -544,7 +569,8 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onPermissionRequestCanceled(request: PermissionRequest?) {
-                if (pendingWebPermissionRequest === request) {
+                if (request != null && pendingWebPermissionRequest === request) {
+                    noteRefusal(request, CaptureLog.Who.PAGE, "wycofana-prosba")
                     pendingWebPermissionRequest = null
                 }
             }
@@ -560,6 +586,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun injectPlugins() {
         val safe = scriptStore.isSafeMode()
+        runningPage = RunningPage.of(activePack, scriptStore)
         val entries = activePack.entries.filter { entry ->
             if (entry.optional) !safe && scriptStore.isRemotePluginEnabled(entry.asRemotePlugin()) else entry.enabled
         }
@@ -721,6 +748,7 @@ class MainActivity : AppCompatActivity() {
             store = scriptStore,
             repository = packRepository,
             pack = activePack,
+            running = runningPage ?: RunningPage.of(activePack, scriptStore),
             onPackChanged = { activePack = it },
             onApply = { webView.reload() },
             onOpenScripts = {
@@ -1104,6 +1132,10 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun packNews(): Int = packRepository.waiting(activePack)
 
+        /** Why the microphone or the camera was refused lately; for the report. No names or addresses. */
+        @JavascriptInterface
+        fun captureNotes(): String = JSONArray(captureLog.lines()).toString()
+
         /** Only shows a question; the user decides. */
         @JavascriptInterface
         fun offerCalls() {
@@ -1202,6 +1234,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        captureLog.appShown()
         KeepAliveService.setUiVisible(true)
         tilt.visible(true)
         setPageHidden(false)

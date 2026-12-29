@@ -27,6 +27,7 @@ internal class WakHubDialog(
     private val store: ScriptStore,
     private val repository: PluginPackRepository,
     private var pack: PluginPack,
+    private val running: RunningPage,
     private val onPackChanged: (PluginPack) -> Unit,
     private val onApply: () -> Unit,
     private val onOpenScripts: () -> Unit,
@@ -51,15 +52,9 @@ internal class WakHubDialog(
     private var candidate: PluginPack? = null
     private var status = ""
 
-    // What the open page really runs; anything different needs a reload.
-    private val runningPack = pack.fingerprint
-    private val runningAddons = running()
-    private val runningSafe = store.isSafeMode()
-    private var otherChange = false
-
-    private fun running() = pack.entries.filter { it.optional && isOn(it) }.map { it.file }.toSet()
     private fun isOn(entry: PackPlugin) = store.isRemotePluginEnabled(entry.asRemotePlugin())
-    private val pending get() = otherChange || pack.fingerprint != runningPack || running() != runningAddons || store.isSafeMode() != runningSafe
+    // [running] is what the open page really runs; anything different needs a reload.
+    private val pending get() = RunningPage.of(pack, store) != running
 
     fun show() {
         page = column().apply { setPadding(dp(16), dp(4), dp(16), dp(20)) }
@@ -175,7 +170,7 @@ internal class WakHubDialog(
     private fun offer(o: Offer): View {
         val entry = o.shown
         val on = o.mine != null && isOn(o.mine)
-        val runs = on && !runningSafe && entry.file in runningAddons
+        val runs = on && !running.safe && entry.file in running.addons
         val open = expanded == entry.file
         val tool = o.mine?.let { toolOf(it) }
         val block = column().apply {
@@ -286,7 +281,7 @@ internal class WakHubDialog(
         })
         page.addView(action("Powiadomienia") { dialog?.dismiss(); onOpenTool("notification-settings") })
         page.addView(toggle("Ukryj pływające skróty", "Dostęp do paneli zostaje w WAk Hub. Pingwin nadal będzie przesuwalny.", store.hideShortcutIcons()) {
-            store.setHideShortcutIcons(it); otherChange = true
+            store.setHideShortcutIcons(it)
         })
         page.addView(toggle("Tryb awaryjny", "Na czas szukania usterki pomija dodatki i własne skrypty.", store.isSafeMode()) { store.setSafeMode(it) })
         page.addView(action("Własne skrypty (${store.loadAll().size})") { dialog?.dismiss(); onOpenScripts() })
