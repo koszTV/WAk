@@ -189,6 +189,7 @@ class MainActivity : AppCompatActivity() {
     private var coverForList = false
     private val leaving = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context, intent: Intent) {
+            if (isAppInBackground) return // somebody uses another app
             when (intent.getStringExtra("reason")) {
                 "recentapps", "gestureNav" -> cover(true)
                 "homekey" -> cover(false)
@@ -204,8 +205,11 @@ class MainActivity : AppCompatActivity() {
         if (recentsCover == null) {
             val view = View(this).apply { setBackgroundColor(RECENTS_COLOR) }
             recentsCover = view
+            // Only when the covered frame is really on the screen. A frame that was merely sent there came too late, and the card showed the chat.
+            val shown = android.view.SurfaceControl.Transaction()
+            shown.addTransactionCommittedListener(mainExecutor) { if (recentsCover === view) setRecentsScreenshotEnabled(true) }
             decor.addView(view, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            decor.viewTreeObserver.registerFrameCommitCallback { runOnUiThread { if (recentsCover === view) setRecentsScreenshotEnabled(true) } }
+            window.rootSurfaceControl?.applyTransactionOnDraw(shown)
         }
         // WAk did not leave after all, for example only a question about a permission appeared over it.
         decor.postDelayed({ if (!isAppInBackground && (hasWindowFocus() || !coverForList)) uncover() }, 1500L)
@@ -509,6 +513,7 @@ class MainActivity : AppCompatActivity() {
                             req.resources.isEmpty() || req.resources.any {
                                 it != PermissionRequest.RESOURCE_AUDIO_CAPTURE && it != PermissionRequest.RESOURCE_VIDEO_CAPTURE
                             }))) {
+                        android.util.Log.w("WAk", "Odmowa mikrofonu lub kamery: ${req.origin}, tryb zgodności $callCompatibilityActive/$callCompatibilityBlocked")
                         req.deny()
                         return@runOnUiThread
                     }

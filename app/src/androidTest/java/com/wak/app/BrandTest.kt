@@ -124,10 +124,12 @@ class BrandTest {
         press(home, 3000L); press(recents, 5000L); look("recents-from-home") // and its card here
         press(home, 2000L)
         // Another app in front of WAk without the home button: whatever the card shows, it must not be the chat.
-        app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)); SystemClock.sleep(4000L)
-        app.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); SystemClock.sleep(4000L); press(recents, 5000L)
-        picture("recents-other-app"); val leaked = share(red); log("recents-other-app: page $leaked %"); if (leaked != 0) seen += "other app $leaked"
-        press(home, 2000L)
+        repeat(8) { round -> // the picture was taken a moment too early once in three phones
+            app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)); SystemClock.sleep(3000L)
+            app.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); SystemClock.sleep(3000L); press(recents, 3500L)
+            val leaked = share(red); log("recents-other-app $round: page $leaked %"); if (leaked != 0 || round == 0) picture("recents-other-app-$round"); if (leaked != 0) seen += "other app $round: $leaked"
+            press(home, 1500L)
+        }
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)); SystemClock.sleep(4000L)
         val back = share(red); log("back in the app: page $back %"); picture("recents-back")
         assertTrue("the chat is seen in recent apps: $seen", seen.isEmpty()); assertTrue("WAk stays covered after the return: $back", back > 60)

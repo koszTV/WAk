@@ -11,7 +11,7 @@ adb logcat -d -b all -v time -s ActivityManager:I | grep -i "com.wak.app.*\(kill
 adb shell am force-stop com.wak.app
 adb shell settings put secure show_ime_with_hard_keyboard 1
 adb logcat -c
-timeout 2900 adb logcat -b all -v time -s WAkTest:I AndroidRuntime:E DEBUG:F libc:F chromium:E cr_AwContents:W OpenGLRenderer:F HWUI:F lowmemorykiller:I &
+timeout 2900 adb logcat -b all -v time -s WAkTest:I WAk:I AndroidRuntime:E DEBUG:F libc:F chromium:E cr_AwContents:W OpenGLRenderer:F HWUI:F lowmemorykiller:I &
 failed=0
 for name in ${PHONE_ONLY:-splashShowsWak plainCardInRecents penguinAboveTheList penguinShowsUpdates liveWallpaperMoves wallpaperBecomesAFile bubbleFrames cameraInACall buttonsOfNotifications storeOfAddons storeOfNotes speechBecomesText exactSpeechBecomesText keyboardStaysAfterSending ownPictureOnTheHubButton leavingAndReturningManyTimes minimisedPageKeepsRunning closedWindowKeepsListening lostPageProcessDoesNotCloseTheApp}; do
   echo "=== $name"
