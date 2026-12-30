@@ -16,7 +16,7 @@ WAk to nieoficjalna aplikacja na Androida (Kotlin + WebView), która otwiera Wha
 | Paczka skryptów | rewizja `9e0c877`, 33 pliki, `minApk` 25, gałąź `wak-packs` |
 | Theme Studio | 4.3 |
 | Kotlin | na gałęzi są zmiany czekające na następny APK (rozdział 7.6). APK wydajemy dopiero na znak właściciela |
-| iPhone | wersja próbna `ios-v0.1.0`, sprawdzona tylko w symulatorze |
+| iPhone | 0.2.0 na gałęzi (w Releases jest starsza `ios-v0.1.0`), sprawdzona tylko w symulatorze |
 
 ## 2. Zasady właściciela
 
@@ -49,7 +49,7 @@ Czego w WAku nie robimy:
 - `app/src/main/java/com/wak/app/`: aplikacja. Główne pliki: `MainActivity`, `WakHubDialog` (Hub), `PluginPack` (pobieranie i sprawdzanie paczki), `WakNotifications`, `KeepAliveService`, `BackgroundMessagingSession`, `Speech*` (mowa na tekst w telefonie).
 - `scripts/`: testy `test-*.mjs`, `validate-plugins.mjs`, `phone-test.sh` (emulatory), podpisywanie.
 - `docs/release-notes.md`: opis wydania APK. `docs/ios-notes.md`: opis wersji na iPhone'a.
-- `ios/`: aplikacja na iPhone'a. `desktop/altus`: skrypt dla programu Altus na komputerze.
+- `ios/`: aplikacja na iPhone'a. `WebController.swift` (strona i skrypty), `Packs.swift` (podpisane aktualizacje), `js/shim.js` (most `window.WAk`), `js/hub.js` (Hub). `desktop/altus`: skrypt dla programu Altus na komputerze.
 
 Najważniejsze skrypty:
 
@@ -94,6 +94,12 @@ Wydanie APK (tylko po zmianach w Kotlinie):
 2. Uruchom emulatory: `-f phone_test=true`, opcjonalnie `-f phone_only="nazwaTestu"`.
 3. Uruchom wydanie: `-f publish_release=true`. Wydanej wersji nie podmieniamy.
 4. Wydaj ponownie paczkę skryptów. Jeśli skrypty wymagają nowego APK, podnieś `minApk` w `scripts/sign-pack.sh`.
+
+iPhone (`-f ios=true`, opcjonalnie `-f ios_try=login|update|why`): buduje na Macu, sprawdza w symulatorze i zostawia `WAk-iOS.ipa` w Artifacts. Wystawienie w Releases to osobno `-f ios_release=true`; przedtem podnieś `MARKETING_VERSION` w `ios/project.yml` i popraw `docs/ios-notes.md`.
+
+- iPhone bierze te same podpisane paczki z `wak-packs` co Android, więc wydanie skryptów trafia na oba. Pomija pliki z `Packs.androidOnly`.
+- `Packs.level` to wersja Androida, której mostowi odpowiada `shim.js`. Gdy podnosisz `minApk`, uzupełnij most i podnieś tę liczbę, inaczej iPhone odmówi paczki.
+- Skrypty i dane dodatków są podawane stronie od nowa przed każdym jej wczytaniem (`renewScripts`). Bez tego strona po przeładowaniu dostaje notatki i przełączniki z chwili uruchomienia aplikacji.
 
 ## 5. Co wiemy o stronie na telefonie
 
