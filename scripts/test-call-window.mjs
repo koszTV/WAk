@@ -14,7 +14,7 @@ const page = where => `<!doctype html><html><head><meta charset="utf-8"><style>b
 <script>
 let talk = false, ended = 0;
 window.WAk = { toast() {}, setOverlayOpen() {}, hubTools: () => true };
-let loud = 'off'; const sets = []; if (${JSON.stringify(where)} !== '#side') Object.assign(window.WAk, { callSpeaker: () => talk ? loud : '', setCallSpeaker: on => { sets.push(on); loud = on ? 'on' : 'off'; return true; } }); // '#side': an older WAk
+let loud = 'off', asked = 0; const sets = []; if (${JSON.stringify(where)} !== '#side') Object.assign(window.WAk, { callSpeaker: () => { asked++; return talk ? loud : ''; }, setCallSpeaker: on => { sets.push(on); loud = on ? 'on' : 'off'; return true; } }); // '#side': an older WAk
 window.__wakCallAudioTraceV1 = () => ({ inCall: talk });
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const make = html => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
@@ -59,16 +59,20 @@ const check = (ok, why) => { if (!ok) throw Error(why); };
   talk = true;
   if (where !== 'none') {
     const win = make('<div id="win" style="' + (where === 'column' ? '' : 'position:fixed;left:8px;bottom:6px;width:340px;') + 'height:110px;color:#fff;background:#222"><b>Ola</b><button style="width:60px;height:32px;background:rgb(234, 0, 56)"><svg width="18" height="18"></svg></button></div>');
-    win.querySelector('button').onclick = () => { ended++; talk = false; win.remove(); };
+    if (where === 'controls' || where === 'crowded') { // rząd przycisków jak w WhatsAppie; w 'crowded' nie ma już miejsca
+      const wide = where === 'crowded' ? 104 : 48, b = (id, c) => '<div><button id="' + id + '" aria-label="' + id + '" style="width:' + wide + 'px;height:48px;background:' + c + '"><svg width="18" height="18"></svg></button></div>';
+      win.innerHTML = '<b>Ola</b><div style="display:flex;gap:8px;justify-content:center;overflow:hidden">' + b('cam', '#333') + b('mic', '#333') + b('hang', 'rgb(234, 0, 56)') + '</div>';
+    }
+    (win.querySelector('#hang') || win.querySelector('button')).onclick = () => { ended++; talk = false; win.remove(); };
     if (where === 'column') { const col = make('<div class="col"></div>'); col.append(win); document.querySelector('.ws').append(col); }
-    else document.querySelector(where).append(win);
+    else document.querySelector(/^c(ontrols|rowded)$/.test(where) ? 'body' : where).append(win);
   }
   for (const mode of ['chat', 'list']) {
     await wait(3800);
     if (where === 'none') check(own() && own().getBoundingClientRect().bottom <= innerHeight, mode + ': no hang-up bar');
     else {
-      const r = document.querySelector('#win button').getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-      check(r.width > 0 && hit?.closest('#win button'), mode + ': hang-up button not reachable');
+      const r = (document.querySelector('#hang') || document.querySelector('#win button:not(#wak-call-speaker)')).getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      check(r.width > 0 && hit?.closest('button') === (document.querySelector('#hang') || document.querySelector('#win button:not(#wak-call-speaker)')), mode + ': hang-up button not reachable');
       check(!own(), mode + ': two hang-up buttons');
       const box = document.querySelector('#win').getBoundingClientRect(), foot = document.querySelector('#main footer').getBoundingClientRect();
       check(box.left >= 0 && box.right <= innerWidth && (!foot.width || box.bottom <= foot.top + 1), mode + ': window covers the message bar');
@@ -76,8 +80,15 @@ const check = (ok, why) => { if (!ok) throw Error(why); };
     const sp = document.getElementById('wak-call-speaker');
     if (where === '#side') check(!sp, 'speaker button without the function'); else {
       const s = sp.getBoundingClientRect(), w = (own() || document.querySelector('#win')).getBoundingClientRect(), hit = document.elementFromPoint(s.x + s.width / 2, s.y + s.height / 2);
-      check(hit === sp && s.right <= innerWidth && s.top >= 8 && (s.bottom <= w.top + 1 || s.top >= w.bottom), mode + ': speaker button hidden or over the call: ' + [s.top, s.bottom, w.top]);
-      sp.click(); check(sets.at(-1) === true && sp.getAttribute('aria-pressed') === 'true', 'speaker on'); sp.click(); check(sets.at(-1) === false && sp.getAttribute('aria-pressed') === 'false', 'speaker off');
+      const near = (own() || document.querySelector('#win')).querySelectorAll('button:not(#wak-call-speaker)');
+      check(hit?.closest('button') === sp && s.right <= innerWidth && s.top >= 8, mode + ': speaker button hidden');
+      for (const b of near) { const r = b.getBoundingClientRect(); check(s.right <= r.left + 1 || s.left >= r.right - 1 || s.bottom <= r.top + 1 || s.top >= r.bottom - 1, mode + ': the speaker button covers another button'); }
+      if (where === 'controls') { const m = document.getElementById('mic').getBoundingClientRect(), e = document.getElementById('hang').getBoundingClientRect(); check(s.left >= m.right && s.right <= e.left && Math.abs(s.top + s.bottom - e.top - e.bottom) < 6, mode + ': speaker not between the microphone and hang up: ' + [m.right, s.left, s.right, e.left]); }
+      if (where === 'none') check(sp.closest('#wak-call-bar'), mode + ': speaker not in the bar');
+      const n = sets.length; asked = 0; sp.click(); check(sp.getAttribute('aria-pressed') === 'true', 'speaker on'); await wait(1100); check(sets.length === n + 1 && sets.at(-1) === true, 'speaker not switched on');
+      check(asked === 0, 'asking Android right after the switch stops the page: ' + asked);
+      for (let k = 0; k < 5; k++) document.getElementById('wak-call-speaker').click(); check(sp.getAttribute('aria-pressed') === 'false', 'speaker off'); await wait(1300); check(sets.length <= n + 3 && sets.at(-1) === false, 'five quick touches: ' + sets);
+      await wait(3600); check(asked > 0 && document.getElementById('wak-call-speaker').getAttribute('aria-pressed') === 'false', 'the real state is never read again');
       check(ended === 0, 'the speaker button ended the call');
     }
     if (mode === 'chat') { window.__wakHandleBack(); await wait(300); check(document.documentElement.classList.contains('wak-mode-list'), 'list not open'); }
@@ -95,7 +106,7 @@ const check = (ok, why) => { if (!ok) throw Error(why); };
     await wait(2500);
     check(!own(), 'bar stays after the call');
   }
-  if (where !== 'none') { document.querySelector('#win button').click(); await wait(2500); check(ended === 1 && !own() && !document.documentElement.classList.contains('wak-call-open'), 'not cleaned up after the call'); }
+  if (where !== 'none') { (document.querySelector('#hang') || document.querySelector('#win button:not(#wak-call-speaker)')).click(); await wait(2500); check(ended === 1 && !own() && !document.documentElement.classList.contains('wak-call-open'), 'not cleaned up after the call'); }
   check(!document.getElementById('wak-call-speaker'), 'speaker button stays after the call');
   document.body.setAttribute('data-result', 'pass');
 } catch (e) { document.body.setAttribute('data-result', 'fail'); document.body.setAttribute('data-reason', e.message); } })();
@@ -104,7 +115,7 @@ const check = (ok, why) => { if (!ok) throw Error(why); };
 const browser = [process.env.CHROMIUM_BIN, 'chromium', 'google-chrome', 'google-chrome-stable', 'chromium-browser'].filter(Boolean)
   .find(c => spawnSync(c, ['--version'], { stdio: 'ignore' }).status === 0);
 assert.ok(browser, 'Install Chromium or set CHROMIUM_BIN');
-for (const where of ['body', '#sidecol', '#side', '.rail', 'column', 'none', 'ring column text', 'ring column icons', 'ring #sidecol text', 'ring #side icons', 'ring body text', 'ring .rail icons']) {
+for (const where of ['controls', 'crowded', 'body', '#sidecol', '#side', '.rail', 'column', 'none', 'ring column text', 'ring column icons', 'ring #sidecol text', 'ring #side icons', 'ring body text', 'ring .rail icons']) {
   const dir = mkdtempSync(join(tmpdir(), 'wak-call-window-'));
   try {
     writeFileSync(join(dir, 'page.html'), page(where));

@@ -173,7 +173,9 @@ Okno rozmowy WhatsAppa da się przeciągać. Po naciśnięciu przycisku palcem `
 
 ### 7.7 Do obserwowania
 
-- Czy głośnik nie zrywa rozmowy. Raz na trzy włączenia rozmowa skończyła się 0,8 s po dotknięciu głośnika, bez drugiego dotknięcia. WAk się nie zamknął. Nie wiadomo, czy rozłączyła się druga strona. Zapis dźwięku: `adb shell dumpsys audio` (`setCommunicationDevice`, `rec stop`). Przy połączonym zegarku WebView wybiera do rozmowy zegarek.
+- Czy głośnik nie zrywa rozmowy. Trzy razy strona zakończyła ją 1–2 s po włączeniu głośnika, bez „Rozłącz”; przyczyna nieudowodniona. Pomiar: `getCommunicationDevice` tuż po przełączeniu czeka na Androida i zatrzymywał stronę na 0,7–1,6 s. `call-buttons.js` nie pyta teraz przez 2,5 s po przełączeniu i łączy szybkie stuknięcia. Zostało ok. 0,65 s przy wyłączaniu, w `CallSpeaker.quiet()` (`isOn` po `clearCommunicationDevice`): do poprawienia w następnym APK, najlepiej poza wątkiem strony.
+- Przycisk głośnika stoi w rzędzie okna rozmowy, między mikrofonem a „Rozłącz”. Gdy się nie mieści, jest osobno, ale nigdy na innym przycisku. Test: `scripts/test-call-window.mjs`, układy `controls` i `crowded`.
+- Przy połączonym zegarku WebView wybiera do rozmowy zegarek. Zapis dźwięku: `adb shell dumpsys audio`.
 - Odmowa mikrofonu i kamery zdarzyła się raz także na emulatorze (Android 15, `cameraInACall`), a potem 60 na 60 prób przeszło. `phone-test.sh` wypisuje teraz przy takim błędzie dziennik systemu.
 
 - Mikrofon albo kamera czasem odmawiają zaraz po ponownym otwarciu WAka. Przyczyna nieznana, czekamy na raport. Trop niesprawdzony: przerwane pytanie Androida wraca puste i `mediaPermissionLauncher` traktuje je jak zgodę (w zapisie „pytanie-przerwane”).

@@ -65,8 +65,11 @@
     html.wak-call-open :is(#wak-fabs-wrap,#wak-calls-fab) *{pointer-events:none !important}
     #wak-call-bar{position:fixed;left:8px;right:8px;bottom:var(--wak-call-b,72px);z-index:9710;display:flex;align-items:center;gap:12px;padding:10px 12px 10px 16px;border-radius:18px;
       background:#172033;color:#f1f5f9;border:1.5px solid #7dd3fc;box-shadow:0 8px 26px rgba(0,0,0,.5);font:500 15px system-ui,Roboto,sans-serif}
-    #wak-call-speaker{position:fixed;right:12px;z-index:9711;min-height:40px;padding:0 16px;border-radius:20px;border:1.5px solid #7dd3fc;background:#172033;color:#f1f5f9;box-shadow:0 4px 14px rgba(0,0,0,.45);font:600 14px system-ui,Roboto,sans-serif}
-    #wak-call-speaker[aria-pressed="true"]{background:#7dd3fc;color:#0b1220}
+    #wak-call-speaker{box-sizing:border-box !important;display:inline-flex !important;align-items:center;justify-content:center;flex:0 0 44px !important;width:44px !important;min-width:44px !important;height:44px !important;min-height:44px !important;padding:0 !important;
+      border-radius:50% !important;border:1.5px solid #7dd3fc !important;background:#172033 !important;color:#f1f5f9 !important;touch-action:manipulation}
+    #wak-call-speaker[data-wak-place="row"]{position:relative;margin:0 8px !important;vertical-align:middle}
+    #wak-call-speaker[data-wak-place="apart"]{position:fixed;right:12px;z-index:9711;box-shadow:0 4px 14px rgba(0,0,0,.45)}
+    #wak-call-speaker[aria-pressed="true"]{background:#7dd3fc !important;color:#0b1220 !important}
     #wak-call-bar span{flex:1;min-width:0}
     #wak-call-bar button{min-height:46px;padding:0 20px;border:0;border-radius:23px;background:#e11d48;color:#fff;font:600 15px system-ui,Roboto,sans-serif}`;
   (document.head || root).appendChild(style);
@@ -176,29 +179,79 @@
     for (let el = panel; el; el = el === top ? null : el.parentElement) if (/fixed|absolute/.test(getComputedStyle(el).position)) return true;
     return false;
   }
-  /** Głośnik: przełącza go aplikacja (od następnego APK), ona też mówi, co naprawdę jest włączone. Starsza nie ma tej funkcji, więc przycisku nie ma. */
-  let speaker = null;
+  /** Głośnik: przełącza go aplikacja (od 1.3.6). Starsza nie ma tej funkcji, więc przycisku nie ma. */
+  let speaker = null, wanted = null, switching = 0, switchedAt = -9999, cramped = null;
   const loud = () => { try { return typeof window.WAk?.callSpeaker === "function" ? String(window.WAk.callSpeaker() || "") : ""; } catch (_) { return ""; } };
+  // Zaraz po przełączeniu Android odpowiada na pytanie o wyjście dopiero, gdy skończy zmianę, i zatrzymywał tym całą stronę na sekundę.
+  // Dlatego przez chwilę wierzymy temu, co wybrał użytkownik, a szybkie stuknięcia łączą się w jedno przełączenie.
+  const SETTLE = 2500, GAP = 900;
+  function flip() {
+    if (!speaker) return;
+    wanted = speaker.getAttribute("aria-pressed") !== "true";
+    paint(wanted);
+    clearTimeout(switching);
+    switching = setTimeout(() => {
+      switching = 0;
+      if (wanted === null || !talking()) return;
+      let ok = false;
+      try { ok = window.WAk.setCallSpeaker(wanted) !== false; } catch (_) {}
+      switchedAt = performance.now();
+      if (!ok) wanted = null; // nie udało się: przy następnym odświeżeniu pokaże, jak jest naprawdę
+    }, Math.max(60, switchedAt + GAP - performance.now()));
+  }
+  const WAVES = '<path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>', CROSS = '<path d="M16 9.5l5 5M21 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>';
+  function paint(on) {
+    if (speaker.getAttribute("aria-pressed") === String(on)) return;
+    speaker.setAttribute("aria-pressed", String(on));
+    speaker.setAttribute("aria-label", on ? "Głośnik włączony" : "Głośnik wyłączony");
+    speaker.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/>' + (on ? WAVES : CROSS) + "</svg>";
+  }
+  const meets = (a, b) => a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
+  const inLine = (a, b) => Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2) < 16;
+  const others = () => Array.from(document.querySelectorAll('[data-wak-call-root] :is(button, [role="button"]), #wak-call-bar button')).filter(el => el !== speaker && !el.contains(speaker) && el.offsetWidth);
+  /** Miejsce w rzędzie przycisków rozmowy: tuż przed Rozłącz, za mikrofonem. Zwraca false, gdy się tam nie mieści. */
+  function inRow() {
+    const last = bar ? bar.lastElementChild : end && shows(end) ? end : null;
+    if (!last || last === cramped) return false;
+    let spot = last;
+    if (!bar) {
+      const top = outer(last), box = last.getBoundingClientRect(), left = others().filter(el => el !== last && !el.contains(last) && !last.contains(el) && inLine(el.getBoundingClientRect(), box) && el.getBoundingClientRect().right <= box.left + 1);
+      if (!top || !left.length) return false;
+      while (spot.parentElement !== top && !left.some(el => spot.parentElement.contains(el))) spot = spot.parentElement;
+    }
+    if (spot.previousElementSibling !== speaker) spot.before(speaker);
+    speaker.setAttribute("data-wak-place", "row");
+    speaker.style.top = "";
+    const mine = speaker.getBoundingClientRect(), box = last.getBoundingClientRect(), frame = (bar || last.closest("[data-wak-call-window]"))?.getBoundingClientRect();
+    const fits = mine.width > 30 && inLine(mine, box) && mine.right <= box.left + 1 && shows(last) && touchable(last) && touchable(speaker) &&
+      (!frame || box.right <= frame.right + 1 && mine.left >= frame.left - 1) && !others().some(el => meets(mine, el.getBoundingClientRect()));
+    if (!fits) cramped = last;
+    return fits;
+  }
+  /** Bez miejsca w rzędzie: osobno, nad oknem albo pod nim, ale nigdy na żadnym przycisku rozmowy. */
+  function apart() {
+    if (speaker.parentElement !== document.body) document.body.appendChild(speaker);
+    speaker.setAttribute("data-wak-place", "apart");
+    const box = (bar || document.querySelector("[data-wak-call-window]") || end)?.getBoundingClientRect(), taken = others().map(el => el.getBoundingClientRect());
+    const spots = box && box.height ? [box.top - 52, box.bottom + 8, 64, 116, 168] : [64, 116, 168];
+    const free = spots.map(y => Math.round(Math.max(8, Math.min(innerHeight - 52, y)))).find(y => !taken.some(r => meets({ left: innerWidth - 58, right: innerWidth - 10, top: y, bottom: y + 44 }, r)));
+    speaker.style.top = (free ?? 64) + "px";
+  }
   function showSpeaker(inCall) {
-    const state = inCall ? loud() : "";
-    if (!state) { speaker?.remove(); speaker = null; return; }
+    const fresh = wanted !== null && (switching || performance.now() - switchedAt < SETTLE);
+    if (!fresh) wanted = null;
+    const state = !inCall ? "" : fresh ? wanted ? "on" : "off" : loud();
+    if (!state) { speaker?.remove(); speaker = cramped = wanted = null; clearTimeout(switching); switching = 0; return; }
     if (!speaker) {
       speaker = document.createElement("button");
       speaker.id = "wak-call-speaker";
       speaker.type = "button";
-      speaker.addEventListener("click", () => {
-        try { window.WAk.setCallSpeaker(loud() !== "on"); } catch (_) {}
-        showSpeaker(talking());
-      });
-      document.body.appendChild(speaker);
+      speaker.addEventListener("click", e => { e.stopPropagation(); flip(); });
+      // Okno WhatsAppa zaczęłoby się przeciągać i kliknięcie by przepadło.
+      for (const name of ["pointerdown", "mousedown", "touchstart"]) speaker.addEventListener(name, e => e.stopPropagation(), { passive: true });
     }
-    const on = state === "on", text = on ? "🔊 Głośnik włączony" : "🔈 Głośnik";
-    if (speaker.textContent !== text) speaker.textContent = text;
-    speaker.setAttribute("aria-pressed", String(on));
-    // Tuż nad oknem rozmowy, a gdy nad nim nie ma miejsca (pełny ekran), pod górną krawędzią.
-    const box = (bar || document.querySelector("[data-wak-call-window]") || end)?.getBoundingClientRect();
-    const top = box && box.height && box.top > 60 ? box.top - 48 : 64;
-    speaker.style.top = Math.round(Math.max(8, Math.min(innerHeight - 52, top))) + "px";
+    paint(state === "on");
+    if (!inRow()) apart();
   }
   let end = null, bar = null, timer = 0, hiddenFor = 0, blocked = 0;
   function hangUp() {
