@@ -71,7 +71,7 @@ Testy (Node i Chromium, ewentualnie `CHROMIUM_BIN`; bez instalowania paczek npm)
 ok=0; bad=0
 for f in scripts/test-*.mjs scripts/validate-plugins.mjs; do
   if node "$f" >/tmp/o.txt 2>&1; then ok=$((ok+1)); else bad=$((bad+1)); echo "FAIL $f"; tail -15 /tmp/o.txt; fi
-done; echo "ok=$ok bad=$bad"   # ostatnio ok=40 bad=0, bez test-theme-studio
+done; echo "ok=$ok bad=$bad"   # ostatnio ok=41 bad=0, bez test-theme-studio
 ```
 
 - Nowy test dopisz też do `.github/workflows/build.yml`.
@@ -238,7 +238,7 @@ Naklejki, galeria, ikonki i oszczędzanie baterii są opcjonalne: na telefonie t
 
 Nowe okienka WhatsAppa to `role="alertdialog"` w `[data-wds-dialog-overlay]`, a nie `role="dialog"`. `unblockHitTarget` w `video-send-fix.js` brał okienko za przeszkodę nad krzyżykiem i dawał mu `pointer-events:none`, więc dotyk trafiał w zdjęcie, a WhatsApp liczył to jak „Anuluj”. Szukając okienek w skryptach, uwzględniaj oba rodzaje. Test: `scripts/test-discard-media.mjs` (stara wersja przez `VIDEO_PLUGIN`, `MOBILE_PLUGIN`). „Odrzuć” potwierdzone na telefonie 30.12.2026.
 
-Te okienka słuchają Escape tylko z `keyCode` 27. Escape bez kodu omija pytanie i zamyka czat, dlatego `pressEscape` w `mobile-view-v68.js` dodaje kod przy `alertdialog`, a Wstecz zamyka najpierw pytanie.
+Te okienka słuchają Escape tylko z `keyCode` 27. Escape bez kodu omija pytanie i zamyka czat, dlatego `pressEscape` w `mobile-view-v68.js` dodaje kod przy `alertdialog`, a Wstecz zamyka najpierw pytanie (potwierdzone na telefonie 30.12.2026).
 
 ### 7.7 Do obserwowania
 
