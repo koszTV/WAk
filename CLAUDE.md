@@ -1,6 +1,6 @@
 # CLAUDE.md: kontekst pracy nad WAkiem
 
-Stan na 30.12.2026, wersja skryptów z rewizji `1465fae`. Ten plik jest dla każdego, kto przejmuje pracę (Claude albo człowiek). Po większej zmianie popraw rozdziały 1, 7 i 8.
+Stan na 30.12.2026, wersja skryptów z rewizji `9e0c877`. Ten plik jest dla każdego, kto przejmuje pracę (Claude albo człowiek). Po większej zmianie popraw rozdziały 1, 7 i 8.
 
 WAk to nieoficjalna aplikacja na Androida (Kotlin + WebView), która otwiera WhatsApp Web i dokłada do niego skrypty JS: układ na telefon, motywy, powiadomienia, głosówki, notatki. Szczegóły techniczne kolejnych wersji są w `README.md`.
 
@@ -13,7 +13,7 @@ WAk to nieoficjalna aplikacja na Androida (Kotlin + WebView), która otwiera Wha
 | Gałąź robocza | `feature/wak-hub-v1.1` (PR #1 do `main`, otwarty) |
 | `main` | `d99dfd1`, stary kod, nie ruszać |
 | APK | 1.3.5, `versionCode` 32, `applicationId` `com.wak.app`, minSdk 26, w Releases |
-| Paczka skryptów | rewizja `1465fae`, 33 pliki, `minApk` 25, gałąź `wak-packs` |
+| Paczka skryptów | rewizja `9e0c877`, 33 pliki, `minApk` 25, gałąź `wak-packs` |
 | Theme Studio | 4.3 |
 | Kotlin | na gałęzi są zmiany czekające na następny APK (rozdział 7.6). APK wydajemy dopiero na znak właściciela |
 | iPhone | wersja próbna `ios-v0.1.0`, sprawdzona tylko w symulatorze |
@@ -149,17 +149,21 @@ Klawiatura zmienia wysokość strony, a WhatsApp zamyka wtedy okienka z ustawien
 - `keepPanelOnResize` w `media-emoji-fix.js` wyłącza to ustawienie tylko temu panelowi, a kursor idzie prosto do wyszukiwarki. Gdy strona zmieni budowę, wraca stara droga przez ukryte pole.
 - Test: `scripts/test-panel.mjs`, układ `metrics`, część z `KEYBOARD`.
 
-### 7.5 Odrzuć, Odbierz i Rozłącz nie działały (naprawione, sposób sprawdzony na telefonie 30.12.2026)
+### 7.5 Odrzuć, Odbierz i Rozłącz nie działały (naprawione i wydane, sposób sprawdzony na telefonie 30.12.2026, ostateczna wersja czeka na potwierdzenie)
 
 Okno rozmowy WhatsAppa da się przeciągać. Po naciśnięciu przycisku palcem `mouseup` trafia w inny element (`div`), więc przeglądarka nie wysyła `click` do przycisku. Myszą na komputerze tego nie widać.
 
 - `call-buttons.js`: gdy po prawdziwym dotknięciu przycisku w `[data-wak-call-root]` kliknięcie nie dojdzie w 160 ms, dodatek dosyła je raz. Sam z siebie niczego nie naciska. Test: `scripts/test-call-window.mjs` (stara wersja przez `CALL_PLUGIN`).
-- Dźwięk rozmowy idzie głośniczkiem przy uchu. WAk nie ma przełącznika na głośnik.
+- Dźwięk rozmowy idzie głośniczkiem przy uchu. Przełącznik na głośnik czeka na następny APK (7.6).
 
 ### 7.6 Czeka na następny APK (Kotlin, na gałęzi)
 
 - Hub: `RunningPage` pamięta, z czym strona naprawdę ruszyła, więc „Zastosuj zmiany” zostaje po „Pozostań na tej stronie”. Próba na emulatorze: `storeOfAddons`.
 - Odmowy mikrofonu i kamery zapisuje `CaptureLog` (część MIKROFON I KAMERA w raporcie). Odmowy widziane przez stronę zapisuje `call-camera.js` i działają już teraz, bez nowego APK.
+
+- „Odbierz” i „Odrzuć” w powiadomieniu o rozmowie. `watchCalls` w `wak-notifications-v3.js` zgłasza dzwoniącą rozmowę po jej identyfikatorze, a `call` naciska przycisk WhatsAppa tylko w tej rozmowie. Aplikacja włącza to, zamieniając `const nativeCalls = false;` na `true`, więc starszy APK działa po staremu. „Odbierz” wymaga jednorazowego klucza (`offerAnswer`/`takeAnswer`), bo `MainActivity` mogą otworzyć inne aplikacje. Próba na emulatorze: `buttonsOfACall`.
+- Przełącznik głośnika: `CallSpeaker` (Kotlin), przycisk `#wak-call-speaker` w `call-buttons.js`. Próba: `speakerInACall`, ale emulator ma tylko głośnik, bez słuchawki przy uchu.
+- Po wydaniu sprawdź na telefonie: czy słychać głośnik i czy dźwięk wraca do ucha, odbieranie przy zgaszonym ekranie, przy blokadzie WAka i po zamknięciu okna (strona ładuje się wtedy od nowa), oraz czy o jednej rozmowie nie ma dwóch powiadomień.
 
 ### 7.7 Do obserwowania
 
@@ -180,7 +184,7 @@ Okno rozmowy WhatsAppa da się przeciągać. Po naciśnięciu przycisku palcem `
 
 **Teraz**
 
-1. Właściciel wybiera nową funkcję do następnego APK. Razem z nią wychodzą zmiany z 7.6.
+1. Zmiany z 7.6 są gotowe i sprawdzone na emulatorach. APK wychodzi dopiero na znak właściciela.
 
 **Do sprawdzenia na telefonie**
 
@@ -190,8 +194,6 @@ Okno rozmowy WhatsAppa da się przeciągać. Po naciśnięciu przycisku palcem `
 
 **Pomysły na następny APK (zaproponowane, niezatwierdzone)**
 
-- „Odbierz” i „Odrzuć” w powiadomieniu o rozmowie (dziś dotknięcie tylko otwiera WAka),
-- przełącznik głośnika w rozmowie,
 - „Przypomnij mi o tej wiadomości”,
 - ukryte czaty,
 - na iPhonie przełącznik powiadomień działających dzięki cichemu dźwiękowi w tle.
