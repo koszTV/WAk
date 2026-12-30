@@ -173,9 +173,11 @@ Okno rozmowy WhatsAppa da się przeciągać. Po naciśnięciu przycisku palcem `
 
 ### 7.8 Spinacz nie otwierał menu przy otwartej klawiaturze (naprawione w kodzie, do potwierdzenia na telefonie)
 
-Ta sama przyczyna co w 7.4, ale WhatsApp zgłasza to menu w `WAWebUim` jako **pusty element**, więc nie da się go znaleźć po napisach (pierwsza poprawka przez to nie działała). Zmierzone: kursor w menu po 70 ms, zmiana wysokości po 154 ms.
+Dwie przyczyny, obie zmierzone na telefonie. WhatsApp zamyka to menu, gdy zmienia się wysokość strony (jak w 7.4, ale w `WAWebUim` zgłasza je jako **pusty element**), oraz przy każdym przewinięciu poza nim, a schowana klawiatura przesuwa rozmowę.
 
-- `keepAttachOnResize` w `mobile-view-v68.js` wyłącza `dismissOnWindowResize` w chwili, gdy menu dostaje kursor. Test: `scripts/test-attach-keyboard.mjs` (stara wersja przez `MOBILE_PLUGIN`).
+- `keepAttachOnResize` w `mobile-view-v68.js` wyłącza `dismissOnWindowResize` w `queueMicrotask` po tym, jak menu dostaje kursor. Zegar (`setTimeout`) przegrywał z klawiaturą.
+- Przewinięcie rozmowy do 600 ms po zmianie wysokości nie dociera do strony, gdy menu spinacza jest otwarte.
+- Test: `scripts/test-attach-keyboard.mjs` (stara wersja przez `MOBILE_PLUGIN`).
 
 ### 7.9 Zgniecione kółka wyboru w oknach (naprawione w kodzie, do potwierdzenia na telefonie)
 

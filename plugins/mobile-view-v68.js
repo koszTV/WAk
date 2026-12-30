@@ -3198,7 +3198,8 @@
  // Spinacz przy otwartej klawiaturze: klawiatura się chowa, strona zmienia wysokość, a WhatsApp zamyka wtedy swoje okienka.
  // Menu znikało, zanim było je widać. Wyłączamy to zamykanie tylko temu jednemu menu (tak samo jak panelowi emotek w media-emoji-fix).
  // Zmierzone na telefonie: menu dostaje kursor 70 ms po dotknięciu, wysokość zmienia się po 154 ms, a WhatsApp zgłasza menu jako pusty element.
- let attachTouchedAt = -9999;
+ // Druga przyczyna: schowana klawiatura przesuwa rozmowę, a WhatsApp zamyka menu przy każdym przewinięciu poza nim.
+ let attachTouchedAt = -9999, attachOpenMenu = null, heightChangedAt = -9999;
  function keepAttachOnResize(menu) {
    try {
      const uim = Object.values(window.require("WAWebUim")).find(x => x?.Manager);
@@ -3217,8 +3218,17 @@
    if (performance.now() - attachTouchedAt > 1500) return;
    const menu = e.target?.closest?.('[role="menu"], [role="application"], ul');
    if (!menu || !looksLikeAttachMenu(menu)) return;
+   attachOpenMenu = menu;
    keepAttachOnResize(menu);
-   setTimeout(() => keepAttachOnResize(menu), 0); // gdyby zgłosiło się tuż po kursorze
+   // Menu zgłasza się tuż po kursorze, w tym samym kroku. Zegar bywał spóźniony: klawiatura potrafi schować się wcześniej.
+   queueMicrotask(() => keepAttachOnResize(menu));
+ }, true);
+ window.addEventListener("resize", () => { heightChangedAt = performance.now(); }, true);
+ window.addEventListener("scroll", e => {
+   if (!attachOpenMenu) return;
+   const now = performance.now();
+   if (!attachOpenMenu.isConnected || now - attachTouchedAt > 2500) { attachOpenMenu = null; return; }
+   if (now - heightChangedAt < 600 && !attachOpenMenu.contains(e.target)) e.stopImmediatePropagation();
  }, true);
 
  // --- Menu kontekstowe wiadomości + pasek reakcji ---
