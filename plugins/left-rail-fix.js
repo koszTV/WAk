@@ -410,7 +410,7 @@
       attributes: true,
       attributeFilter: ["class", "style"]
     });
-    setInterval(() => { if (changed || performance.now() - lastSyncAt > 2500) syncLeftRailFix(); }, 500);
+    setInterval(() => { if (document.hidden) return; if (changed || performance.now() - lastSyncAt > 2500) syncLeftRailFix(); }, 500);
     syncLeftRailFix();
     console.log("[WAk Left Rail Fix v1] Aktywny!");
   }

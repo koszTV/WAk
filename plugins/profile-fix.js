@@ -2179,7 +2179,7 @@
   // Mobile view trzyma obraz poprzedniego ekranu, aż ten będzie gotowy. Klatki wtedy stoją, więc układaj na sygnał.
   // Tylko gdy coś czeka na klatkę: puste przebiegi zużywałyby limit i następna podstrona pojawiałaby się z opóźnieniem.
   window.addEventListener("wak-screen", onScreenSignal);
-  const iv = setInterval(fixProfileLayout, 350);
+  const iv = setInterval(() => { if (!document.hidden) fixProfileLayout(); }, 350);
   fixProfileLayout();
 
   console.log("[WAk Profile Fix v20] Aktywny (kompaktowy nagłówek u samej góry + brak pływającej karty w Konto)!");

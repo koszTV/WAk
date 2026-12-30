@@ -208,7 +208,7 @@
   document.addEventListener("input", e => { if (e.target.closest?.("#main footer")) button(); }, true);
   window.addEventListener("wak-screen", button);
   window.addEventListener("resize", later);
-  setInterval(() => { button(); hookBack(); }, 2000);
+  setInterval(() => { if (document.hidden) return; button(); hookBack(); }, 2000);
   (window.__wakHubTools ||= {})[FILE] = () => { show(); return true; };
   hookBack(); button();
 })();

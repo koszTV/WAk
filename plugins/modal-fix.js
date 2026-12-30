@@ -1996,7 +1996,7 @@
     bodyObs.observe(document.body, { childList: true, subtree: true });
 
     pollInterval = setInterval(() => {
-      if (!instanceDestroyed && !isScrollingNow()) syncActiveModal();
+      if (!document.hidden && !instanceDestroyed && !isScrollingNow()) syncActiveModal();
     }, 650);
     syncActiveModal();
     console.log("[WAk Modal Fix v13] Aktywny! (Fix przycisku ✓ w Edytuj + pelny pasek Wybrano/Przekaz w ekranie)");

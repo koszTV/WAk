@@ -252,6 +252,15 @@
   }).catch(() => {});
 
   // ------------------------------------------------------------- pętla
+  // Rysowanie tapety to około 80% pracy telefonu w otwartym czacie. Po chwili bez dotyku ruch łagodnie staje, dotknięcie go wznawia.
+  const IDLE = 30000, EASE = 1500;
+  let touched = performance.now(), nap = 0, pace = 1;
+  const still = () => !peek && loud < 0.01 && performance.now() - touched > IDLE + EASE;
+  function wake() {
+    const was = still();
+    touched = performance.now();
+    if (was) check();
+  }
   let config = null, main = null, shown = null, frame = 0, last = 0, loud = 0, slow = 0, fast = 0, quality = 1, gap = 32;
   const drawn = cfg => !!cfg && (KINDS.includes(cfg.kind) || !!(cfg.tilt && cfg.photo?.url)); // trzeba rysować klatka po klatce
   const wanted = cfg => drawn(cfg) || !!cfg?.photo?.film;
@@ -264,35 +273,39 @@
     if (now !== main || shown && !shown.host.isConnected) { shown?.remove(); shown = null; main = now; }
     // Podgląd w edytorze działa także z listy czatów, gdy żadna rozmowa nie jest otwarta.
     if (!wanted(config) || !main) { shown?.remove(); shown = null; if (peek) go(); else halt(); return; }
-    if (!shown) { shown = layer(main, false); shown.set(config); shown.quality(quality); }
+    if (!shown) { touched = performance.now(); shown = layer(main, false); shown.set(config); shown.quality(quality); }
     // Przy słabej baterii animacja znika, zdjęcie w tle zostaje.
     shown.host.style.visibility = resting() ? "hidden" : "visible";
     if ((chatVisible() && !resting() && !inCall()) || peek) go(); else halt();
   }
   function halt() { stopFrames(); shown?.play(false); peek?.view.play(false); }
-  function stopFrames() { if (frame) cancelAnimationFrame(frame); frame = 0; last = 0; sense(false); }
+  function stopFrames() { if (frame) cancelAnimationFrame(frame); clearTimeout(nap); frame = nap = 0; last = 0; sense(false); }
   function go() {
     const cfg = peek?.config || config;
     if (calm?.matches) { halt(); const view = peek?.view || shown; if (view && !view.still) { view.frame(0.016, 0, [0, 0]); view.still = true; } return; } // „Usuń animacje” w Androidzie
     if (peek) shown?.play(false); // rozmowa pod edytorem stoi
     (peek?.view || shown)?.play(true);
     if (!drawn(cfg)) { stopFrames(); return; }
+    if (still() && !(cfg.voice !== false && loudness() > 0)) { stopFrames(); return; }
     sense(!!cfg?.tilt);
-    frame ||= requestAnimationFrame(loop);
+    if (!nap) frame ||= requestAnimationFrame(loop);
   }
   function loop(at) {
     frame = 0;
     if (!peek && (!shown?.host.isConnected || !chatVisible() || resting() || inCall())) { check(); return; }
-    frame = requestAnimationFrame(loop);
-    if (last && at - last < gap - 4) return;
+    if (last && at - last < gap - 4) { frame = requestAnimationFrame(loop); return; }
+    // Między klatkami śpi, zamiast budzić się przy każdym odświeżeniu ekranu (120 razy na sekundę).
+    nap = setTimeout(() => { nap = 0; frame = requestAnimationFrame(loop); }, gap - 12);
     const dt = last ? Math.min(0.08, (at - last) / 1000) : 0.016, late = last && at - last > gap * 2.2;
     last = at;
     const cfg = peek?.config || config, target = cfg.voice === false ? 0 : loudness();
     if (cfg.tilt && native()) feel();
     loud += (target - loud) * (target > loud ? 0.5 : 0.18);
-    const from = performance.now();
+    const from = performance.now(), quiet = peek || loud >= 0.01 ? 1 : clamp((touched + IDLE + EASE - from) / EASE, 0, 1);
+    pace += clamp(quiet - pace, -0.05, 0.05);
+    if (still() && pace <= 0.05) { stopFrames(); return; }
     if (peek) peek.view.frame(dt, loud, lean); // rozmowa pod edytorem stoi
-    else shown.frame(dt, loud, lean);
+    else shown.frame(dt * pace, loud, lean);
     // Telefon nie nadąża: mniej punktów i rzadsze klatki. Wraca dopiero po dłuższym spokoju.
     if (performance.now() - from > 9 || late) { slow++; fast = 0; } else if (++fast > 600) { fast = 0; slow = 0; if (quality < 1) tune(quality < 0.6 ? 0.6 : 1); }
     if (slow > 20) { slow = 0; if (quality > 0.35) tune(quality > 0.6 ? 0.6 : 0.35); }
@@ -321,7 +334,7 @@
     calm: () => calm?.matches === true,
     /** Ta wersja umie film: photo.film to adres pliku. */
     films: true,
-    state: () => ({ kind: config?.kind || null, running: !!frame, quality, low, loud, film: !!(peek?.view || shown)?.film() })
+    state: () => ({ kind: config?.kind || null, running: !!(frame || nap), quality, low, loud, film: !!(peek?.view || shown)?.film() })
   };
   Object.defineProperty(window, "__wakLive", { value: Object.freeze(api) });
   new MutationObserver(check).observe(root, { attributes: true, attributeFilter: ["class"] });
@@ -329,6 +342,8 @@
   calm?.addEventListener?.("change", check);
   window.addEventListener("wak-screen", check);
   setInterval(check, 1500);
+  for (const n of ["pointerdown", "touchstart", "touchmove", "wheel", "keydown", "input", "resize", "wak-screen"]) window.addEventListener(n, wake, { capture: true, passive: true });
+  document.addEventListener("visibilitychange", wake);
   // Przycisk w Hubie prowadzi prosto do wyboru.
   (window.__wakHubTools ||= {})[FILE] = () => {
     if (typeof window.__wakThemeWall !== "function") { try { window.WAk?.toast?.("Włącz też dodatek Theme Studio"); } catch (_) {} return true; }

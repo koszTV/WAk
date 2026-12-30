@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 // Animations behind the messages: chosen in Theme Studio, drawn only while the chat is visible, never in the way of other add-ons.
 const read = f => readFileSync(new URL('../plugins/' + f, import.meta.url), 'utf8');
-const engine = read('live-wallpaper.js'), studio = read('theme-studio.js');
+const engine = process.env.LIVE_PLUGIN ? readFileSync(process.env.LIVE_PLUGIN, 'utf8') : read('live-wallpaper.js'), studio = read('theme-studio.js');
 const entry = JSON.parse(read('List.json')).find(p => p.file === 'live-wallpaper.js');
 assert.ok(entry?.optional && entry.tool);
 assert.ok(!/fetch\(|XMLHttpRequest|sendBeacon|WebSocket|console\.|AudioContext|captureStream|https?:\/\/|\.body\b(?!\s*[.)])/.test(engine), 'must only draw');
@@ -14,6 +14,7 @@ const safe = s => s.replaceAll('</script', '<\\/script');
 const html = `<!doctype html><html class="wak-v62 wak-mode-chat"><head><meta charset="utf-8"><style>#main{height:600px;background:#0b141a;display:flex;flex-direction:column}#shell{flex:1;background:#161717}</style></head><body style="margin:0"><div id="app"><div id="main"><header><span title="Ola">Ola</span></header><div id="shell"><div role="row"><div data-id="false_1@c.us_A"><div class="message-in">Hej</div></div></div></div><footer><div contenteditable="true"></div></footer></div></div>
 <script>
 const wait = ms => new Promise(r => setTimeout(r, ms)), check = (ok, why) => { if (!ok) throw Error(why); }, $ = q => document.querySelector(q), root = document.documentElement;
+let later = 0; const clock = performance.now.bind(performance); performance.now = () => clock() + later;
 let queue = new Map(), nr = 0; window.requestAnimationFrame = f => { queue.set(++nr, f); return nr; }; window.cancelAnimationFrame = i => { queue.delete(i); };
 let frames = 0; setInterval(() => { const now = [...queue.values()]; queue = new Map(); for (const f of now) f(performance.now()); }, 16);
 const battery = Object.assign(new EventTarget(), { level: 0.9, charging: false }); navigator.getBattery = async () => battery;
@@ -48,6 +49,11 @@ const print = host => host.shadowRoot.querySelector('canvas').toDataURL();
   check(getComputedStyle($('#shell')).backgroundColor === 'rgba(0, 0, 0, 0)', 'the page covers it: ' + getComputedStyle($('#shell')).backgroundColor);
   check(!document.querySelector('#main canvas, #main video'), 'other add-ons would take it for the photo editor');
   const one = print(live()); await wait(200); check(print(live()) !== one, 'does not move');
+  // Nobody touches the screen: it slows down, stops and keeps the last picture. A touch moves it again.
+  later += 25000; await wait(300); check(state().running, 'stops too early');
+  later += 7000; await wait(2500); check(!state().running && queue.size === 0, 'draws although nobody touches the screen');
+  const rest = print(live()); check(ink(live()) > 40, 'empty after stopping'); await wait(1700); check(print(live()) === rest && !state().running, 'moves again by itself');
+  window.dispatchEvent(new Event('pointerdown')); await wait(400); check(state().running && print(live()) !== rest, 'a touch does not wake it');
   // rests whenever nobody sees it
   for (const [name, off, on] of [['chat list', () => root.classList.replace('wak-mode-chat', 'wak-mode-list'), () => root.classList.replace('wak-mode-list', 'wak-mode-chat')],
     ['background', () => { hidden = 'hidden'; document.dispatchEvent(new Event('visibilitychange')); }, () => { hidden = 'visible'; document.dispatchEvent(new Event('visibilitychange')); }],

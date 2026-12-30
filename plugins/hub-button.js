@@ -104,7 +104,7 @@
     btn.toggleAttribute("data-news", n > 0);
     btn.setAttribute("aria-label", n > 0 ? "Otwórz WAk Hub, są aktualizacje" : "Otwórz WAk Hub");
   }
-  setInterval(() => { scan(); signal(); if (beat++ % 3 === 0) news(); }, 1000);
+  setInterval(() => { if (document.hidden) return; scan(); signal(); if (beat++ % 3 === 0) news(); }, 1000);
   Object.defineProperty(window, "__wakHubInList", { value: active });
   scan();
   signal();

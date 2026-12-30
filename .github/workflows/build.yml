@@ -99,6 +99,7 @@ jobs:
           node scripts/test-attach-keyboard.mjs
           node scripts/test-dialog-choices.mjs
           node scripts/test-slow-menu.mjs
+          node scripts/test-hidden-timers.mjs
           node scripts/test-media-preview.mjs
           node scripts/test-voice-plus.mjs
           node scripts/test-chat-notes.mjs

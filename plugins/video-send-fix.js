@@ -1391,7 +1391,7 @@
     hookBack();
     observer.observe(document.body, { childList: true, subtree: true });
     for (const n of ["touchend", "click", "focusin"]) window.addEventListener(n, () => { domChanged = true; }, { capture: true, passive: true });
-    setInterval(() => { if (domChanged || performance.now() - lastSyncAt > 2100 || busyNow()) syncVideoEditor(); }, 350);
+    setInterval(() => { if (document.hidden) return; if (domChanged || performance.now() - lastSyncAt > 2100 || busyNow()) syncVideoEditor(); }, 350);
     syncVideoEditor();
     console.log("[WAk Video Send Fix v10] Aktywny!");
   }

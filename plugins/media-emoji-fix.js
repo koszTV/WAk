@@ -2300,6 +2300,7 @@
 
   let xpGoneAt = 0;
   setInterval(() => {
+    if (document.hidden) return;
     const shown = getActiveEmojiPanel();
     if (shown) {
       xpGoneAt = 0;
@@ -2812,7 +2813,7 @@
     let tries = 0;
     const early = setInterval(() => { if (xpFitColumns() || ++tries > 300) clearInterval(early); }, 1000);
     window.addEventListener("touchstart", e => { if (!xpMetrics && e.target instanceof Element && e.target.closest("#main footer")) xpFitColumns(); }, { capture: true, passive: true });
-    setInterval(() => { if (domChanged || performance.now() - lastScanAt > 2400 || busyNow()) runScan(); }, 400);
+    setInterval(() => { if (document.hidden) return; if (domChanged || performance.now() - lastScanAt > 2400 || busyNow()) runScan(); }, 400);
     runScan();
     console.log("[WAk Media & Emoji Fix v9] Aktywny!");
   }

@@ -5197,7 +5197,7 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
  new MutationObserver(syncOverlayState).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
  for (const n of ["touchend", "click", "focusin", "resize"]) window.addEventListener(n, () => { layoutStale = true; }, { capture: true, passive: true });
  // Otwarte okno potrzebuje powtarzanego sygnału dla pływającego pingwina.
- setInterval(() => { if (layoutStale || performance.now() - lastLayoutAt > 2300 || document.documentElement.classList.contains("wak-overlay-open")) syncLayout(); }, 800);
+ setInterval(() => { if (document.hidden) return; if (layoutStale || performance.now() - lastLayoutAt > 2300 || document.documentElement.classList.contains("wak-overlay-open")) syncLayout(); }, 800);
  syncViewportHeight();
  syncLayout();
 

@@ -1104,7 +1104,7 @@
       attributes: true,
       attributeFilter: ["class"]
     });
-    setInterval(() => { keepCallsPanelAlive(); fitNames(); }, 350);
+    setInterval(() => { if (document.hidden) return; keepCallsPanelAlive(); fitNames(); }, 350);
     console.log("[WAk Calls Tab Fix v7] Aktywny!");
   }
 

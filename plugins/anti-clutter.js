@@ -574,7 +574,7 @@
     });
     bodyObs.observe(document.body, { childList: true, subtree: true });
 
-    periodicTimer = setInterval(scheduleCleanup, 2200);
+    periodicTimer = setInterval(() => { if (!document.hidden) scheduleCleanup(); }, 2200);
 
     console.log("[WAk Anti-Clutter v5] Aktywny! (Tylko Czaty, Pol., Ty + pasek normalnie chowa sie w czacie)");
   }

@@ -165,7 +165,7 @@
   new MutationObserver(list => { if (list.some(m => m.addedNodes.length && !m.target.closest?.('#main, #pane-side'))) later(); }).observe(root, { childList: true, subtree: true });
   window.addEventListener("wak-screen", scan);
   const early = setInterval(() => { if (document.getElementById("side")) clearInterval(early); else scan(); }, 200); // ekran ładowania bywa układany od nowa
-  setInterval(() => { scan(); loadPicture(); }, 2500); // kolor nazwy i pingwin po zmianie motywu
+  setInterval(() => { if (document.hidden) return; scan(); loadPicture(); }, 2500); // kolor nazwy i pingwin po zmianie motywu
   loadPicture();
   scan();
   Object.defineProperty(window, "__wakBrandV1", { value: { scan } });
