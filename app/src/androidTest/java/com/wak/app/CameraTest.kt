@@ -125,4 +125,38 @@ class CameraTest {
         assertEquals("\"\"", js("WAk.callSpeaker()")); assertEquals("false", js("WAk.setCallSpeaker(true)")) // no call in the page
         log("RESULT speaker: on, off, given back after the call, nothing outside a call")
     }
+
+    /** "Photos and videos" opens the gallery, a document opens the files, and the chosen pictures reach the page. */
+    @Test fun galleryForPictures() {
+        val uris = (1..2).map { n ->
+            val values = android.content.ContentValues().apply { put("_display_name", "wak-test-$n.png"); put("mime_type", "image/png") }
+            app.contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!.also { uri ->
+                app.contentResolver.openOutputStream(uri)!!.use { android.graphics.Bitmap.createBitmap(40 * n, 40, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            }
+        }
+        val pick = android.provider.MediaStore.ACTION_PICK_IMAGES
+        val chosen = Intent().apply { clipData = android.content.ClipData.newRawUri("", uris[0]).apply { addItem(android.content.ClipData.Item(uris[1])) } }
+        fun monitor(action: String, result: Intent) = instrumentation.addMonitor(android.content.IntentFilter(action).apply { addDataType("image/*"); addDataType("video/*") },
+            android.app.Instrumentation.ActivityResult(android.app.Activity.RESULT_OK, result), true)
+        fun plain(action: String, result: Intent) = instrumentation.addMonitor(android.content.IntentFilter(action), android.app.Instrumentation.ActivityResult(android.app.Activity.RESULT_OK, result), true)
+        try {
+            js("""(() => { const add = (id, top, accept) => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.accept = accept; i.id = id;
+                i.style.cssText = 'position:fixed;left:20px;top:' + top + 'px;width:300px;height:80px;z-index:2147483647;background:#234;display:block;opacity:1'; document.body.append(i);
+                i.onchange = async () => { window['__' + id] = (await Promise.all([...i.files].map(async f => f.type + ':' + (await createImageBitmap(f)).width))).join(); }; };
+                add('media', 200, 'image/*,video/mp4,video/3gpp,video/quicktime'); add('doc', 320, '*'); })()""")
+            // The page gets both pictures in the chosen order.
+            val typed = monitor(pick, chosen); val untyped = plain(pick, chosen)
+            tap(120f, 240f); until(20, "pictures in the page") { js("window.__media||''") == "\"image/png:40,image/png:80\"" }
+            instrumentation.removeMonitor(typed); instrumentation.removeMonitor(untyped)
+            val files = plain(Intent.ACTION_CHOOSER, chosen)
+            tap(120f, 360f); until(20, "a document opens the files") { files.hits == 1 }; instrumentation.removeMonitor(files)
+            // The real window of Android.
+            SystemClock.sleep(1500L); tap(120f, 240f)
+            var top = ""
+            until(20, "gallery of Android") { top = instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString().orEmpty(); top.contains("photopicker") || top.contains("providers.media") }
+            SystemClock.sleep(1500L); instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            until(20, "back in WAk") { instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString() == app.packageName }
+            log("RESULT gallery: $top, two pictures in the page, a document opens the files")
+        } finally { uris.forEach { app.contentResolver.delete(it, null, null) } }
+    }
 }

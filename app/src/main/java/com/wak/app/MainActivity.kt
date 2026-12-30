@@ -6,6 +6,7 @@ import android.app.Activity
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -519,9 +520,17 @@ class MainActivity : AppCompatActivity() {
                         putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                     }
                 }
+                // Pictures and films come from the gallery of Android; the file window stays for the rest and for phones without a gallery.
+                val gallery = MediaPick.kind(params?.acceptTypes)
+                    ?.let { MediaPick.intent(this@MainActivity, it, params?.mode == FileChooserParams.MODE_OPEN_MULTIPLE) }
+                val files = Intent.createChooser(intent, "Wybierz plik")
                 return try {
                     wakFeatures.suppressLockOnce()
-                    fileChooserLauncher.launch(Intent.createChooser(intent, "Wybierz plik"))
+                    try {
+                        fileChooserLauncher.launch(gallery ?: files)
+                    } catch (_: ActivityNotFoundException) {
+                        fileChooserLauncher.launch(files)
+                    }
                     true
                 } catch (_: Exception) {
                     filePathCallback = null
