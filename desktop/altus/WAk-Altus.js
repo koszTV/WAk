@@ -2480,7 +2480,7 @@
   const wanted = cfg => drawn(cfg) || !!cfg?.photo?.film;
   const inCall = () => { try { return window.__wakCallAudioTraceV1?.().inCall === true; } catch (_) { return false; } };
   const chatVisible = () => document.visibilityState !== "hidden" && !!main && main.offsetWidth >= 100 && (!root.classList.contains("wak-v62") || root.classList.contains("wak-mode-chat"));
-  const resting = () => low && config?.save !== false;
+  const resting = () => low && config?.save !== false || root.classList.contains("wak-saver"); // dodatek „Oszczędzanie baterii”
   /** Sprawdza, czy warstwa ma być i czy ma się ruszać. Tanie, więc można wołać często. */
   function check() {
     const now = document.getElementById("main");

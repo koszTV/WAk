@@ -90,8 +90,15 @@ class StoreTest {
         until(10, "Hub") { hub.isShowing }
         SystemClock.sleep(4000L)
         log("store: " + texts().joinToString(" | ").take(900))
-        assertTrue(texts().containsAll(listOf("Notatki", "Voice+", "Theme Studio", "Tryb ducha")))
+        // folders first; the add-ons are inside and stay there after a tap elsewhere
+        fun folder(name: String) { views().first { it.contentDescription?.startsWith("$name. ") == true }.let { card -> main { card.performClick() } }; SystemClock.sleep(400L) }
+        assertTrue(texts().toString(), listOf("Wygląd", "Wiadomości", "Prywatność", "Narzędzia").all { name -> texts().any { it.startsWith("$name (") } } && "Theme Studio" !in texts())
+        assertTrue("the folder tells what is inside", texts().any { "Theme Studio" in it && "Żywe tapety" in it })
         picture("wszystkie")
+        folder("Wygląd"); assertTrue(texts().toString(), "Theme Studio" in texts() && "Notatki" !in texts()); picture("wyglad")
+        folder("Wygląd"); assertFalse("Theme Studio" in texts())
+        listOf("Wygląd", "Wiadomości", "Prywatność", "Narzędzia").forEach { folder(it) }
+        assertTrue(texts().containsAll(listOf("Notatki", "Voice+", "Theme Studio", "Tryb ducha")))
 
         // a copy of an add-on with a newer version, and one that is not on the phone yet
         val pack = field<PluginPack>(hub, "pack")

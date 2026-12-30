@@ -1,0 +1,37 @@
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { pageTest } from './page-test.mjs';
+
+// Favourite stickers at hand. One leaves only after a tap, once, and only into the chat the bar was opened in.
+const read = f => readFileSync(new URL('../plugins/' + f, import.meta.url), 'utf8');
+assert.ok(!/fetch\(|XMLHttpRequest|sendBeacon|WebSocket|localStorage/.test(read('sticker-bar.js')));
+pageTest({
+  name: 'Sticker bar: favourites of WhatsApp, one tap sends once to the right chat, pin and unpin, hides while typing.',
+  setup: `
+  window.sent = []; window.toasts = []; window.WAk = { toast: t => toasts.push(t), storeGet: () => '', storeSet: () => true }; window.__wakHandleBack = () => 'page';
+  const png = new Blob([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), c => c.charCodeAt(0))], { type: 'image/png' });
+  const blobs = new Map(), sticker = (h, mimetype = 'image/webp') => ({ filehash: h, mimetype, downloadMedia: async () => { if (h !== 'gone') blobs.set(h, png); } });
+  let favs = [sticker('s1'), sticker('s2'), sticker('v', 'application/was'), sticker('gone')].map(s => ({ id: s.filehash, sticker: s }));
+  let chat = { id: { _serialized: '1@c.us' } }; const msgs = { M: { type: 'sticker', filehash: 'new' }, T: { type: 'chat' } };
+  const mods = { WAWebCollections: { Chat: { getActive: () => chat }, Msg: { get: id => msgs[id] } }, WAWebFavoriteStickerCollection: { FavoriteStickerCollection: { toArray: () => favs, get: h => favs.find(f => f.id === h) } },
+    WAWebMediaInMemoryBlobCache: { InMemoryMediaBlobCache: { has: h => blobs.has(h), get: h => blobs.get(h) } }, WAWebSendStickerToActiveChatStickersAction: { default: (s, from) => sent.push([chat.id._serialized, s.filehash, from]) },
+    WAWebFavoriteStickerAction: { addStickerMsgsToFavorites: list => list.forEach(m => favs.unshift({ id: m.filehash, sticker: sticker(m.filehash) })), removeStickerFromFavorites: s => { favs = favs.filter(f => f.sticker !== s); } } };
+  window.require = n => { if (!mods[n]) throw Error(n); return mods[n]; };
+  document.body.insertAdjacentHTML('beforeend', '<div id="main"><header><span title="Ola">Ola</span></header><div data-id="M"><i></i></div><div data-id="T"><i></i></div><footer style="position:fixed;left:0;right:0;bottom:0;padding:8px"><div style="display:flex;align-items:center"><button style="width:44px;height:44px"><svg width="20"></svg></button><div contenteditable="true" role="textbox" style="flex:1;min-height:40px"></div><button id="mic" style="width:44px;height:44px"><svg width="20"></svg></button></div></footer></div>');`,
+  plugins: [read('sticker-bar.js'), read('templates.js')],
+  body: `
+  const btn = () => $('#wak-stk-btn'), bar = () => $('#wak-sticker-bar')?.shadowRoot, tiles = () => [...bar().querySelectorAll('.one')], field = $('[contenteditable]');
+  run(0); await wait(300); const alone = btn().getBoundingClientRect(), mic = $('#mic').getBoundingClientRect(); check(!btn().hidden && mic.left - alone.right >= 0 && mic.left - alone.right < 8, 'place beside the microphone');
+  run(1); await wait(2600); const a = btn().getBoundingClientRect(), t = $('#wak-tpl-btn').getBoundingClientRect(); check(t.width && a.right <= t.left && mic.left - t.right < 8, 'covers the templates: ' + a.right + ' ' + t.left);
+  const spot = a.left; await wait(4500); check(btn().getBoundingClientRect().left === spot && $('#wak-tpl-btn').getBoundingClientRect().left === t.left, 'the two buttons push each other');
+  btn().click(); await until(() => tiles().length === 2 && tiles().every(x => x.querySelector('img')), 'stickers: ' + tiles().length); check(!sent.length, 'sent by itself');
+  check(bar().querySelector('.bar').getBoundingClientRect().bottom <= $('footer').getBoundingClientRect().top, 'covers the message box');
+  tiles()[1].click(); tiles()[1].click(); check(JSON.stringify(sent) === '[["1@c.us","s2",4]]', 'sent: ' + JSON.stringify(sent)); await wait(800);
+  chat = { id: { _serialized: '2@c.us' } }; tiles()[0].click(); check(sent.length === 1 && !bar() && /nic nie wysłano/.test(toasts.at(-1)), 'sent to another chat');
+  btn().click(); check(bar(), 'opens'); check(window.__wakHandleBack() === true && !bar() && window.__wakHandleBack() === 'page', 'back');
+  btn().click(); field.textContent = 'Hej'; field.dispatchEvent(new Event('input', { bubbles: true })); check(btn().hidden && !bar(), 'stays while typing'); field.textContent = ''; await wait(300);
+  const tool = q => __wakMsgTools.sticker($(q)); check(tool('[data-id=T]') === null, 'offered for a text');
+  const pin = tool('[data-id=M] i'); check(pin.label === 'Przypnij naklejkę', 'pin'); pin.run(); await wait(1700); check(favs[0].id === 'new' && /Przypięta/.test(toasts.at(-1)), 'not pinned');
+  const off = tool('[data-id=M]'); check(off.label === 'Odepnij naklejkę', 'unpin'); off.run(); check(!favs.some(f => f.id === 'new'), 'not unpinned');
+  delete mods.WAWebFavoriteStickerCollection; btn().click(); check(/zmienił budowę/.test(bar().textContent), 'no explanation'); check(sent.length === 1, 'sent');`
+});

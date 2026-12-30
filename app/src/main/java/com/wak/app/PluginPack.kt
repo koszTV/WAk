@@ -34,8 +34,22 @@ internal data class PackPlugin(
     val changes: String = "",
     val uses: String = "",
     /** The entry exactly as it stands in List.json. */
-    val item: String = ""
+    val item: String = "",
+    private val group: String = ""
 ) {
+    /** The folder in WAk Hub. List.json names it; older entries are known here, so that they do not look updated only because of it. */
+    val category: String get() = group.ifBlank { KNOWN[file] ?: OTHER }
+
+    companion object {
+        const val OTHER = "Inne"
+        private val KNOWN = mapOf(
+            "Wygląd" to listOf("theme-studio.js", "live-wallpaper.js", "smooth.js", "hub-button.js", "wak-brand.js", "compact-calls.js", "anti-clutter.js"),
+            "Wiadomości" to listOf("templates.js", "undo-send.js", "chat-notes.js", "voice-plus.js"),
+            "Prywatność" to listOf("ghost-mode.js", "anti-delete.js", "view-once-open.js"),
+            "Narzędzia" to listOf("mini-console.js")
+        ).flatMap { (name, files) -> files.map { it to name } }.toMap()
+    }
+
     fun sameAs(other: PackPlugin) = bytes.contentEquals(other.bytes) && item == other.item
 
     val code: String get() = bytes.decodeUtf8()
@@ -249,7 +263,7 @@ internal class PluginPackRepository(private val context: Context) {
             total += bytes.size
             require(total <= MAX_PACK) { "Paczka jest za duża" }
             entries.add(PackPlugin(file, name, description, item.optBoolean("enabled"), item.optBoolean("optional"), bytes, tool,
-                words("icon", 16), words("version", 16), words("changes", 600), words("uses", 400), item.toString()))
+                words("icon", 16), words("version", 16), words("changes", 600), words("uses", 400), item.toString(), words("category", 24)))
         }
         return PluginPack(revision, catalog, entries)
     }

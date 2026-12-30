@@ -1028,7 +1028,7 @@
   /** Ogień rusza się tylko, gdy go widać, a przy słabej baterii stoi. */
   let flame = 0, flameAt = 0;
   function burn() {
-    const want = burning.size > 0 && !document.hidden;
+    const want = burning.size > 0 && !document.hidden && !root.classList.contains("wak-saver");
     if (want === !!flame) return;
     clearInterval(flame);
     flame = want ? setInterval(() => {
@@ -1078,6 +1078,7 @@
   const igniteSoon = () => { if (!waiting.size) return; clearTimeout(igniteWait); igniteWait = setTimeout(igniteNext, 220); };
   document.addEventListener("scroll", igniteSoon, { capture: true, passive: true });
   document.addEventListener("visibilitychange", () => { burn(); igniteSoon(); });
+  window.addEventListener("wak-saver", burn); // dodatek „Oszczędzanie baterii”
 
   // ------------------------------- oznaczanie dymków i tła (bez czytania treści)
   // Budowa dymka zmienia się między wersjami WhatsAppa, więc szukamy warstwy, która go
@@ -1792,7 +1793,7 @@
       "RAPORT WAk · " + new Date().toLocaleString("pl-PL"),
       ...part("TELEFON", () => [
         (agent.match(/Android [\d.]+/) || ["Android ?"])[0] + " · " + (agent.match(/Chrome\/\d+/) || ["?"])[0] + " · ekran " + innerWidth + "x" + innerHeight + " x" + devicePixelRatio,
-        "aktualizacja czeka: " + ask("packNews", "?") + " · edytor 4.3",
+        "aktualizacja czeka: " + ask("packNews", "?") + " · edytor 4.4",
         "stan strony: " + (Array.from(root.classList).filter(c => c.startsWith("wak-")).join(" ") || "brak")]),
       ...part("DODATKI", () => [
         "działają: " + (Array.from(document.querySelectorAll('style[id*="wak"]'), el => el.id.replace(/[^\w-]/g, "").slice(0, 40)).join(", ") || "brak"),

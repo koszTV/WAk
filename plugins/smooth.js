@@ -31,7 +31,7 @@
 
   /** kind: "in" (do rozmowy) albo "out" (na listę). change musi zmienić ekran od razu. Zwraca false, gdy ruchu nie będzie. */
   function run(kind, change) {
-    if (busy || typeof document.startViewTransition !== "function" || document.visibilityState !== "visible" || calm?.matches) return false;
+    if (busy || root.classList?.contains("wak-saver") || typeof document.startViewTransition !== "function" || document.visibilityState !== "visible" || calm?.matches) return false;
     let changed = false, over = false, transition = null;
     const floats = Array.from(document.querySelectorAll(FLOAT)).filter(el => el.offsetWidth);
     const apply = () => {

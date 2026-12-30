@@ -124,6 +124,7 @@
     download: "M12 4v11m-5-5 5 5 5-5M5 20h14",
     forward: "m15 14 5-5-5-5M20 9h-9a7 7 0 0 0-7 7v4",
     star: "m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z",
+    sticker: "M5 4h14v9l-6 7H5zM19 13h-6v7M9 9h.01M14 9h.01",
     pin: "M9 4h6l-1 6 3 3v2H7v-2l3-3zM12 15v6",
     edit: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4",
     info: "M12 11v6M12 7.5v.1M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z",
@@ -2077,6 +2078,11 @@
             executeWaMenuAction(msg, target, ["informacje o wiadomości", "message info"])
           )
       });
+    }
+
+    // Inne dodatki mogą dołożyć tu swoje pozycje: window.__wakMsgTools.nazwa = wiadomość => ({ label, ico, run }) albo null.
+    for (const tool of Object.values(window.__wakMsgTools || {})) {
+      try { const own = tool(msgEl); if (own?.label && typeof own.run === "function") actions.push(own); } catch (_) {}
     }
 
     actions.push({

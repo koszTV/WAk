@@ -49,6 +49,7 @@ internal class WakHubDialog(
     private var settings = false
     private var shelf = Shelf.ALL
     private var expanded: String? = null
+    private val unfolded = HashSet<String>()
     private var candidate: PluginPack? = null
     private var status = ""
 
@@ -160,11 +161,30 @@ internal class WakHubDialog(
                 Shelf.NEWS -> it.next != null
             }
         }
-        visible.forEach { page.addView(offer(it)) }
+        // What is new stays one short list; everything else lies in folders.
+        if (shelf == Shelf.NEWS) visible.forEach { page.addView(offer(it)) }
+        else visible.groupBy { it.shown.category }.toSortedMap(compareBy<String>({ FOLDERS.keys.indexOf(it).let { i -> if (i < 0) FOLDERS.size else i } }, { it }))
+            .forEach { (name, inside) -> folder(name, inside) }
         if (visible.isEmpty() && !(shelf == Shelf.NEWS && (news?.count ?: 0) > 0)) page.addView(note(when (shelf) {
             Shelf.NEWS -> if (candidate == null && status.isNotEmpty()) "Nie wiem jeszcze, czy jest coś nowego." else "Masz najnowsze wersje."
             else -> "Nie masz żadnych dodatków. Znajdziesz je w „Wszystkie”."
         }))
+    }
+
+    private fun folder(name: String, inside: List<Offer>) {
+        val open = name in unfolded
+        page.addView(card().apply {
+            addView(badge(FOLDERS[name] ?: "🧩"))
+            addView(texts("$name (${inside.size})" + if (inside.any { it.next != null && it.mine != null }) "  ●" else "", inside.joinToString(", ") { it.shown.name }, 2))
+            addView(label(if (open) "▲" else "▼", 14f, true).apply { setPadding(dp(12), 0, dp(8), 0); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO })
+            isClickable = true; isFocusable = true
+            contentDescription = "$name. " + if (open) "Zwiń" else "Pokaż dodatki"
+            setOnClickListener { if (open) unfolded.remove(name) else unfolded.add(name); expanded = null; draw() }
+        })
+        if (open) page.addView(column().apply {
+            setPadding(dp(10), 0, 0, dp(8))
+            inside.forEach { addView(offer(it)) }
+        })
     }
 
     private fun offer(o: Offer): View {
@@ -407,6 +427,11 @@ internal class WakHubDialog(
     }
 
     private fun dp(value: Int) = (value * activity.resources.displayMetrics.density).toInt()
+
+    private companion object {
+        /** Folders in the order of the Hub. A name that is not here goes to the end. */
+        val FOLDERS = linkedMapOf("Wygląd" to "🎨", "Wiadomości" to "💬", "Prywatność" to "🔒", "Narzędzia" to "🔧", PackPlugin.OTHER to "🧩")
+    }
 }
 
 /** One rounded button style shared by the WAk panels, matching the add-on cards. */

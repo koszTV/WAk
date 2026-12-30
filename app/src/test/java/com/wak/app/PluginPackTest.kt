@@ -80,6 +80,12 @@ class PluginPackTest {
 
     // ------------------------------------------------------------ one add-on at a time
 
+    @Test fun everyAddonHasAFolderInTheHub() {
+        assertEquals("Wygląd", entry("theme-studio.js", "1").category)
+        assertEquals("the list decides", "Narzędzia", entry("theme-studio.js", "1").copy(group = "Narzędzia").category)
+        assertEquals("Inne", entry("unknown.js", "1").category)
+    }
+
     private fun entry(file: String, code: String, optional: Boolean = true, version: String = "1") = PackPlugin(file, file, "", true, optional, code.toByteArray(),
         version = version, item = """{"file":"$file","name":"$file","version":"$version","optional":$optional}""")
     private fun packOf(vararg e: PackPlugin, revision: String? = null) = PluginPack(revision, "[]".toByteArray(), e.toList())

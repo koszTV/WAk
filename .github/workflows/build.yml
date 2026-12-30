@@ -100,6 +100,10 @@ jobs:
           node scripts/test-dialog-choices.mjs
           node scripts/test-slow-menu.mjs
           node scripts/test-hidden-timers.mjs
+          node scripts/test-tidy-icons.mjs
+          node scripts/test-battery-saver.mjs
+          node scripts/test-sticker-bar.mjs
+          node scripts/test-chat-gallery.mjs
           node scripts/test-media-preview.mjs
           node scripts/test-voice-plus.mjs
           node scripts/test-chat-notes.mjs
