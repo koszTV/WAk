@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+// Seen on the phone on 30 December in "how long should the message be pinned": the circles were 4 px wide bars. Their size at WhatsApp is only a minimum.
+const plugin = readFileSync(process.env.MOBILE_PLUGIN || new URL('../plugins/mobile-view-v68.js', import.meta.url), 'utf8').replaceAll('</script', '<\\/script');
+const ring = 'display:flex;min-width:22px;min-height:22px;border:2px solid #888;border-radius:50%;box-sizing:border-box';
+const row = (id, control, inside) => `<div style="display:flex"><div style="position:relative;display:flex;justify-content:center;width:26px">${inside ? '' : `<div id="${id}" style="${ring}"></div>`}${control}</div><span>7 dni</span></div>`;
+const page = `<!doctype html><html><head><meta charset="utf-8"></head><body><div id="app"><div><div id="side"></div><div id="main"></div></div></div>
+<div data-animate-modal-backdrop="true"><div data-animate-modal-popup="true"><p>Jak długo?</p>
+${row('a', '<input type="radio" style="position:absolute;opacity:0;width:26px;height:26px">')}
+${row('b', `<button role="radio" style="padding:0;display:flex"><div id="b" style="${ring}"></div></button>`, true)}
+<div id="wide" style="min-width:900px">szeroki element</div></div></div>
+<script>try{${plugin}}catch(e){window.failed=e.message}</script><script>
+setTimeout(() => { const bad = []; if (window.failed) bad.push(window.failed); for (const id of ['a', 'b']) { const r = document.getElementById(id).getBoundingClientRect(); if (Math.abs(r.width - r.height) > 1 || r.width < 20) bad.push(id + ' ' + r.width + 'x' + r.height); }
+if (document.getElementById('wide').getBoundingClientRect().width > innerWidth) bad.push('a wide element sticks out'); document.body.setAttribute('data-result', bad.join(', ') || 'pass'); }, 800);
+</script></body></html>`;
+const browser = [process.env.CHROMIUM_BIN, 'chromium', 'google-chrome', 'google-chrome-stable', 'chromium-browser'].filter(Boolean).find(c => spawnSync(c, ['--version'], { stdio: 'ignore' }).status === 0);
+assert.ok(browser, 'Install Chromium or set CHROMIUM_BIN');
+const dir = mkdtempSync(join(tmpdir(), 'wak-dialog-'));
+try {
+  writeFileSync(join(dir, 'page.html'), page);
+  const res = spawnSync(browser, ['--headless', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--disable-background-networking', '--no-first-run', '--window-size=500,860', '--virtual-time-budget=4000', '--user-data-dir=' + join(dir, 'profile'), '--dump-dom', 'file://' + join(dir, 'page.html')], { encoding: 'utf8', timeout: 60000, maxBuffer: 16 * 1024 * 1024 });
+  assert.match(res.stdout, /<body[^>]*data-result="pass"/, (/<body[^>]*>/.exec(res.stdout) || ['no page'])[0]);
+} finally { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+console.log('Dialogs: circles and boxes to choose from keep their shape, wide elements still fit the screen.');

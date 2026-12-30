@@ -676,8 +676,9 @@
  box-sizing: border-box !important;
  }
 
- html.wak-v62 [data-animate-modal-popup="true"] div,
- html.wak-v62 .wak-modal-fit div {
+ /* Kółka i pola wyboru mają u WhatsAppa tylko najmniejszą szerokość; wyzerowana robiła z nich cienkie kreski. */
+ html.wak-v62 [data-animate-modal-popup="true"] div:not(:where(:has(> :is(input[type="radio"], input[type="checkbox"], [role="radio"], [role="checkbox"], [role="switch"])) > div, :is(input[type="radio"], input[type="checkbox"], [role="radio"], [role="checkbox"], [role="switch"]) div)),
+ html.wak-v62 .wak-modal-fit div:not(:where(:has(> :is(input[type="radio"], input[type="checkbox"], [role="radio"], [role="checkbox"], [role="switch"])) > div, :is(input[type="radio"], input[type="checkbox"], [role="radio"], [role="checkbox"], [role="switch"]) div)) {
  min-width: 0 !important;
  }
 
@@ -3196,26 +3197,28 @@
 
  // Spinacz przy otwartej klawiaturze: klawiatura się chowa, strona zmienia wysokość, a WhatsApp zamyka wtedy swoje okienka.
  // Menu znikało, zanim było je widać. Wyłączamy to zamykanie tylko temu jednemu menu (tak samo jak panelowi emotek w media-emoji-fix).
- let attachKeepTimer = 0;
- function keepAttachOnResize() {
-   let kept = false;
+ // Zmierzone na telefonie: menu dostaje kursor 70 ms po dotknięciu, wysokość zmienia się po 154 ms, a WhatsApp zgłasza menu jako pusty element.
+ let attachTouchedAt = -9999;
+ function keepAttachOnResize(menu) {
    try {
      const uim = Object.values(window.require("WAWebUim")).find(x => x?.Manager);
      const walk = item => {
        const node = item.getNode?.();
-       if (node && item.dismissOnWindowResize && looksLikeAttachMenu(node)) { item.dismissOnWindowResize = false; kept = true; }
+       if (node && item.dismissOnWindowResize && (node.contains(menu) || !node.textContent)) item.dismissOnWindowResize = false;
        for (const child of item.children || []) walk(child);
      };
      walk(uim.Manager.root);
-   } catch (_) { return true; } // strona zmieniła budowę: nie ma czego pilnować
-   return kept;
+   } catch (_) {} // strona zmieniła budowę: zostaje po staremu
  }
  window.addEventListener("click", e => {
-   const btn = e.target?.closest?.('#main footer button, #main footer [role="button"]');
-   if (!btn || btn.closest('[contenteditable="true"]')) return;
-   clearInterval(attachKeepTimer);
-   const until = performance.now() + 900; // menu rysuje się chwilę po dotknięciu
-   attachKeepTimer = setInterval(() => { if (keepAttachOnResize() || performance.now() > until) clearInterval(attachKeepTimer); }, 30);
+   if (e.target?.closest?.('#main footer button, #main footer [role="button"]')) attachTouchedAt = performance.now();
+ }, true);
+ window.addEventListener("focusin", e => {
+   if (performance.now() - attachTouchedAt > 1500) return;
+   const menu = e.target?.closest?.('[role="menu"], [role="application"], ul');
+   if (!menu || !looksLikeAttachMenu(menu)) return;
+   keepAttachOnResize(menu);
+   setTimeout(() => keepAttachOnResize(menu), 0); // gdyby zgłosiło się tuż po kursorze
  }, true);
 
  // --- Menu kontekstowe wiadomości + pasek reakcji ---

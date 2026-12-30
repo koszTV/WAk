@@ -373,6 +373,7 @@
       /* Historia edycji w dymku */
       .wak-ad-edited {
         margin-top: 6px !important;
+        margin-bottom: 18px !important; /* miejsce na „Edytowano” i godzinę, które WhatsApp kładzie na dole dymka */
         padding: 6px 8px !important;
         border-radius: 9px !important;
         background: rgba(255, 193, 7, 0.11) !important;

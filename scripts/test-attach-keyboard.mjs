@@ -11,21 +11,22 @@ const page = `<!doctype html><html><head><meta charset="utf-8"><style>body{margi
 <div id="app"><div><div class="ws"><div class="col"><div id="side"></div></div><div class="col"><div id="main"><header><button>Ola</button></header><div id="msgs"><div role="row">wiadomość</div></div><footer><button id="clip" aria-label="Załącz"><span data-icon="plus-rounded">+</span></button><button id="other">☺</button><div contenteditable="true" role="textbox" id="box"></div></footer></div></div></div></div></div>
 <script>
 const $ = s => document.querySelector(s), wait = ms => new Promise(r => setTimeout(r, ms)), check = (ok, why) => { if (!ok) throw Error(why); };
-const popups = [], uim = { Manager: { root: { getNode: () => document.body, get children() { return popups; } } } };
+window.onerror = m => { window.broken = m; }; const popups = [], uim = { Manager: { root: { getNode: () => document.body, get children() { return popups; } } } };
 window.require = n => { if (n === 'WAWebUim') return { INTERACTION: {}, UIM: uim }; throw Error('unknown module ' + n); };
 window.addEventListener('resize', () => { for (const p of [...popups]) if (p.dismissOnWindowResize) { p.node.remove(); popups.splice(popups.indexOf(p), 1); $('#box').focus(); } });
-const popup = (id, items) => { const node = document.createElement('div'); node.id = id; node.style.cssText = 'position:fixed;left:10px;bottom:80px;width:300px'; node.innerHTML = '<ul role="menu">' + items.map(t => '<li role="menuitem" style="height:40px"><svg width="20" height="20"></svg><span>' + t + '</span></li>').join('') + '</ul>'; document.body.append(node); const p = { dismissOnWindowResize: true, node, getNode: () => node, children: [] }; popups.push(p); return p; };
+// Measured there: the popup is registered with an empty element, its first entry gets the cursor at once and the height changes 80 ms later.
+const popup = (id, items) => { const node = document.createElement('div'); node.id = id; node.style.cssText = 'position:fixed;left:10px;bottom:80px;width:300px'; node.innerHTML = '<ul role="menu">' + items.map(t => '<li><button role="menuitem" style="height:40px"><svg width="20" height="20"></svg><span>' + t + '</span></button></li>').join('') + '</ul>'; document.body.append(node); const empty = document.createElement('div'); document.body.append(empty); popups.push({ dismissOnWindowResize: true, popable: true, node, getNode: () => empty, children: [] }); node.querySelector('button').focus(); setTimeout(() => window.dispatchEvent(new Event('resize')), 5); };
 $('#clip').onclick = () => setTimeout(() => popup('attach', ['Dokument', 'Zdjęcia i filmy', 'Kamera', 'Audio', 'Kontakt', 'Ankieta']), 60);
 $('#other').onclick = () => setTimeout(() => popup('else', ['Jeden', 'Dwa', 'Trzy']), 60);
 </script><script>try{${plugin}}catch(e){window.failed=e.message}</script><script>
 (async () => { try {
   check(!window.failed, window.failed); await wait(900);
-  $('#box').focus(); $('#clip').click(); await wait(220); window.dispatchEvent(new Event('resize')); await wait(400);
+  $('#box').focus(); $('#clip').click(); await wait(600);
   check($('#attach'), 'the keyboard closed the menu of the paper clip');
   popups.splice(0).forEach(p => p.node.remove()); await wait(300);
-  $('#other').click(); await wait(220); window.dispatchEvent(new Event('resize')); await wait(200);
+  $('#other').click(); await wait(400);
   check(!$('#else'), 'other popups must close as before');
-  window.require = () => { throw Error('gone'); }; $('#clip').click(); await wait(300); check($('#attach'), 'no menu when the page is built differently');
+  window.require = () => { throw Error('gone'); }; $('#clip').click(); await wait(300); check(!window.broken, 'an error when the page is built differently');
   document.body.setAttribute('data-result', 'pass');
 } catch (e) { document.body.setAttribute('data-result', 'fail'); document.body.setAttribute('data-reason', e.message); } })();
 </script></body></html>`;

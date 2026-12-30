@@ -107,7 +107,8 @@
     "optional": true,
     "enabled": false,
     "icon": "🗑️",
-    "version": "1.0",
+    "version": "1.1",
+    "changes": "Godzina edycji nie zasłania już wcześniejszej treści",
     "uses": "Zapisuje w telefonie kopie ostatnich wiadomości (do 450), żeby pokazać usunięte i zmienione, razem ze zdjęciami i głosówkami."
   },
   {

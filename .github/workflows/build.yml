@@ -97,6 +97,7 @@ jobs:
           node scripts/test-chat-details.mjs
           node scripts/test-panel.mjs
           node scripts/test-attach-keyboard.mjs
+          node scripts/test-dialog-choices.mjs
           node scripts/test-media-preview.mjs
           node scripts/test-voice-plus.mjs
           node scripts/test-chat-notes.mjs
