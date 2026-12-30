@@ -361,3 +361,11 @@ New optional add-on `voice-plus.js`, on by default; settings in WAk Hub under "U
 - At most 30 frames a second, only while the chat is on the screen; fewer points when the phone cannot keep up; hidden below 20 % battery (can be turned off); a still picture when Android is set to remove animations.
 - It follows a playing voice message by the graph that WhatsApp keeps with it (Voice+ 1.6 tells the position). The sound itself is not touched. Optional depth by the orientation sensor.
 - The canvas lives in a shadow root: some add-ons recognise the photo editor by a canvas in the page.
+
+### Stickers at hand, chat gallery, tucked icons, battery saver (scripts only)
+
+- `sticker-bar.js`: a button beside the message box opens a row with the favourite stickers of WhatsApp itself. One tap sends one sticker, only into the chat the row was opened in. Holding a sticker in a chat offers adding it to the favourites. Pictures are read only for the part of the row on the screen.
+- `chat-gallery.js`: pictures, videos, voice messages, links and files of one chat by month, from the ⋮ menu of the chat. It reads what the phone already has, sends and stores nothing, and never shows view-once messages. "Pokaż w czacie" leads back to the message.
+- `tidy-icons.js`: floating icons slide half behind the nearer edge after 4 s. Only the picture moves, the remembered place stays; the first tap already works.
+- `battery-saver.js`: always, never, or below 30 % battery: the live wallpaper gives way to its still picture and animations end at once (they still report their end, because WhatsApp waits for it).
+- Hub: add-ons lie in folders (Wygląd, Wiadomości, Prywatność, Narzędzia). Needs the next APK.

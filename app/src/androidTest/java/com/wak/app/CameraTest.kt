@@ -112,12 +112,15 @@ class CameraTest {
         inCall = true
         audio.mode = android.media.AudioManager.MODE_IN_COMMUNICATION
         try {
-            assertTrue(speaker.set(true)); until(5, "loudspeaker on") { speaker.state() == "on" }
-            assertTrue(speaker.set(false))
-            if (android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE in kinds) until(5, "earpiece") { speaker.state() == "off" }
-            assertTrue(speaker.set(true)); until(5, "on again") { speaker.state() == "on" }
+            // the page waits for this answer, so it must not wait for Android; what Android really did is asked separately
+            fun quick(on: Boolean) { val from = SystemClock.elapsedRealtime(); assertTrue(speaker.set(on)); assertEquals(if (on) "on" else "off", speaker.state()); val took = SystemClock.elapsedRealtime() - from; log("speaker: $on answered in $took ms"); assertTrue("held the page for $took ms", took < 250) }
+            fun really(on: Boolean) = (audio.communicationDevice?.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) == on
+            quick(true); until(5, "loudspeaker on") { really(true) && speaker.state() == "on" }
+            quick(false)
+            if (android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE in kinds) until(5, "earpiece") { really(false) && speaker.state() == "off" }
+            quick(false); quick(true); until(5, "on again, the last tap wins") { really(true) && speaker.state() == "on" }
             speaker.release()
-            if (android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE in kinds) until(5, "given back after the call") { speaker.state() == "off" }
+            if (android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE in kinds) until(5, "given back after the call") { really(false) && speaker.state() == "off" }
         } finally { speaker.release(); audio.mode = android.media.AudioManager.MODE_NORMAL }
         assertEquals("\"\"", js("WAk.callSpeaker()")); assertEquals("false", js("WAk.setCallSpeaker(true)")) // no call in the page
         log("RESULT speaker: on, off, given back after the call, nothing outside a call")

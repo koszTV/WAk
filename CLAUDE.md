@@ -13,9 +13,9 @@ WAk to nieoficjalna aplikacja na Androida (Kotlin + WebView), która otwiera Wha
 | Gałąź robocza | `feature/wak-hub-v1.1` (PR #1 do `main`, otwarty) |
 | `main` | `d99dfd1`, stary kod, nie ruszać |
 | APK | 1.3.6, `versionCode` 33, `applicationId` `com.wak.app`, minSdk 26, w Releases |
-| Paczka skryptów | rewizja: patrz `pack.json`, 33 pliki, `minApk` 25, gałąź `wak-packs` |
-| Theme Studio | 4.3 |
-| Kotlin | wszystko wydane w 1.3.6. Następny APK wydajemy dopiero na znak właściciela |
+| Paczka skryptów | rewizja: patrz `pack.json`, 37 plików, `minApk` 25, gałąź `wak-packs` |
+| Theme Studio | 4.4 |
+| Kotlin | na gałęzi czekają niewydane: kategorie w Hubie i przełączanie głośnika poza wątkiem strony (7.7, 7.14). Następny APK wydajemy dopiero na znak właściciela |
 | iPhone | wersja próbna `ios-v0.2.0` w Releases, sprawdzona tylko w symulatorze |
 
 ## 2. Zasady właściciela
@@ -71,7 +71,7 @@ Testy (Node i Chromium, ewentualnie `CHROMIUM_BIN`; bez instalowania paczek npm)
 ok=0; bad=0
 for f in scripts/test-*.mjs scripts/validate-plugins.mjs; do
   if node "$f" >/tmp/o.txt 2>&1; then ok=$((ok+1)); else bad=$((bad+1)); echo "FAIL $f"; tail -15 /tmp/o.txt; fi
-done; echo "ok=$ok bad=$bad"   # ostatnio ok=36 bad=0
+done; echo "ok=$ok bad=$bad"   # ostatnio ok=40 bad=0, bez test-theme-studio
 ```
 
 - Nowy test dopisz też do `.github/workflows/build.yml`.
@@ -213,9 +213,22 @@ Suma `top` dla aplikacji i strony, w procentach jednego rdzenia:
 - Tło mierzone było przez `__wakPageHidden(true)` przy włączonym ekranie. Przy zgaszonym ekranie przed zmianą było 31, po zmianie jeszcze niezmierzone.
 - Testy: `scripts/test-hidden-timers.mjs` (`PLUGINS_DIR`), `scripts/test-live-wallpaper.mjs` (`LIVE_PLUGIN`). Kopia sprzed zmiany: znacznik `backup-2026-12-30` (tylko lokalnie).
 
+### 7.14 Nowe dodatki z 30.12.2026
+
+Naklejki, galeria, ikonki i oszczędzanie baterii są opcjonalne: na telefonie trzeba je zainstalować w Hubie. Test każdego to `scripts/test-<nazwa>.mjs`, wspólna strona testowa to `scripts/page-test.mjs`.
+
+- `sticker-bar.js`: ulubione naklejki WhatsAppa (`WAWebFavoriteStickerCollection`), nie własny zapis. Pole pisania na telefonie ma 191 px, więc napis skraca się do „Wiadomość”.
+- `chat-gallery.js`: galeria z menu ⋮ rozmowy. Głosówek WhatsApp nie zbiera osobno, dlatego przegląda je przez `msgFindByDirection`, bez dokładania do otwartej rozmowy.
+- `tidy-icons.js`: przesuwa tylko obraz (`translate`), nie zapisane miejsce. Po dotknięciu ikonka wysuwa się spod palca, więc na chwilę dostaje większe pole dotyku.
+- `battery-saver.js`: klasa `wak-saver` na `<html>` i zdarzenie `wak-saver`. Czytają je tapeta, płynne przejścia i Theme Studio. Pomiar w czacie z palcem na ekranie: 186 → 74.
+- Pozycje w menu WhatsAppa mają w tekście ukryty podpis ikonki („ic-searchSzukaj”). Czytaj `aria-label`, a nie `textContent`.
+- `data-id` wiadomości na telefonie to sam koniec klucza. `Msg.get(data-id)` nic nie zwraca; szukaj w `Chat.getActive().msgs` po `id.id`.
+- Własną pozycję w menu po przytrzymaniu dodaje się przez `window.__wakMsgTools`.
+- Kategorie w Hubie: `PackPlugin.category` (pole `category` w `List.json`, a dla starszych dodatków spis w `PluginPack.kt`, żeby samo dopisanie pola nie wyglądało jak aktualizacja). Próba: `storeOfAddons`.
+
 ### 7.7 Do obserwowania
 
-- Czy głośnik nie zrywa rozmowy. Trzy razy strona zakończyła ją 1–2 s po włączeniu głośnika, bez „Rozłącz”; przyczyna nieudowodniona. Pomiar: `getCommunicationDevice` tuż po przełączeniu czeka na Androida i zatrzymywał stronę na 0,7–1,6 s. `call-buttons.js` nie pyta teraz przez 2,5 s po przełączeniu i łączy szybkie stuknięcia. Zostało ok. 0,65 s przy wyłączaniu, w `CallSpeaker.quiet()` (`isOn` po `clearCommunicationDevice`): do poprawienia w następnym APK, najlepiej poza wątkiem strony.
+- Czy głośnik nie zrywa rozmowy. Trzy razy strona zakończyła ją 1–2 s po włączeniu głośnika, bez „Rozłącz”; przyczyna nieudowodniona. Pomiar: `getCommunicationDevice` tuż po przełączeniu czeka na Androida i zatrzymywał stronę na 0,7–1,6 s. `call-buttons.js` nie pyta teraz przez 2,5 s po przełączeniu i łączy szybkie stuknięcia. Zostało ok. 0,65 s przy wyłączaniu, w `CallSpeaker.quiet()`. Poprawka czeka na następny APK: `CallSpeaker` przełącza we własnym wątku, a stronie odpowiada od razu. Próba: `speakerInACall`.
 - Przycisk głośnika stoi w rzędzie okna rozmowy, między mikrofonem a „Rozłącz”. Gdy się nie mieści, jest osobno, ale nigdy na innym przycisku. Test: `scripts/test-call-window.mjs`, układy `controls` i `crowded`.
 - Przy połączonym zegarku WebView wybiera do rozmowy zegarek. Zapis dźwięku: `adb shell dumpsys audio`.
 - Odmowa mikrofonu i kamery zdarzyła się raz także na emulatorze (Android 15, `cameraInACall`), a potem 60 na 60 prób przeszło. `phone-test.sh` wypisuje teraz przy takim błędzie dziennik systemu.
