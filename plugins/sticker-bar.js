@@ -118,7 +118,7 @@
     el.append(...kids);
     return el;
   };
-  const CSS = `:host{all:initial}*{box-sizing:border-box;font-family:Roboto,system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+  const CSS = `:host{all:initial}[hidden]{display:none !important}*{box-sizing:border-box;font-family:Roboto,system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
     .bar{position:fixed;left:8px;right:8px;z-index:9930;display:flex;align-items:center;background:#182127;border:1px solid #2a3942;border-radius:18px;box-shadow:0 4px 18px #0007}
     .row{flex:1;min-width:0;display:flex;gap:4px;overflow-x:auto;overscroll-behavior:contain;padding:6px;scrollbar-width:none}.row::-webkit-scrollbar{display:none}
     button{flex:0 0 auto;border:0;background:none;color:#e9edef;border-radius:12px;padding:0}button:active{background:#2a3942}button:focus-visible{outline:2px solid #7dd3fc}
@@ -154,27 +154,32 @@
     const mine = bar, list = stickers();
     urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
     if (!list.length) { mine.row.replaceChildren(make("p", { class: "note" }, favorites() ? "Nie masz jeszcze ulubionych naklejek. Przytrzymaj naklejkę w rozmowie i wybierz „Dodaj do ulubionych naklejek”." : "WhatsApp zmienił budowę i pasek na razie nie działa.")); return; }
-    const tiles = list.map(s => make("button", { type: "button", class: "one", "aria-label": "Wyślij naklejkę", onclick: () => send(s) }));
-    mine.row.replaceChildren(...tiles);
-    // Po trzy naraz i tylko te na ekranie i tuż za nim. Reszta przy przewijaniu.
-    let next = 0, going = 0;
-    // Liczy się miejsce na ekranie, nie numer: naklejki bez obrazka znikają i reszta się przesuwa.
-    const due = () => next < list.length && tiles[next].offsetLeft - mine.row.offsetLeft < mine.row.scrollLeft + mine.row.clientWidth * 2;
-    const step = async () => {
-      going++;
-      while (bar === mine && due()) {
-        const i = next++;
-        let blob = null;
-        try { blob = await picture(list[i]); } catch (_) {}
-        if (bar !== mine || !tiles[i].isConnected) break;
-        if (!blob) { tiles[i].remove(); continue; }
+    const tiles = list.map(s => make("button", { type: "button", class: "one", hidden: "", "aria-label": "Wyślij naklejkę", onclick: () => send(s) }));
+    const wait = make("p", { class: "note", role: "status" }, "Wczytuję naklejki…");
+    mine.row.replaceChildren(wait, ...tiles);
+    // Naklejka pojawia się dopiero z obrazkiem. Niektóre WhatsApp odszyfrowuje bardzo długo: po chwili oddają kolejkę następnym i dochodzą później.
+    let next = 0, going = 0, shown = 0, open = 0;
+    const due = () => next < list.length && shown * 72 < mine.row.scrollLeft + mine.row.clientWidth * 2;
+    const one = async i => {
+      let busy = true;
+      const free = () => { if (busy) { busy = false; going--; fetchMore(); } };
+      going++; open++;
+      const slow = setTimeout(free, 1200);
+      let blob = null;
+      try { blob = await picture(list[i]); } catch (_) {}
+      clearTimeout(slow); open--;
+      if (bar !== mine || !tiles[i].isConnected) return;
+      if (blob) {
         const url = URL.createObjectURL(blob);
         urls.push(url);
-        tiles[i].replaceChildren(make("img", { src: url, alt: "" }));
-      }
-      going--;
+        tiles[i].append(make("img", { src: url, alt: "" }));
+        tiles[i].hidden = false; shown++;
+        wait.remove();
+      } else tiles[i].remove();
+      free();
+      if (!shown && !open && next >= list.length) wait.textContent = "WhatsApp nie oddał obrazków. Spróbuj za chwilę.";
     };
-    const fetchMore = () => { while (going < 3 && due()) step(); };
+    function fetchMore() { while (bar === mine && going < 6 && due()) one(next++); }
     mine.row.onscroll = fetchMore;
     fetchMore();
   }

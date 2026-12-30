@@ -253,11 +253,11 @@
     "name": "Ulubione naklejki",
     "file": "sticker-bar.js",
     "icon": "⭐",
-    "version": "1.2",
+    "version": "1.3",
     "category": "Wiadomości",
     "description": "Pasek z ulubionymi naklejkami pod przyciskiem przy polu pisania. Przytrzymaj naklejkę w rozmowie, żeby ją dodać",
     "uses": "Ulubione naklejki WhatsAppa, te same co w zwykłym WhatsAppie. Wysyła tylko naklejkę, której dotkniesz.",
-    "changes": "Pokazują się wszystkie ulubione, a nie tylko kilka pierwszych. Napis w polu pisania stoi równo.",
+    "changes": "Naklejki wczytują się szybciej, bez pustych miejsc.",
     "optional": true,
     "enabled": true
   },

@@ -21,7 +21,7 @@ pageTest({
   document.body.insertAdjacentHTML('beforeend', '<div id="main"><header><span title="Ola">Ola</span></header><div data-id="M"><i></i></div><div data-id="T"><i></i></div><footer style="position:fixed;left:0;right:0;bottom:0;padding:8px"><div style="display:flex;align-items:center"><button style="width:44px;height:44px"><svg width="20"></svg></button><div style="flex:1;position:relative"><div contenteditable="true" role="textbox" style="min-height:40px"></div><div id="hint" style="position:absolute;left:0;top:10px;font:16px sans-serif;pointer-events:none">Wpisz wiadomość</div></div><button id="mic" style="width:44px;height:44px"><svg width="20"></svg></button></div></footer></div>');`,
   plugins: [read('sticker-bar.js'), read('templates.js')],
   body: `
-  const btn = () => $('#wak-stk-btn'), bar = () => $('#wak-sticker-bar')?.shadowRoot, tiles = () => [...bar().querySelectorAll('.one')], field = $('[contenteditable]');
+  const btn = () => $('#wak-stk-btn'), bar = () => $('#wak-sticker-bar')?.shadowRoot, tiles = () => [...bar().querySelectorAll('.one')].filter(x => x.offsetWidth), field = $('[contenteditable]');
   run(0); await wait(300); const alone = btn().getBoundingClientRect(), mic = $('#mic').getBoundingClientRect(); check(!btn().hidden && mic.left - alone.right >= 0 && mic.left - alone.right < 8, 'place beside the microphone');
   run(1); await wait(2600); const a = btn().getBoundingClientRect(), t = $('#wak-tpl-btn').getBoundingClientRect(); check(t.width && a.right <= t.left && mic.left - t.right < 8, 'covers the templates: ' + a.right + ' ' + t.left);
   // a phone: the message box is 191 px wide and its hint would run under the button
@@ -41,7 +41,10 @@ pageTest({
   const off = tool('[data-id=M]'); check(off.label === 'Usuń z ulubionych naklejek', 'unpin'); off.run(); check(!favs.some(f => f.id === 'new'), 'not unpinned');
   // many favourites: only those on the screen are read, the rest while scrolling
   let read = 0; favs = Array.from({ length: 150 }, (_, i) => { const s = sticker('x' + i), real = s.downloadMedia; s.downloadMedia = () => { read++; return real(); }; return { id: s.filehash, sticker: s }; });
-  btn().click(); await wait(3500); const first = read; check(tiles().length === 150 && first > 4 && first < 25, 'reads all at once: ' + first + ' of ' + tiles().length);
-  check(tiles().slice(0, 5).every(x => x.querySelector('img')), 'empty places on the screen'); const row = bar().querySelector('.row'); row.scrollLeft = 3000; row.dispatchEvent(new Event('scroll')); await until(() => read > first + 20, 'nothing more while scrolling'); check(read < 90, 'too many: ' + read); btn().click();
+  btn().click(); await wait(3500); const first = read; check(first > 4 && first < 25, 'reads all at once: ' + first);
+  check(tiles().slice(0, 5).every(x => x.querySelector('img')), 'empty places on the screen'); const row = bar().querySelector('.row'); for (let i = 0; i < 4; i++) { row.scrollLeft = 1e5; row.dispatchEvent(new Event('scroll')); await wait(900); } await until(() => read > first + 20, 'nothing more while scrolling'); check(read < 90, 'too many: ' + read); btn().click();
+  // measured on the phone on 30 December: some favourites are decrypted for ever; the others do not wait for them and leave no empty places
+  favs = Array.from({ length: 30 }, (_, i) => { const s = sticker('q' + i); if (i < 8) s.downloadMedia = () => new Promise(() => {}); return { id: s.filehash, sticker: s }; });
+  btn().click(); const said = bar().textContent; await wait(3600); check(tiles().length > 5 && tiles().every(x => x.querySelector('img')) && !/Wczytuję/.test(bar().textContent), 'slow ones hold the rest: ' + tiles().length); check(/Wczytuję/.test(said), 'nothing says that it is loading'); btn().click();
   delete mods.WAWebFavoriteStickerCollection; btn().click(); check(/zmienił budowę/.test(bar().textContent), 'no explanation'); check(sent.length === 1, 'sent');`
 });

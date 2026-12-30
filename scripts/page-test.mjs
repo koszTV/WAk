@@ -18,7 +18,7 @@ ${setup}
   const dir = mkdtempSync(join(tmpdir(), 'wak-page-'));
   try {
     writeFileSync(join(dir, 'index.html'), page);
-    const out = spawnSync(process.env.CHROMIUM_BIN || 'chromium', ['--headless=new', '--no-sandbox', '--disable-gpu', '--window-size=500,850', '--virtual-time-budget=30000', '--user-data-dir=' + join(dir, 'p'), '--dump-dom', 'file://' + join(dir, 'index.html')], { encoding: 'utf8', timeout: 60000, maxBuffer: 1 << 26 });
+    const out = spawnSync(process.env.CHROMIUM_BIN || 'chromium', ['--headless=new', '--no-sandbox', '--disable-gpu', '--window-size=500,850', '--virtual-time-budget=90000', '--user-data-dir=' + join(dir, 'p'), '--dump-dom', 'file://' + join(dir, 'index.html')], { encoding: 'utf8', timeout: 60000, maxBuffer: 1 << 26 });
     const tag = /<body[^>]*>/.exec(out.stdout || '')?.[0] || String(out.stderr).slice(-500);
     assert.ok(tag.includes('data-result="pass"'), tag);
     console.log(name);
