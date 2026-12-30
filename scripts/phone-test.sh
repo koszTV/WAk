@@ -28,6 +28,8 @@ for name in ${PHONE_ONLY:-splashShowsWak plainCardInRecents penguinAboveTheList 
   [ -n "$tilting" ] && { kill "$tilting" 2>/dev/null; tail -2 /tmp/tilt.log; }
   echo "$out" | head -30
   grep -q "OK (1 test)" <<<"$out" && echo "PASS $name" || { echo "FAIL $name"; failed=1; }
+  # Why the microphone or the camera was refused: Android and WebView say more than the test sees.
+  [[ "$name" == cameraIn* ]] && ! grep -q "OK (1 test)" <<<"$out" && adb logcat -d -b all -v time | grep -iE "permission|appops|audiorecord|cameraservice|cr_|GrantPerm|WAk" | grep -v "WAkTest.*PIC" | tail -60 | cut -c1-260
   grep -q "Process crashed" <<<"$out" && adb logcat -d -b all -v time -s ActivityManager:I | grep -i "kill\|died" | tail -8
   timeout 20 adb shell am force-stop com.wak.app
 done

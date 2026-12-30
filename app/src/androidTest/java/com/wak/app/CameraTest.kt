@@ -33,6 +33,8 @@ class CameraTest {
     private fun until(seconds: Int, what: String, ok: () -> Boolean) {
         val end = SystemClock.elapsedRealtime() + seconds * 1000L
         while (SystemClock.elapsedRealtime() < end) { if (ok()) return; SystemClock.sleep(250L) }
+        // Who refused: WAk, Android or the page itself.
+        log("refusals: " + js("window.WAk?.captureNotes?.()") + "; permissions " + listOf("CAMERA", "RECORD_AUDIO").map { app.checkSelfPermission("android.permission.$it") } + "; focus " + activity.hasWindowFocus())
         fail("Timed out: $what; " + js("JSON.stringify([window.__wakCallCameraV1?.(), window.__t, window.__wakCallAudioTraceV1?.().events])"))
     }
     private fun tap(cssX: Float, cssY: Float) {
