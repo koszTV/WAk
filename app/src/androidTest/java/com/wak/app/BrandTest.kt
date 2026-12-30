@@ -198,7 +198,10 @@ class BrandTest {
         // phone-test.sh keeps tilting the emulator from side to side; without own movement only that moves the photo.
         js("(()=>{const c=document.createElement('canvas');c.width=400;c.height=900;c.getContext('2d').fillRect(0,0,400,900);__wakLive.set({kind:null,tilt:true,move:0,photo:{url:c.toDataURL(),w:420,big:500,shade:'rgba(0,0,0,0)'}})})()")
         val sides = mutableListOf<Double>(); val moves = mutableListOf<Double>()
+        // Without a touch the wallpaper rests after 30 s to save the battery; a finger wakes it up.
+        val finger = "document.dispatchEvent(new Event('touchstart',{bubbles:true}))"
         repeat(120) {
+            if (it % 10 == 0) js(finger)
             js("WAk.tilt()")!!.trim('"').substringBefore(',').toDoubleOrNull()?.let(sides::add)
             Regex("translate3d\\(([-0-9.]+)px").find(js(spot).orEmpty())?.groupValues?.get(1)?.toDoubleOrNull()?.let(moves::add)
             SystemClock.sleep(200L)
@@ -206,6 +209,8 @@ class BrandTest {
         log("tilt ${sides.minOrNull()}..${sides.maxOrNull()} degrees, photo ${moves.minOrNull()}..${moves.maxOrNull()} px")
         assertTrue("the emulator was not tilted", sides.max() - sides.min() > 20)
         assertTrue("the photo ignores the tilt", moves.max() - moves.min() > 10)
+        until(45, "rests without a touch") { !tilt.running }
+        js(finger); until(10, "a touch wakes it up") { tilt.running }
         // An own film (H.264, like from the camera) plays behind the messages, silently and only here.
         js("window.__film=new Blob([Uint8Array.from(atob('$FILM'),c=>c.charCodeAt(0))],{type:'video/mp4'});__wakLive.set({kind:null,tilt:false,photo:{url:'',film:URL.createObjectURL(__film),w:420,big:500,shade:'rgba(0,0,0,.2)'}})")
         val movie = "document.getElementById('wak-live').shadowRoot.querySelector('video')"
