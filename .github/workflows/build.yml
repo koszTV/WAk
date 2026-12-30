@@ -105,6 +105,7 @@ jobs:
           node scripts/test-sticker-bar.mjs
           node scripts/test-chat-gallery.mjs
           node scripts/test-media-preview.mjs
+          node scripts/test-discard-media.mjs
           node scripts/test-voice-plus.mjs
           node scripts/test-chat-notes.mjs
           node scripts/test-notifications.mjs

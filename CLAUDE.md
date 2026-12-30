@@ -12,7 +12,7 @@ WAk to nieoficjalna aplikacja na Androida (Kotlin + WebView), która otwiera Wha
 |---|---|
 | Gałąź robocza | `feature/wak-hub-v1.1` (PR #1 do `main`, otwarty) |
 | `main` | `d99dfd1`, stary kod, nie ruszać |
-| APK | 1.3.7, `versionCode` 34, `applicationId` `com.wak.app`, minSdk 26, w Releases |
+| APK | 1.3.8, `versionCode` 35, `applicationId` `com.wak.app`, minSdk 26, w Releases |
 | Paczka skryptów | rewizja: patrz `pack.json`, 37 plików, `minApk` 25, gałąź `wak-packs` |
 | Theme Studio | 4.5 |
 | Kotlin | wszystko wydane w 1.3.7: kategorie w Hubie i przełączanie głośnika poza wątkiem strony (7.7, 7.14). Następny APK wydajemy dopiero na znak właściciela |
@@ -228,11 +228,15 @@ Naklejki, galeria, ikonki i oszczędzanie baterii są opcjonalne: na telefonie t
 - Własną pozycję w menu po przytrzymaniu dodaje się przez `window.__wakMsgTools`.
 - Kategorie w Hubie: `PackPlugin.category` (pole `category` w `List.json`, a dla starszych dodatków spis w `PluginPack.kt`, żeby samo dopisanie pola nie wyglądało jak aktualizacja). Próba: `storeOfAddons`. Potwierdzone na telefonie w 1.3.7 (30.12.2026).
 
-### 7.15 Zdjęcia i filmy z galerii Androida (na gałęzi, wersja 1.3.8)
+### 7.15 Zdjęcia i filmy z galerii Androida (wydane w APK 1.3.8, wybór dwóch zdjęć potwierdzony na telefonie 30.12.2026)
 
 - `MediaPick.kt`: gdy strona prosi tylko o zdjęcia lub filmy, otwiera się systemowa galeria (`PickVisualMedia`), bez uprawnień do pamięci. „Dokument” i reszta zostają przy oknie plików.
 - Przełącznik „Zdjęcia z galerii” w Hubie (`ScriptStore.galleryPicker`) przywraca stare okno. Android nie cofa APK do starszej wersji bez utraty danych, dlatego większą zmianę w aplikacji dobrze jest dać z przełącznikiem.
 - Próba: `galleryForPictures`. Kopia sprzed zmiany: znacznik `backup-1.3.7` (tylko lokalnie).
+
+### 7.16 „Odrzuć” nie zamykało ekranu wysyłania zdjęć (naprawione 30.12.2026)
+
+Nowe okienka WhatsAppa to `role="alertdialog"` w `[data-wds-dialog-overlay]`, a nie `role="dialog"`. `unblockHitTarget` w `video-send-fix.js` brał okienko za przeszkodę nad krzyżykiem i dawał mu `pointer-events:none`, więc dotyk trafiał w zdjęcie, a WhatsApp liczył to jak „Anuluj”. Szukając okienek w skryptach, uwzględniaj oba rodzaje. Test: `scripts/test-discard-media.mjs` (stara wersja przez `VIDEO_PLUGIN`).
 
 ### 7.7 Do obserwowania
 

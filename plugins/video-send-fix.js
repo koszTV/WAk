@@ -227,7 +227,9 @@
     /* Okna dialogowe ("Odrzucić wybrane multimedia?", informacja o "Wyświetl raz" ①) ZAWSZE nad edytorem! */
     html.wak-v62.wak-vsf-on.wak-vsf-open [data-animate-modal-backdrop],
     html.wak-v62.wak-vsf-on.wak-vsf-open [data-animate-modal-popup="true"],
-    html.wak-v62.wak-vsf-on.wak-vsf-open [role="dialog"] {
+    html.wak-v62.wak-vsf-on.wak-vsf-open [role="dialog"],
+    html.wak-v62.wak-vsf-on.wak-vsf-open [role="alertdialog"],
+    html.wak-v62.wak-vsf-on.wak-vsf-open [data-wds-dialog-overlay] {
       z-index: 10050 !important;
       pointer-events: auto !important;
     }
@@ -320,8 +322,9 @@
     return r.width > 6 && r.height > 6;
   }
 
+  // Nowe okienka WhatsAppa („Odrzucić wybrane multimedia?”) to role="alertdialog" w [data-wds-dialog-overlay]. Nierozpoznane przepuszczały dotyk na zdjęcie pod spodem.
   function getVisibleModalPopup() {
-    const modals = document.querySelectorAll('[data-animate-modal-popup="true"], [role="dialog"]');
+    const modals = document.querySelectorAll('[data-animate-modal-popup="true"], [role="dialog"], [role="alertdialog"]');
     for (const m of modals) {
       if (activeEditor && (m === activeEditor || m.contains(activeEditor))) continue;
       if (isVisible(m)) return m;
@@ -1009,7 +1012,7 @@
         const b = stack[i];
         if (!b || b === document.body || b === document.documentElement || b.contains(btn)) continue;
         if (b.closest("#wak-con-btn, #wak-con-panel, #wa-tux-hub-btn")) continue;
-        if (b.closest('[data-animate-modal-backdrop], [data-animate-modal-popup="true"], [role="dialog"]')) continue;
+        if (b.closest('[data-animate-modal-backdrop], [data-animate-modal-popup="true"], [role="dialog"], [role="alertdialog"], [data-wds-dialog-overlay]')) continue;
         if (b.getAttribute("data-wak-vsf-pass") !== "1") b.setAttribute("data-wak-vsf-pass", "1");
       }
     }
@@ -1196,6 +1199,10 @@
       if (activeEditor && isVisible(activeEditor)) {
         const openModal = getVisibleModalPopup();
         if (openModal) {
+          if (openModal.matches('[role="alertdialog"]') && window.__wakEscape) { // samo pytanie; zdjęcia zostają
+            window.__wakEscape(openModal);
+            return true;
+          }
           return typeof prev === "function" ? prev() : false;
         }
         const { closeBtn } = findCloseAndSendButtons(activeEditor);
