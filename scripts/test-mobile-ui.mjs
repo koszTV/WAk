@@ -31,6 +31,7 @@ ${gutterCss}
 <body><main id="main">
 <div role="row" id="r1"><button class="select-control" role="checkbox" id="check1" aria-checked="false"><span data-icon="checkbox-round"></span></button><div class="message-in">Example</div></div>
 <div role="row" id="r2"><button class="select-control" role="checkbox" id="check2" aria-checked="true"><span data-icon="checkbox-round-checked"></span></button><div class="message-out">Example</div></div>
+<div role="row" id="r3"><button class="select-control" role="checkbox" id="check3" aria-checked="false"></button><div data-id="ABC" class="bubble">Bez klas message-in/out, jak na telefonie<input id="answer" type="checkbox"></div></div>
 <div role="row" id="poll"><div class="message-in"><div data-testid="poll-option"><input id="poll-input" type="checkbox"></div></div></div>
 <footer id="bar"><span>Wybrano 1</span><button>Przekaż</button></footer></main>
 <nav id="native"><button id="native-chats" aria-selected="true">Chats</button><button id="native-calls" aria-selected="false">Calls</button><button id="native-profile" aria-selected="false">Profile</button></nav>
@@ -53,6 +54,7 @@ for(const width of [320,392,480]) {
  main.style.width=width+'px';
  syncSelectionGutters(main,bar,width);
  check(c1.getBoundingClientRect().left>=8 && c2.getBoundingClientRect().left>=8,'clipped checkbox @'+width);
+ check(document.querySelector('#check3').getBoundingClientRect().left>=8,'clipped checkbox in a row without message classes'); check(!document.getElementById('answer').hasAttribute('data-wak-mod-selchk'),'an answer of a poll moved');
  check(c1.getBoundingClientRect().right<=width,'checkbox outside screen');
  check(document.getElementById('r1').querySelector('.message-in').getBoundingClientRect().left>=40,'missing message gutter');
  const prev=c1.getBoundingClientRect().left;

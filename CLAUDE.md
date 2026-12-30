@@ -191,6 +191,11 @@ Escape wysłany na `document` zamyka w WhatsAppie i menu, i czat. Trzeba go wys�
 
 Po starcie strony menu WhatsAppa jest już w kodzie strony, ale przez 300–400 ms ma rozmiar 0. WAk czekał 220 ms i otwierał je drugi raz, co zamykało pierwsze. `menuOnItsWay` w `msg-actions.js` każe poczekać (najwyżej 1,3 s). Test: `scripts/test-slow-menu.mjs` (stara wersja przez `MSG_PLUGIN`).
 
+### 7.12 Zaznaczanie wiadomości (naprawione w kodzie, do potwierdzenia na telefonie)
+
+- Kwadraciki były ucięte z lewej, bo `syncSelectionGutters` w `modal-fix.js` szukał klas `message-in`/`message-out`, których telefon nie ma. Teraz wystarcza `data-id`. Test: `scripts/test-mobile-ui.mjs`.
+- Wstecz zamykał czat zamiast zaznaczania. Teraz naciska „Anuluj wybór”. Test: `scripts/test-dialog-choices.mjs`.
+
 ### 7.7 Do obserwowania
 
 - Czy głośnik nie zrywa rozmowy. Trzy razy strona zakończyła ją 1–2 s po włączeniu głośnika, bez „Rozłącz”; przyczyna nieudowodniona. Pomiar: `getCommunicationDevice` tuż po przełączeniu czeka na Androida i zatrzymywał stronę na 0,7–1,6 s. `call-buttons.js` nie pyta teraz przez 2,5 s po przełączeniu i łączy szybkie stuknięcia. Zostało ok. 0,65 s przy wyłączaniu, w `CallSpeaker.quiet()` (`isOn` po `clearCommunicationDevice`): do poprawienia w następnym APK, najlepiej poza wątkiem strony.

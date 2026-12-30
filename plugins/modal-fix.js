@@ -1096,13 +1096,14 @@
     if (!main) { clearSelectionGutters(); return; }
     const rows = new Set();
     const controls = new Set();
+    const leftmost = new Map();
     const selectors = 'input[type="checkbox"], [role="checkbox"], [data-icon*="checkbox" i]';
     for (const candidate of main.querySelectorAll(selectors)) {
       if (bar.contains(candidate)) continue;
       const control = candidate.closest('input[type="checkbox"], [role="checkbox"], button, [role="button"]') || candidate;
       if (controls.has(control)) continue;
       const row = control.closest('[role="row"]') || control.closest('[data-id]');
-      if (!row || !main.contains(row) || (!row.matches('.message-in, .message-out') && !row.querySelector('.message-in, .message-out'))) continue;
+      if (!row || !main.contains(row) || !(row.matches('[data-id], .message-in, .message-out') || row.querySelector('[data-id], .message-in, .message-out'))) continue; // telefon nie ma klas message-in/out
       // Poll choices and other interactive contents inside the message bubble
       // must not be changed. Only the left-hand selection control is eligible.
       if (control.closest('.copyable-text, [data-pre-plain-text], [data-testid*="poll" i]')) continue;
@@ -1116,6 +1117,11 @@
       if (cs.display === "none" || cs.visibility === "hidden" ||
           r.width <= 0 || r.height <= 0 || r.width > 64 ||
           rr.width < vw * 0.65 || r.left - old > Math.max(0, rr.left) + 60) continue;
+      // Zaznaczanie stoi najbardziej z lewej. Drugie pole w tym samym wierszu to np. odpowiedź w ankiecie.
+      const other = leftmost.get(row);
+      if (other && other.left <= r.left - old) continue;
+      if (other) controls.delete(other.control);
+      leftmost.set(row, { control, left: r.left - old });
       rows.add(row);
       controls.add(control);
     }
@@ -1925,6 +1931,15 @@
             document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }));
           } catch (_) {}
         }
+        setTimeout(scheduleSync, 120);
+        return true;
+      }
+      // Zaznaczanie wiadomości: Wstecz kończy wybieranie, a nie zamyka czat.
+      const picking = !instanceDestroyed && document.documentElement.classList.contains("wak-mod-sel-open") && findSelectionBarInMain();
+      const cancel = picking && Array.from(picking.bar.querySelectorAll('button, [role="button"]')).find(b =>
+        /anuluj|zamknij|cancel|close/i.test(stripZeroWidth(b.getAttribute("aria-label"))) || b.querySelector('[data-icon="x"], [data-icon="ic-close"]'));
+      if (cancel) {
+        cancel.click();
         setTimeout(scheduleSync, 120);
         return true;
       }

@@ -1533,7 +1533,7 @@
         if (/^\d{5,20}@(c\.us|s\.whatsapp\.net|lid)$/.test(v)) ids.push(v);
       }
     } catch (_) {}
-    return { ids: [...new Set(ids.map(v => v.replace("@s.whatsapp.net", "@c.us")))], title: shown || title };
+    return { ids: [...new Set(ids.map(v => v.replace("@s.whatsapp.net", "@c.us")))], title: fits(chat) ? shown || title : title }; // we własnym czacie podpowiedź ma tylko podpis „Wyślij wiadomość do siebie”
   }
   const find = chat => chat && notes.find(n => n.ids.some(id => chat.ids.includes(id)));
   function write(chat, text) {
