@@ -4993,15 +4993,22 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
  }, true);
 
  // Escape wysłany na cały dokument zamyka w WhatsAppie i menu, i czat. Ma trafić w menu, tak jak na komputerze.
+ // Pytania WhatsAppa (role="alertdialog") słuchają tylko kodu 27. Bez niego Escape je omija i zamyka czat.
  function pressEscape(menu) {
    const now = document.activeElement, item = menu?.isConnected && menu.querySelector('[role="menuitem"], button, [tabindex]');
    const inside = now && now !== document.body && !now.closest("#main, #side");
-   (inside ? now : item || document).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+   (inside ? now : item || document).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true, ...(menu?.matches?.('[role="alertdialog"]') ? { keyCode: 27, which: 27 } : {}) }));
  }
  window.__wakEscape = pressEscape;
 
  // === GEST / PRZYCISK WSTECZ Z ANDROIDA ===
  window.__wakHandleBack = () => {
+   const question = Array.from(document.querySelectorAll('[data-wds-dialog-overlay] [role="alertdialog"]')).filter(isElActuallyVisible).pop();
+   if (question) { // Wstecz zamyka samo pytanie, nie czat pod nim
+     pressEscape(question);
+     return true;
+   }
+
    if (activeMediaEditorEl && isElActuallyVisible(activeMediaEditorEl)) {
      const closeMediaBtn = activeMediaEditorEl.querySelector(
        '[data-icon="x"], [data-icon="x-alt"], [data-icon="x-viewer"], button[aria-label*="Zamknij" i], button[aria-label*="Close" i]'
