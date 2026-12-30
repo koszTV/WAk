@@ -46,5 +46,9 @@ pageTest({
   // measured on the phone on 30 December: some favourites are decrypted for ever; the others do not wait for them and leave no empty places
   favs = Array.from({ length: 30 }, (_, i) => { const s = sticker('q' + i); if (i < 8) s.downloadMedia = () => new Promise(() => {}); return { id: s.filehash, sticker: s }; });
   btn().click(); const said = bar().textContent; await wait(3600); check(tiles().length > 5 && tiles().every(x => x.querySelector('img')) && !/Wczytuję/.test(bar().textContent), 'slow ones hold the rest: ' + tiles().length); check(/Wczytuję/.test(said), 'nothing says that it is loading'); btn().click();
+  // sent the wrong one on the phone: a late sticker came in on the left and moved the row under the finger
+  let late = null; favs = Array.from({ length: 6 }, (_, i) => { const s = sticker('z' + i), real = s.downloadMedia; if (!i) s.downloadMedia = () => { late ||= setTimeout(real, 2500); }; return { id: s.filehash, sticker: s }; });
+  btn().click(); await wait(1500); const firstOne = tiles()[0], at = firstOne.getBoundingClientRect().left; check(tiles().length === 5, 'five are ready: ' + tiles().length); await wait(3000);
+  check(tiles().length === 6 && tiles()[0] === firstOne && firstOne.getBoundingClientRect().left === at, 'the row moves under the finger'); btn().click();
   delete mods.WAWebFavoriteStickerCollection; btn().click(); check(/zmienił budowę/.test(bar().textContent), 'no explanation'); check(sent.length === 1, 'sent');`
 });

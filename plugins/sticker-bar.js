@@ -173,6 +173,7 @@
         const url = URL.createObjectURL(blob);
         urls.push(url);
         tiles[i].append(make("img", { src: url, alt: "" }));
+        mine.row.append(tiles[i]); // zawsze na koniec: to, co już widać, nie może przesunąć się pod palcem
         tiles[i].hidden = false; shown++;
         wait.remove();
       } else tiles[i].remove();
