@@ -1551,7 +1551,16 @@
     }
   }
 
-  function waitForCondition(checkFn, maxMs, onDone) {
+  // Zaraz po starcie WAka menu WhatsAppa jest już na stronie, ale przez 300-400 ms ma rozmiar 0. Drugie otwarcie w tym czasie zamykało pierwsze.
+  function menuOnItsWay() {
+    for (const item of document.querySelectorAll('[role="menuitem"]')) {
+      if (item.closest(`#${HOST_ID}, #side, #main header, #main footer`)) continue;
+      if (!item.getBoundingClientRect().height && MENU_ITEM_RE.test(getCleanLabel(item))) return true;
+    }
+    return false;
+  }
+
+  function waitForCondition(checkFn, maxMs, onDone, coming) {
     const startT = Date.now();
     const tick = () => {
       const res = checkFn();
@@ -1559,7 +1568,8 @@
         onDone(res);
         return;
       }
-      if (Date.now() - startT >= maxMs) {
+      const waited = Date.now() - startT;
+      if (waited >= maxMs && !(waited < 1300 && coming?.())) {
         onDone(null);
         return;
       }
@@ -1688,9 +1698,11 @@
                         });
                         onOpened([]);
                       }
-                    }
+                    },
+                    menuOnItsWay
                   );
-                }
+                },
+                menuOnItsWay
               );
               return;
             }
@@ -1721,7 +1733,8 @@
                     console.log("[WAk Msg v25] Nie znaleziono v + contextmenu fail:", { btns: foundBtns });
                     onOpened([]);
                   }
-                }
+                },
+                menuOnItsWay
               );
             }
           };

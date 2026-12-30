@@ -181,11 +181,15 @@ Dwie przyczyny, obie zmierzone na telefonie. WhatsApp zamyka to menu, gdy zmieni
 
 ### 7.9 Zgniecione kółka wyboru w oknach (naprawione w kodzie, do potwierdzenia na telefonie)
 
-`min-width:0` dla wszystkich `div` w oknach robiło z kółek kreski 4×22 px. Przyciski wyboru są teraz wyjęte. Test: `scripts/test-dialog-choices.mjs`.
+`min-width:0` dla wszystkich `div` w oknach robiło z kółek kreski 4×22 px. Działa reguła z `modal-fix.js` (ten dodatek usuwa style okien innych skryptów, więc poprawka w samym mobile-view nic nie dała). Test: `scripts/test-dialog-choices.mjs` (stara wersja przez `MODAL_PLUGIN`).
 
 ### 7.10 Wstecz przy otwartym menu ⋮ zamykał też czat (naprawione w kodzie, do potwierdzenia na telefonie)
 
 Escape wysłany na `document` zamyka w WhatsAppie i menu, i czat. Trzeba go wysłać w pozycję menu: `pressEscape` (`window.__wakEscape`) w `mobile-view-v68.js`. Sprawdzone na telefonie skryptem próbnym. Test: `scripts/test-attach-keyboard.mjs` (`MENU_PLUGIN`, `MOBILE_PLUGIN`).
+
+### 7.11 Pierwsza opcja z menu wiadomości po starcie: „Nie udało się otworzyć opcji” (naprawione w kodzie, do potwierdzenia na telefonie)
+
+Po starcie strony menu WhatsAppa jest już w kodzie strony, ale przez 300–400 ms ma rozmiar 0. WAk czekał 220 ms i otwierał je drugi raz, co zamykało pierwsze. `menuOnItsWay` w `msg-actions.js` każe poczekać (najwyżej 1,3 s). Test: `scripts/test-slow-menu.mjs` (stara wersja przez `MSG_PLUGIN`).
 
 ### 7.7 Do obserwowania
 
