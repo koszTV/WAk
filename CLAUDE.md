@@ -12,10 +12,10 @@ WAk to nieoficjalna aplikacja na Androida (Kotlin + WebView), która otwiera Wha
 |---|---|
 | Gałąź robocza | `feature/wak-hub-v1.1` (PR #1 do `main`, otwarty) |
 | `main` | `d99dfd1`, stary kod, nie ruszać |
-| APK | 1.3.6, `versionCode` 33, `applicationId` `com.wak.app`, minSdk 26, w Releases |
+| APK | 1.3.7, `versionCode` 34, `applicationId` `com.wak.app`, minSdk 26, w Releases |
 | Paczka skryptów | rewizja: patrz `pack.json`, 37 plików, `minApk` 25, gałąź `wak-packs` |
 | Theme Studio | 4.5 |
-| Kotlin | na gałęzi czekają niewydane: kategorie w Hubie i przełączanie głośnika poza wątkiem strony (7.7, 7.14). Następny APK wydajemy dopiero na znak właściciela |
+| Kotlin | wszystko wydane w 1.3.7: kategorie w Hubie i przełączanie głośnika poza wątkiem strony (7.7, 7.14). Następny APK wydajemy dopiero na znak właściciela |
 | iPhone | wersja próbna `ios-v0.2.0` w Releases, sprawdzona tylko w symulatorze |
 
 ## 2. Zasady właściciela
@@ -210,7 +210,7 @@ Suma `top` dla aplikacji i strony, w procentach jednego rdzenia:
 | Otwarty czat, tapeta się rusza | 117 | 125 (bez poprawy) |
 | Strona uznana za niewidoczną | 23 | 7 |
 
-- Prawie cały koszt czatu to rysowanie tapety. `live-wallpaper.js` zatrzymuje ją łagodnie po 30 s bez dotyku (`IDLE`), a dotknięcie, pisanie i głosówka ją wznawiają.
+- Prawie cały koszt czatu to rysowanie tapety. `live-wallpaper.js` zatrzymuje ją łagodnie po 30 s bez dotyku (`IDLE`), a dotknięcie, pisanie i głosówka ją wznawiają. Próba na emulatorze dłuższa niż 30 s musi sama wysyłać dotknięcia (`liveWallpaperMoves`).
 - Zegary pilnujące wyglądu zaczynają się od sprawdzenia `document.hidden`. Nowy taki zegar też musi. Zegarów powiadomień, rozmów, Anti-Delete, cofania wysłania i czujnika zacięcia nie usypiaj.
 - Tło mierzone było przez `__wakPageHidden(true)` przy włączonym ekranie. Przy zgaszonym ekranie przed zmianą było 31, po zmianie jeszcze niezmierzone.
 - Testy: `scripts/test-hidden-timers.mjs` (`PLUGINS_DIR`), `scripts/test-live-wallpaper.mjs` (`LIVE_PLUGIN`). Kopia sprzed zmiany: znacznik `backup-2026-12-30` (tylko lokalnie).
@@ -226,11 +226,11 @@ Naklejki, galeria, ikonki i oszczędzanie baterii są opcjonalne: na telefonie t
 - Pozycje w menu WhatsAppa mają w tekście ukryty podpis ikonki („ic-searchSzukaj”). Czytaj `aria-label`, a nie `textContent`.
 - `data-id` wiadomości na telefonie to sam koniec klucza. `Msg.get(data-id)` nic nie zwraca; szukaj w `Chat.getActive().msgs` po `id.id`.
 - Własną pozycję w menu po przytrzymaniu dodaje się przez `window.__wakMsgTools`.
-- Kategorie w Hubie: `PackPlugin.category` (pole `category` w `List.json`, a dla starszych dodatków spis w `PluginPack.kt`, żeby samo dopisanie pola nie wyglądało jak aktualizacja). Próba: `storeOfAddons`.
+- Kategorie w Hubie: `PackPlugin.category` (pole `category` w `List.json`, a dla starszych dodatków spis w `PluginPack.kt`, żeby samo dopisanie pola nie wyglądało jak aktualizacja). Próba: `storeOfAddons`. Potwierdzone na telefonie w 1.3.7 (30.12.2026).
 
 ### 7.7 Do obserwowania
 
-- Czy głośnik nie zrywa rozmowy. Trzy razy strona zakończyła ją 1–2 s po włączeniu głośnika, bez „Rozłącz”; przyczyna nieudowodniona. Pomiar: `getCommunicationDevice` tuż po przełączeniu czeka na Androida i zatrzymywał stronę na 0,7–1,6 s. `call-buttons.js` nie pyta teraz przez 2,5 s po przełączeniu i łączy szybkie stuknięcia. Zostało ok. 0,65 s przy wyłączaniu, w `CallSpeaker.quiet()`. Poprawka czeka na następny APK: `CallSpeaker` przełącza we własnym wątku, a stronie odpowiada od razu. Próba: `speakerInACall`.
+- Czy głośnik nie zrywa rozmowy. Trzy razy strona zakończyła ją 1–2 s po włączeniu głośnika, bez „Rozłącz”; przyczyna nieudowodniona. Pomiar: `getCommunicationDevice` tuż po przełączeniu czeka na Androida i zatrzymywał stronę na 0,7–1,6 s. `call-buttons.js` nie pyta teraz przez 2,5 s po przełączeniu i łączy szybkie stuknięcia. Zostało ok. 0,65 s przy wyłączaniu, w `CallSpeaker.quiet()`. Poprawka jest w APK 1.3.7, ale niesprawdzona w prawdziwej rozmowie: `CallSpeaker` przełącza we własnym wątku, a stronie odpowiada od razu. Próba: `speakerInACall`.
 - Przycisk głośnika stoi w rzędzie okna rozmowy, między mikrofonem a „Rozłącz”. Gdy się nie mieści, jest osobno, ale nigdy na innym przycisku. Test: `scripts/test-call-window.mjs`, układy `controls` i `crowded`.
 - Przy połączonym zegarku WebView wybiera do rozmowy zegarek. Zapis dźwięku: `adb shell dumpsys audio`.
 - Odmowa mikrofonu i kamery zdarzyła się raz także na emulatorze (Android 15, `cameraInACall`), a potem 60 na 60 prób przeszło. `phone-test.sh` wypisuje teraz przy takim błędzie dziennik systemu.
