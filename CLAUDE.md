@@ -171,6 +171,10 @@ Okno rozmowy WhatsAppa da się przeciągać. Po naciśnięciu przycisku palcem `
 - Przełącznik głośnika: `CallSpeaker` (Kotlin), przycisk `#wak-call-speaker` w `call-buttons.js`. Próba: `speakerInACall`, ale emulator ma tylko głośnik, bez słuchawki przy uchu.
 - Niesprawdzone na telefonie: odbieranie przy zgaszonym ekranie, przy blokadzie WAka i po zamknięciu okna (strona ładuje się wtedy od nowa), oraz czy o jednej rozmowie nie ma dwóch powiadomień.
 
+### 7.8 Spinacz nie otwierał menu przy otwartej klawiaturze (naprawione w kodzie, do potwierdzenia na telefonie)
+
+Ta sama przyczyna co w 7.4. `keepAttachOnResize` w `mobile-view-v68.js` przez 0,9 s po dotknięciu przycisku w stopce szuka menu spinacza i wyłącza mu `dismissOnWindowResize`. Test: `scripts/test-attach-keyboard.mjs` (stara wersja przez `MOBILE_PLUGIN`).
+
 ### 7.7 Do obserwowania
 
 - Czy głośnik nie zrywa rozmowy. Trzy razy strona zakończyła ją 1–2 s po włączeniu głośnika, bez „Rozłącz”; przyczyna nieudowodniona. Pomiar: `getCommunicationDevice` tuż po przełączeniu czeka na Androida i zatrzymywał stronę na 0,7–1,6 s. `call-buttons.js` nie pyta teraz przez 2,5 s po przełączeniu i łączy szybkie stuknięcia. Zostało ok. 0,65 s przy wyłączaniu, w `CallSpeaker.quiet()` (`isOn` po `clearCommunicationDevice`): do poprawienia w następnym APK, najlepiej poza wątkiem strony.

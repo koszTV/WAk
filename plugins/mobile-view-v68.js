@@ -3194,6 +3194,30 @@
    }
  }
 
+ // Spinacz przy otwartej klawiaturze: klawiatura się chowa, strona zmienia wysokość, a WhatsApp zamyka wtedy swoje okienka.
+ // Menu znikało, zanim było je widać. Wyłączamy to zamykanie tylko temu jednemu menu (tak samo jak panelowi emotek w media-emoji-fix).
+ let attachKeepTimer = 0;
+ function keepAttachOnResize() {
+   let kept = false;
+   try {
+     const uim = Object.values(window.require("WAWebUim")).find(x => x?.Manager);
+     const walk = item => {
+       const node = item.getNode?.();
+       if (node && item.dismissOnWindowResize && looksLikeAttachMenu(node)) { item.dismissOnWindowResize = false; kept = true; }
+       for (const child of item.children || []) walk(child);
+     };
+     walk(uim.Manager.root);
+   } catch (_) { return true; } // strona zmieniła budowę: nie ma czego pilnować
+   return kept;
+ }
+ window.addEventListener("click", e => {
+   const btn = e.target?.closest?.('#main footer button, #main footer [role="button"]');
+   if (!btn || btn.closest('[contenteditable="true"]')) return;
+   clearInterval(attachKeepTimer);
+   const until = performance.now() + 900; // menu rysuje się chwilę po dotknięciu
+   attachKeepTimer = setInterval(() => { if (keepAttachOnResize() || performance.now() > until) clearInterval(attachKeepTimer); }, 30);
+ }, true);
+
  // --- Menu kontekstowe wiadomości + pasek reakcji ---
  function findContextMenu() {
    const candidates = new Set();
