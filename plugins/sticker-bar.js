@@ -9,6 +9,7 @@
   const FILE = "sticker-bar.js", BTN = "wak-stk-btn", MAX = 200, SHORT = "data-wak-stk-short", root = document.documentElement;
   const toast = text => { try { window.WAk?.toast?.(text); } catch (_) {} };
   const load = name => { try { return window.require?.(name) || null; } catch (_) { return null; } };
+  const pause = ms => new Promise(ok => setTimeout(ok, ms));
   const plainOf = m => typeof m === "function" ? m : m?.default;
 
   // ------------------------------------------------------------- WhatsApp
@@ -20,7 +21,11 @@
   async function picture(sticker) {
     const cache = load("WAWebMediaInMemoryBlobCache")?.InMemoryMediaBlobCache;
     if (!cache) return null;
-    if (!cache.has(sticker.filehash)) await sticker.downloadMedia?.();
+    // WhatsApp mówi „pobrane”, zanim odszyfruje obrazek, więc trzeba na niego poczekać.
+    for (let i = 0; i < 60 && !cache.has(sticker.filehash); i++) {
+      if (i % 25 === 0) await Promise.race([sticker.downloadMedia?.(), pause(4000)]);
+      if (!cache.has(sticker.filehash)) await pause(120);
+    }
     return cache.get(sticker.filehash) || sticker.mediaData?.mediaBlob?.forceToBlob?.() || null;
   }
   function message(el) {
@@ -52,7 +57,7 @@
   const style = document.createElement("style");
   style.textContent = `#${BTN}{position:absolute;z-index:3;width:40px;height:40px;margin:0;padding:8px;border:0;border-radius:50%;background:transparent;color:#aebac1;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
     #${BTN}[hidden]{display:none !important}#${BTN} svg{width:24px;height:24px;display:block;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
-    [${SHORT}]{font-size:0 !important}[${SHORT}]::after{content:"Wiadomość";font-size:var(--wak-stk-size)}
+    [${SHORT}]{color:transparent !important;-webkit-text-fill-color:transparent !important}[${SHORT}]::before{content:"Wiadomość";position:absolute;color:var(--wak-stk-color);-webkit-text-fill-color:var(--wak-stk-color)}
     #${BTN}:active{opacity:.6}#${BTN}[aria-expanded="true"]{background:rgba(125,211,252,.18)}`;
   (document.head || root).append(style);
   const field = () => document.querySelector('#main footer div[contenteditable="true"], #main footer [role="textbox"]');
@@ -65,7 +70,7 @@
     const range = document.createRange();
     range.selectNodeContents(hint);
     if (range.getBoundingClientRect().right <= end) return;
-    hint.style.setProperty("--wak-stk-size", getComputedStyle(hint).fontSize);
+    hint.style.setProperty("--wak-stk-color", getComputedStyle(hint).color);
     hint.setAttribute(SHORT, "");
   }
   /** Stoi nad pustym końcem pola, na lewo od „Szablonów”. Gdy piszesz albo brakuje miejsca, znika. */
@@ -153,10 +158,11 @@
     mine.row.replaceChildren(...tiles);
     // Po trzy naraz i tylko te na ekranie i tuż za nim. Reszta przy przewijaniu.
     let next = 0, going = 0;
-    const need = () => Math.ceil((mine.row.scrollLeft + mine.row.clientWidth * 2) / 72);
+    // Liczy się miejsce na ekranie, nie numer: naklejki bez obrazka znikają i reszta się przesuwa.
+    const due = () => next < list.length && tiles[next].offsetLeft - mine.row.offsetLeft < mine.row.scrollLeft + mine.row.clientWidth * 2;
     const step = async () => {
       going++;
-      while (bar === mine && next < Math.min(list.length, need())) {
+      while (bar === mine && due()) {
         const i = next++;
         let blob = null;
         try { blob = await picture(list[i]); } catch (_) {}
@@ -168,7 +174,7 @@
       }
       going--;
     };
-    const fetchMore = () => { while (going < 3 && next < Math.min(list.length, need())) step(); };
+    const fetchMore = () => { while (going < 3 && due()) step(); };
     mine.row.onscroll = fetchMore;
     fetchMore();
   }

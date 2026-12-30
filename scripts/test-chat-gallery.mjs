@@ -18,7 +18,7 @@ pageTest({
   const links = set([msg('chat', at(2026, 12, 1), { body: 'Zobacz https://example.com/a?b=1, fajne', title: 'Tytuł' }), msg('chat', at(2026, 12, 2), { body: 'javascript:alert(1) ftp://x' })], [], 'hasLinkBefore', 'queryLinks');
   const docs = set([msg('document', at(2026, 10, 1), { filename: 'umowa.pdf', size: 2411724 })], [], 'hasDocBefore', 'queryDocs');
   const old = [msg('ptt', at(2026, 9, 5), { duration: 12 }), msg('chat', at(2026, 9, 4))];
-  const chat = { id: { _serialized: '1@c.us' }, getMediaMsgs: () => media, getLinkMsgs: () => links, getDocMsgs: () => docs, msgs: { getModelsArray: () => [msg('chat', at(2026, 12, 5)), msg('ptt', at(2026, 12, 6), { duration: 7 })] } };
+  const chat = { id: { _serialized: '1@c.us' }, formattedTitle: 'Ola K.', getMediaMsgs: () => media, getLinkMsgs: () => links, getDocMsgs: () => docs, msgs: { getModelsArray: () => [msg('chat', at(2026, 12, 5)), msg('ptt', at(2026, 12, 6), { duration: 7 })] } };
   let active = chat; const mods = { WAWebCollections: { Chat: { getActive: () => active } }, WAWebDBMessageFindLocal: { msgFindByDirection: async o => ({ messages: old }) }, WAWebMsgCollection: { MsgCollection: { processMultipleMessages: async (c, list, how) => { if (c !== undefined || how.add !== 'search') throw Error('would change the open chat'); return list; } } },
     WAWebCmd: { Cmd: { openChatAt: async o => jumps.push(o) } }, WAWebChatMessageSearch: { getSearchContext: o => ({ key: o.msgKey._serialized }) } };
   window.require = n => { if (!mods[n]) throw Error(n); return mods[n]; };
@@ -29,7 +29,7 @@ pageTest({
   const ui = () => $('#wak-chat-gallery')?.shadowRoot, q = s => ui().querySelector(s), all = s => [...ui().querySelectorAll(s)], tab = async t => { q('[data-tab="' + t + '"]').click(); await wait(400); };
   run(0); $('#dots').click(); await wait(200);
   const items = [...document.querySelectorAll('[role=menuitem]')].map(e => e.querySelector('span').textContent); check(items.join() === 'Informacje,Szukaj,Galeria czatu,Wybierz wiadomości,Motyw czatu,Zamknij czat', 'menu: ' + items);
-  $('.wak-gal-item').click(); await wait(700); check(ui() && esc === 1 && !$('[role=menu]'), 'does not open from the menu');
+  $('.wak-gal-item').click(); await wait(700); check(q('h2').textContent === 'Ola K.', 'title'); check(ui() && esc === 1 && !$('[role=menu]'), 'does not open from the menu');
   check(all('.pic').length >= 30 && !media.items.filter(m => m.isViewOnce).some(m => q('[data-gid="' + m.id._serialized + '"]')), 'pictures or a view-once one: ' + all('.pic').length);
   check(/^▶ 1:05$/.test(all('.pic')[0].textContent) && /grudzień 2026/i.test(q('h3').textContent), 'duration or month');
   q('.body').scrollTop = 1e6; q('.body').dispatchEvent(new Event('scroll')); await wait(600); q('[data-act=older]')?.click(); await wait(600);

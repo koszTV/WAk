@@ -10,7 +10,7 @@ pageTest({
   setup: `
   window.sent = []; window.toasts = []; window.WAk = { toast: t => toasts.push(t), storeGet: () => '', storeSet: () => true }; window.__wakHandleBack = () => 'page';
   const png = new Blob([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), c => c.charCodeAt(0))], { type: 'image/png' });
-  const blobs = new Map(), sticker = (h, mimetype = 'image/webp') => ({ filehash: h, mimetype, downloadMedia: async () => { if (h !== 'gone') blobs.set(h, png); } });
+  const blobs = new Map(), sticker = (h, mimetype = 'image/webp') => ({ filehash: h, mimetype, downloadMedia: async () => { if (!/^gone/.test(h)) setTimeout(() => blobs.set(h, png), 300); } });
   let favs = [sticker('s1'), sticker('s2'), sticker('v', 'application/was'), sticker('gone')].map(s => ({ id: s.filehash, sticker: s }));
   // as on the phone: data-id is only the end of the key, so the store does not know it
   const msgs = [{ id: { id: 'M' }, type: 'sticker', filehash: 'new' }, { id: { id: 'T' }, type: 'chat' }]; let chat = { id: { _serialized: '1@c.us' }, msgs: { getModelsArray: () => msgs } };
@@ -25,11 +25,12 @@ pageTest({
   run(0); await wait(300); const alone = btn().getBoundingClientRect(), mic = $('#mic').getBoundingClientRect(); check(!btn().hidden && mic.left - alone.right >= 0 && mic.left - alone.right < 8, 'place beside the microphone');
   run(1); await wait(2600); const a = btn().getBoundingClientRect(), t = $('#wak-tpl-btn').getBoundingClientRect(); check(t.width && a.right <= t.left && mic.left - t.right < 8, 'covers the templates: ' + a.right + ' ' + t.left);
   // a phone: the message box is 191 px wide and its hint would run under the button
-  $('footer').style.width = '263px'; window.dispatchEvent(new Event('resize')); await wait(2600); const n = btn().getBoundingClientRect(), hint = $('#hint'), words = parseFloat(getComputedStyle(hint, '::after').width);
-  check(!btn().hidden && field.getBoundingClientRect().width < 192, 'no button on a phone: ' + field.getBoundingClientRect().width); check(hint.hasAttribute('data-wak-stk-short') && getComputedStyle(hint).fontSize === '0px' && getComputedStyle(hint, '::after').fontSize === '16px' && hint.getBoundingClientRect().right <= n.left, 'the hint runs under the button: ' + hint.getBoundingClientRect().right + ' ' + n.left);
+  $('footer').style.width = '263px'; window.dispatchEvent(new Event('resize')); await wait(2600); const n = btn().getBoundingClientRect(), hint = $('#hint');
+  check(!btn().hidden && field.getBoundingClientRect().width < 192, 'no button on a phone: ' + field.getBoundingClientRect().width); check(hint.hasAttribute('data-wak-stk-short') && getComputedStyle(hint).color === 'rgba(0, 0, 0, 0)' && getComputedStyle(hint, '::before').color === 'rgb(0, 0, 0)' && hint.getBoundingClientRect().left + parseFloat(getComputedStyle(hint, '::before').width) <= n.left, 'the hint runs under the button: ' + getComputedStyle(hint, '::before').width);
+  check(hint.getBoundingClientRect().height > 10, 'the hint lost its line'); // so the short one stands where the long one stood
   $('footer').style.width = ''; window.dispatchEvent(new Event('resize')); await wait(400);
   const spot = a.left; await wait(4500); check(btn().getBoundingClientRect().left === spot && $('#wak-tpl-btn').getBoundingClientRect().left === t.left, 'the two buttons push each other');
-  btn().click(); await until(() => tiles().length === 2 && tiles().every(x => x.querySelector('img')), 'stickers: ' + tiles().length); check(!sent.length, 'sent by itself');
+  btn().click(); await until(() => tiles().filter(x => x.querySelector('img')).length === 2, 'the picture comes only after WhatsApp says it is ready: ' + tiles().length); await wait(9000); check(tiles().length === 2, 'one without a picture stays'); check(!sent.length, 'sent by itself');
   check(bar().querySelector('.bar').getBoundingClientRect().bottom <= $('footer').getBoundingClientRect().top, 'covers the message box');
   tiles()[1].click(); tiles()[1].click(); check(JSON.stringify(sent) === '[["1@c.us","s2",4]]', 'sent: ' + JSON.stringify(sent)); await wait(800);
   chat = { ...chat, id: { _serialized: '2@c.us' } }; tiles()[0].click(); check(sent.length === 1 && !bar() && /nic nie wysłano/.test(toasts.at(-1)), 'sent to another chat');
@@ -40,7 +41,7 @@ pageTest({
   const off = tool('[data-id=M]'); check(off.label === 'Usuń z ulubionych naklejek', 'unpin'); off.run(); check(!favs.some(f => f.id === 'new'), 'not unpinned');
   // many favourites: only those on the screen are read, the rest while scrolling
   let read = 0; favs = Array.from({ length: 150 }, (_, i) => { const s = sticker('x' + i), real = s.downloadMedia; s.downloadMedia = () => { read++; return real(); }; return { id: s.filehash, sticker: s }; });
-  btn().click(); await wait(600); const first = read; check(tiles().length === 150 && first > 4 && first < 25, 'reads all at once: ' + first + ' of ' + tiles().length);
-  const row = bar().querySelector('.row'); row.scrollLeft = 3000; row.dispatchEvent(new Event('scroll')); await until(() => read > first + 20, 'nothing more while scrolling'); check(read < 90, 'too many: ' + read); btn().click();
+  btn().click(); await wait(3500); const first = read; check(tiles().length === 150 && first > 4 && first < 25, 'reads all at once: ' + first + ' of ' + tiles().length);
+  check(tiles().slice(0, 5).every(x => x.querySelector('img')), 'empty places on the screen'); const row = bar().querySelector('.row'); row.scrollLeft = 3000; row.dispatchEvent(new Event('scroll')); await until(() => read > first + 20, 'nothing more while scrolling'); check(read < 90, 'too many: ' + read); btn().click();
   delete mods.WAWebFavoriteStickerCollection; btn().click(); check(/zmienił budowę/.test(bar().textContent), 'no explanation'); check(sent.length === 1, 'sent');`
 });

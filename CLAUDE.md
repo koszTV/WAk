@@ -14,7 +14,7 @@ WAk to nieoficjalna aplikacja na Androida (Kotlin + WebView), która otwiera Wha
 | `main` | `d99dfd1`, stary kod, nie ruszać |
 | APK | 1.3.6, `versionCode` 33, `applicationId` `com.wak.app`, minSdk 26, w Releases |
 | Paczka skryptów | rewizja: patrz `pack.json`, 37 plików, `minApk` 25, gałąź `wak-packs` |
-| Theme Studio | 4.4 |
+| Theme Studio | 4.5 |
 | Kotlin | na gałęzi czekają niewydane: kategorie w Hubie i przełączanie głośnika poza wątkiem strony (7.7, 7.14). Następny APK wydajemy dopiero na znak właściciela |
 | iPhone | wersja próbna `ios-v0.2.0` w Releases, sprawdzona tylko w symulatorze |
 
@@ -217,7 +217,7 @@ Suma `top` dla aplikacji i strony, w procentach jednego rdzenia:
 
 Naklejki, galeria, ikonki i oszczędzanie baterii są opcjonalne: na telefonie trzeba je zainstalować w Hubie. Test każdego to `scripts/test-<nazwa>.mjs`, wspólna strona testowa to `scripts/page-test.mjs`.
 
-- `sticker-bar.js`: ulubione naklejki WhatsAppa (`WAWebFavoriteStickerCollection`), nie własny zapis. Pole pisania na telefonie ma 191 px, więc napis skraca się do „Wiadomość”.
+- `sticker-bar.js`: ulubione naklejki WhatsAppa (`WAWebFavoriteStickerCollection`), nie własny zapis. Pole pisania na telefonie ma 191 px, więc napis skraca się do „Wiadomość”. `downloadMedia()` naklejki kończy się przed odszyfrowaniem (`DECRYPTING`), więc trzeba czekać na `InMemoryMediaBlobCache.has(filehash)`.
 - `chat-gallery.js`: galeria z menu ⋮ rozmowy. Głosówek WhatsApp nie zbiera osobno, dlatego przegląda je przez `msgFindByDirection`, bez dokładania do otwartej rozmowy.
 - `tidy-icons.js`: przesuwa tylko obraz (`translate`), nie zapisane miejsce. Po dotknięciu ikonka wysuwa się spod palca, więc na chwilę dostaje większe pole dotyku.
 - `battery-saver.js`: klasa `wak-saver` na `<html>` i zdarzenie `wak-saver`. Czytają je tapeta, płynne przejścia i Theme Studio. Pomiar w czacie z palcem na ekranie: 186 → 74.

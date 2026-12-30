@@ -55,7 +55,7 @@
     const now = cached(m);
     if (now) return now;
     await m.downloadMedia?.({ downloadEvenIfExpensive: asked, isUserInitiated: asked, rmrReason: asked ? 3 : 15 });
-    for (let i = 0; i < (asked ? 20 : 4); i++) { const got = cached(m); if (got) return got; await pause(150); }
+    for (let i = 0; i < (asked ? 60 : 20); i++) { const got = cached(m); if (got) return got; await pause(150); }
     return null;
   }
   const small = m => {
@@ -106,7 +106,7 @@
     close();
     const host = make("div", { id: "wak-chat-gallery" }), shadow = host.attachShadow({ mode: "open" }), sheet = make("style");
     sheet.textContent = CSS;
-    const title = document.querySelector("#main header span[title]")?.getAttribute("title") || "Galeria czatu";
+    const title = String(chat.formattedTitle || chat.name || "") || "Galeria czatu";
     g = { host, chat, tab: "media", month: null, sources: {}, urls: new Map(), busy: false, view: null, wait: [], going: 0 };
     g.tabs = make("div", { class: "strip" }, ...TABS.map(([id, name]) => make("button", { type: "button", "data-tab": id, onclick: () => { stopVoice(); g.tab = id; g.month = null; g.body.scrollTop = 0; start(); } }, name)));
     g.months = make("div", { class: "strip months" });

@@ -81,6 +81,7 @@
     more: { label: "Trzy kropki (czat i Połączenia)", at: '[data-wak-th-i="more"]', emoji: ["⚙️", "🔧", "📋", "➕", "🍔"] },
     note: { label: "Notatnik (kartka w czacie)", at: "#wak-notes-btn", emoji: ["📝", "📌", "🗒️", "💡", "🔖"] },
     tpl: { label: "Szablony (przy mikrofonie)", at: "#wak-tpl-btn", emoji: ["⚡", "💬", "📋", "✍️", "⭐"] },
+    stk: { label: "Ulubione naklejki (przy mikrofonie)", at: "#wak-stk-btn", emoji: ["🐸", "⭐", "❤️", "🎭", "🔥"] },
     attach: { label: "Załącznik", emoji: ["📎", "🖼️", "📁", "➕", "🎁"] },
     emoji: { label: "Emoji i naklejki", emoji: ["😎", "😂", "🤪", "🐸", "⭐"] },
     mic: { label: "Mikrofon", emoji: ["🎤", "🎙️", "🔴", "🐶", "🎵"] },
@@ -1416,7 +1417,7 @@
   }
   function markIcons(main) {
     for (const btn of main.querySelectorAll(':is(header, footer) :is(button, [role="button"]), footer [tabindex]:not([contenteditable], [role="textbox"])')) {
-      if (btn.id === "wak-back-btn" || btn.id === "wak-tpl-btn") continue;
+      if (btn.id === "wak-back-btn" || btn.id === "wak-tpl-btn" || btn.id === "wak-stk-btn") continue;
       const slot = btn.querySelector("button, [role=button], [contenteditable], img, span[title]") || !btn.querySelector("svg, [data-icon]") ? "" : iconSlot(btn, !!btn.closest("header"));
       if ((btn.getAttribute("data-wak-th-i") || "") === slot) continue;
       if (slot) btn.setAttribute("data-wak-th-i", slot); else btn.removeAttribute("data-wak-th-i");
@@ -1793,7 +1794,7 @@
       "RAPORT WAk · " + new Date().toLocaleString("pl-PL"),
       ...part("TELEFON", () => [
         (agent.match(/Android [\d.]+/) || ["Android ?"])[0] + " · " + (agent.match(/Chrome\/\d+/) || ["?"])[0] + " · ekran " + innerWidth + "x" + innerHeight + " x" + devicePixelRatio,
-        "aktualizacja czeka: " + ask("packNews", "?") + " · edytor 4.4",
+        "aktualizacja czeka: " + ask("packNews", "?") + " · edytor 4.5",
         "stan strony: " + (Array.from(root.classList).filter(c => c.startsWith("wak-")).join(" ") || "brak")]),
       ...part("DODATKI", () => [
         "działają: " + (Array.from(document.querySelectorAll('style[id*="wak"]'), el => el.id.replace(/[^\w-]/g, "").slice(0, 40)).join(", ") || "brak"),
@@ -2106,12 +2107,12 @@
     back: "M19 12H5m6-6-6 6 6 6", video: "M3 7h11v10H3zM14 11l6-4v10l-6-4", phone: "M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z",
     more: "M12 5.5v.1M12 12v.1M12 18.5v.1", mic: "M12 4a2.5 2.5 0 0 0-2.5 2.5v5a2.5 2.5 0 0 0 5 0v-5A2.5 2.5 0 0 0 12 4zM6 11.5a6 6 0 0 0 12 0M12 17.5V21",
     play: "M8 5l11 7-11 7z", find: "M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12zm4.5 10.5L20 20", chat: "M4 5h16v11H9l-5 4z", user: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM5 20a7 7 0 0 1 14 0",
-    quick: "M4 5.500h16v10.500h-9l-4 3.500v-3.500H4zM13 7.500l-3 3.700h4l-3 3.300", note: "M6 3.5h12v12l-5 5H6zM13 20.5v-5h5M9 8h6M9 11.5h4", plus: "M12 5v14M5 12h14", newchat: "M4 5h16v12H8l-4 3zM12 8v6M9 11h6", ghost: "M5 20V11a7 7 0 0 1 14 0v9l-3-2-2 2-2-2-2 2-2-2zM9.5 10.5v.1M14.5 10.5v.1",
+    sticker: "M5 4h14v9l-6 7H5zM19 13h-6v7M9 9h.01M14 9h.01", quick: "M4 5.500h16v10.500h-9l-4 3.500v-3.500H4zM13 7.500l-3 3.700h4l-3 3.300", note: "M6 3.5h12v12l-5 5H6zM13 20.5v-5h5M9 8h6M9 11.5h4", plus: "M12 5v14M5 12h14", newchat: "M4 5h16v12H8l-4 3zM12 8v6M9 11h6", ghost: "M5 20V11a7 7 0 0 1 14 0v9l-3-2-2 2-2-2-2 2-2-2zM9.5 10.5v.1M14.5 10.5v.1",
     clock: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2", penguin: "M12 3c-3 0-4.5 2.2-4.5 5 0 2-2.5 4-2.5 7.5C5 19 8 21 12 21s7-2 7-5.5c0-3.5-2.5-5.5-2.5-7.5 0-2.8-1.5-5-4.5-5zM10.3 7.5v.1M13.7 7.5v.1M10.8 10h2.4L12 11.8z",
     dial: "M6 5v.1M12 5v.1M18 5v.1M6 10v.1M12 10v.1M18 10v.1M6 15v.1M12 15v.1M18 15v.1M12 20v.1",
     trash: "M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13", console: "M5 7l5 5-5 5M12 17h7", smile: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM8.5 14.5a4.2 4.2 0 0 0 7 0M9 9.5v.1M15 9.5v.1", send: "M4 12l16-7-6 15-3-6.5zM11 13.5l4-4"
   };
-  const GLYPH_OF = { back: "back", video: "video", call: "phone", more: "more", note: "note", tpl: "quick", attach: "plus", emoji: "smile", mic: "mic", send: "send", newchat: "plus", chats: "chat", calls: "phone", me: "user", listmore: "more", listnew: "newchat", callnew: "phone", ghost: "ghost", trash: "trash", console: "console", hub: "penguin", clock: "clock", dback: "back", dial: "dial", ngroup: "user", ncontact: "user", nplace: "user" };
+  const GLYPH_OF = { back: "back", video: "video", call: "phone", more: "more", note: "note", tpl: "quick", stk: "sticker", attach: "plus", emoji: "smile", mic: "mic", send: "send", newchat: "plus", chats: "chat", calls: "phone", me: "user", listmore: "more", listnew: "newchat", callnew: "phone", ghost: "ghost", trash: "trash", console: "console", hub: "penguin", clock: "clock", dback: "back", dial: "dial", ngroup: "user", ncontact: "user", nplace: "user" };
   /** Ikona w podglądzie, którą można podmienić. */
   function iconPart(slot) {
     const svg = glyph(GLYPH_OF[slot], "ic", "i_" + slot + " icon");

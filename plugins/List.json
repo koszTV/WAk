@@ -185,9 +185,9 @@
     "optional": true,
     "enabled": true,
     "icon": "🎨",
-    "version": "4.4",
+    "version": "4.5",
     "uses": "Zapisuje w telefonie Twój wygląd, tapety i ikonki.",
-    "changes": "Słucha dodatku „Oszczędzanie baterii”."
+    "changes": "Ulubione naklejki mają własne miejsce na ikonkę."
   },
   {
     "name": "Żywe tapety",
@@ -253,11 +253,11 @@
     "name": "Ulubione naklejki",
     "file": "sticker-bar.js",
     "icon": "⭐",
-    "version": "1.1",
+    "version": "1.2",
     "category": "Wiadomości",
     "description": "Pasek z ulubionymi naklejkami pod przyciskiem przy polu pisania. Przytrzymaj naklejkę w rozmowie, żeby ją dodać",
     "uses": "Ulubione naklejki WhatsAppa, te same co w zwykłym WhatsAppie. Wysyła tylko naklejkę, której dotkniesz.",
-    "changes": "Przycisk pokazuje się też na wąskich ekranach, a w menu naklejki jest „Dodaj do ulubionych naklejek”. Pasek mieści wszystkie ulubione i doczytuje je przy przewijaniu.",
+    "changes": "Pokazują się wszystkie ulubione, a nie tylko kilka pierwszych. Napis w polu pisania stoi równo.",
     "optional": true,
     "enabled": true
   },
@@ -265,11 +265,11 @@
     "name": "Galeria czatu",
     "file": "chat-gallery.js",
     "icon": "🖼️",
-    "version": "1.1",
+    "version": "1.2",
     "category": "Wiadomości",
     "description": "Zdjęcia, filmy, głosówki, linki i pliki z rozmowy w jednym miejscu, z wyborem miesiąca. Otwierasz ją w rozmowie z menu ⋮",
     "uses": "Czyta wiadomości, które są już w tym telefonie. Niczego nie wysyła i nie zapisuje.",
-    "changes": "Naprawione wejście z menu ⋮ w rozmowie.",
+    "changes": "Dłużej czeka na wyraźne zdjęcie, zanim zostawi rozmazaną miniaturę.",
     "optional": true,
     "enabled": true
   },
