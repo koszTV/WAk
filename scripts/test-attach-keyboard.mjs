@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 const plugin = readFileSync(process.env.MOBILE_PLUGIN || new URL('../plugins/mobile-view-v68.js', import.meta.url), 'utf8').replaceAll('</script', '<\\/script');
 const menu = readFileSync(process.env.MENU_PLUGIN || new URL('../plugins/menu-fix.js', import.meta.url), 'utf8').replaceAll('</script', '<\\/script');
 const page = `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0}#app>div{display:flex;height:100vh}.ws{display:flex;flex:1}.col{flex:1}#main{display:flex;flex-direction:column;height:100%}#msgs{flex:1}footer{display:flex;height:62px}footer [contenteditable]{flex:1}</style></head><body>
-<div id="app"><div><div class="ws"><div class="col"><div id="side"></div></div><div class="col"><div id="main"><header><button>Ola</button></header><div id="msgs"><div role="row">wiadomość</div></div><footer><button id="clip" aria-label="Załącz"><span data-icon="plus-rounded">+</span></button><button id="other">☺</button><div contenteditable="true" role="textbox" id="box"></div></footer></div></div></div></div></div>
+<div id="app"><div><div class="ws"><div class="col"><div id="side"></div></div><div class="col"><div id="main"><header><button>Ola</button><button id="more" aria-label="Więcej opcji">⋮</button></header><div id="msgs"><div role="row">wiadomość</div></div><footer><button id="clip" aria-label="Załącz"><span data-icon="plus-rounded">+</span></button><button id="other">☺</button><div contenteditable="true" role="textbox" id="box"></div></footer></div></div></div></div></div>
 <script>
 const $ = s => document.querySelector(s), wait = ms => new Promise(r => setTimeout(r, ms)), check = (ok, why) => { if (!ok) throw Error(why); };
 window.onerror = m => { window.broken = m; }; const popups = [], uim = { Manager: { root: { getNode: () => document.body, get children() { return popups; } } } };
@@ -20,12 +20,15 @@ const popup = (id, items) => { const node = document.createElement('div'); node.
 // The second cause: the keyboard moves the conversation, and the page closes its menu at any scroll outside it.
 document.addEventListener('scroll', e => { for (const p of [...popups]) if (!p.node.contains(e.target)) { p.node.remove(); popups.splice(popups.indexOf(p), 1); $('#box').focus(); } }, true);
 $('#clip').onclick = () => setTimeout(() => popup('attach', ['Dokument', 'Zdjęcia i filmy', 'Kamera', 'Audio', 'Kontakt', 'Ankieta']), 60);
+$('#more').onclick = () => setTimeout(() => popup('chat', ['Szukaj', 'Motyw czatu', 'Zamknij czat']), 60);
 $('#other').onclick = () => setTimeout(() => popup('else', ['Jeden', 'Dwa', 'Trzy']), 60);
 </script><script>try{${plugin}}catch(e){window.failed=e.message}</script><script>try{${menu}}catch(e){window.failed=e.message}</script><script>
 (async () => { try {
   check(!window.failed, window.failed); await wait(900);
   $('#box').focus(); $('#clip').click(); await wait(600);
   check($('#attach'), 'the keyboard closed the menu of the paper clip');
+  popups.splice(0).forEach(p => p.node.remove()); await wait(300);
+  $('#box').focus(); $('#more').click(); await wait(600); check($('#chat'), 'the keyboard closed the menu of the chat');
   popups.splice(0).forEach(p => p.node.remove()); await wait(300);
   $('#other').click(); await wait(400);
   check(!$('#else'), 'other popups must close as before');
