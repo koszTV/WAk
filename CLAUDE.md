@@ -139,7 +139,7 @@ Pomiar z telefonu: przy otwarciu do końca było 0 px, a 0,8 s później doszły
 - Poprawiane są też odjazdy poniżej 60 px, ale nie miejsce, które użytkownik sam wybrał (`rest`).
 - Nadal nie rusza widoku przy nieprzeczytanych i odpuszcza po 10 poprawkach w 4 s. Test: `scripts/test-chat-end.mjs`.
 
-- Przejście do starszej wiadomości (galeria, wyszukiwarka) z końca czatu było cofane. `watchJumps` w `mobile-view-v68.js` opakowuje `WAWebCmd.Cmd.openChatAt` i odpuszcza koniec na 5 s.
+- Przejście do starszej wiadomości (galeria, wyszukiwarka) z końca czatu było cofane. `watchJumps` w `mobile-view-v68.js` opakowuje `WAWebCmd.Cmd.openChatAt` i odpuszcza koniec na 5 s (potwierdzone na telefonie 30.12.2026).
 
 W razie problemów sprawdź też inne miejsca, które przewijają czat: `scrollChatIfNearBottom` (mobile-view) oraz `keepBottom` i `keepPlace` (theme-studio).
 
@@ -219,7 +219,7 @@ Suma `top` dla aplikacji i strony, w procentach jednego rdzenia:
 
 Naklejki, galeria, ikonki i oszczędzanie baterii są opcjonalne: na telefonie trzeba je zainstalować w Hubie. Test każdego to `scripts/test-<nazwa>.mjs`, wspólna strona testowa to `scripts/page-test.mjs`.
 
-- `sticker-bar.js`: ulubione naklejki WhatsAppa (`WAWebFavoriteStickerCollection`), nie własny zapis. Pole pisania na telefonie ma 191 px, więc napis skraca się do „Wiadomość”. `downloadMedia()` naklejki kończy się przed odszyfrowaniem (`DECRYPTING`), więc trzeba czekać na `InMemoryMediaBlobCache.has(filehash)`.
+- `sticker-bar.js`: ulubione naklejki WhatsAppa (`WAWebFavoriteStickerCollection`), nie własny zapis. Pole pisania na telefonie ma 191 px, więc napis skraca się do „Wiadomość”. `downloadMedia()` naklejki kończy się przed odszyfrowaniem (`DECRYPTING`), więc trzeba czekać na `InMemoryMediaBlobCache.has(filehash)`. Niektóre odszyfrowują się bardzo długo: naklejka pojawia się dopiero z obrazkiem i zawsze na końcu rzędu, inaczej rząd przesuwa się pod palcem i wysyła się nie ta (zdarzyło się na telefonie; wersja 1.3 sprawdzona tam 30.12.2026).
 - `chat-gallery.js`: galeria z menu ⋮ rozmowy. Głosówek WhatsApp nie zbiera osobno, dlatego przegląda je przez `msgFindByDirection`, bez dokładania do otwartej rozmowy.
 - `tidy-icons.js`: przesuwa tylko obraz (`translate`), nie zapisane miejsce. Po dotknięciu ikonka wysuwa się spod palca, więc na chwilę dostaje większe pole dotyku.
 - `battery-saver.js`: klasa `wak-saver` na `<html>` i zdarzenie `wak-saver`. Czytają je tapeta, płynne przejścia i Theme Studio. Pomiar w czacie z palcem na ekranie: 186 → 74.
