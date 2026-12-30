@@ -274,6 +274,12 @@ The back arrow, the number pad and the circles **Nowa grupa / Nowy kontakt / Now
 
 **Quicker text.** The published speech files have no quick instructions on ARM. After the download the phone rewrites them once (`convert.h`, q5_0 to q4_0, q5_1 to q8_0) and deletes the original; files already on the phone are rewritten at the next use, without a new download. If that fails, the original is used. Measured on an ARM server with `scripts/speech-speed.py`, a 9 s message: "Dokładny" 25.9 s before, 7.9 s after, wrong words 8.3 % and 9.5 %; "Szybki" 6.4 s and 2.7 s, 19.3 % and 18.5 %. The first try rounded ties always the same way and produced nonsense; the emulator test compares the text with what was said, so it would catch that again.
 
+## WAk 1.3.6 — answering from the notification, loudspeaker
+
+- An incoming call gets a notification with "Odbierz" and "Odrzuć" while WAk is not on the screen. `wak-notifications-v3.js` reports the ringing call by its identifier, and `call` presses WhatsApp's own button only in that very call. "Odbierz" needs a single-use secret known to the notification alone, because other apps may open `MainActivity`; with the lock of WAk on, it waits for unlocking.
+- `CallSpeaker` switches the loudspeaker through Android (`setCommunicationDevice`, before Android 12 `isSpeakerphoneOn`) only during a call and gives the sound back afterwards. The button above the call window is in `call-buttons.js`, so its place can change without a new APK.
+- Hub: "Zastosuj zmiany" stays until the page really loads again (`RunningPage`). Refusals of the microphone and camera are noted with a time and a reason, without names (`CaptureLog`), for the report.
+
 ## WAk 1.3.5 — the panel of stickers and the plain card
 
 - `media-emoji-fix.js`, section 5: the panel is laid out as in the ordinary WhatsApp. A handle, search, Emoji / GIF / Stickers and delete at the top, categories at the bottom, five stickers in a row, recently sent emoji. Parts are recognised by the layout (a row of 2–4 icons, a row of 5 or more, the scrolling grid), not by labels. When they are not found, the panel stays as it was and its structure without content goes to the report of Theme Studio.

@@ -9,6 +9,9 @@ Najnowszy WAk: nieoficjalna aplikacja na Androida, która otwiera WhatsApp Web i
 - Ramki wiadomości: chmura, ogień, neon, lód, szlam i serca, także inne dla każdej osoby.
 - Od wersji 1.3.1 niebieska kropka przy pingwinku mówi, że w Hubie czeka aktualizacja dodatków. Od wersji 1.3.2 WAk pyta o to GitHuba zaraz po otwarciu i co 5 minut, gdy jest na ekranie, bez wchodzenia do Huba. Niczego sam nie instaluje.
 - Od wersji 1.3.3 panel emotek i naklejek jest ułożony jak w zwykłym WhatsAppie, a na liście ostatnich aplikacji WAk jest jednolitą kartą w kolorze ekranu blokady, bez podglądu czatu (Android 13 i nowszy).
+- Od wersji 1.3.6 powiadomienie o rozmowie ma przyciski „Odbierz” i „Odrzuć”. „Odbierz” otwiera WAka, a przy włączonej blokadzie najpierw prosi o odblokowanie.
+- Od wersji 1.3.6 w trakcie rozmowy jest przycisk „Głośnik”. Po rozmowie dźwięk wraca do poprzedniego ustawienia.
+- Od wersji 1.3.6 „Zastosuj zmiany” w Hubie nie znika, dopóki strona naprawdę się nie przeładuje, a raport zapisuje, kiedy i dlaczego telefon odmówił mikrofonu lub kamery (bez nazw i treści).
 - Notatki do czatów, własne motywy i ikonki, płynne przejścia, mniejsze wpisy o połączeniach.
 - Wiadomości od firm pokazują nazwę firmy. Jednorazowe kody WhatsApp pokazuje tylko na głównym telefonie, więc w WAku ich nie widać.
 
@@ -18,4 +21,4 @@ Najnowszy WAk: nieoficjalna aplikacja na Androida, która otwiera WhatsApp Web i
 
 Wymaga telefonu z procesorem ARM 64-bit.
 
-**Jeszcze niepotwierdzone na prawdziwym telefonie:** okno przychodzącej rozmowy i nowy panel naklejek. Reszta była sprawdzana testami kodu i na emulatorach Androida 14–16, a część także na telefonie autora.
+**Jeszcze niepotwierdzone na prawdziwym telefonie:** przyciski „Odbierz” i „Odrzuć” w powiadomieniu, przełącznik głośnika oraz włączanie kamery w trakcie rozmowy. Reszta była sprawdzana testami kodu i na emulatorach Androida 14–16, a część także na telefonie autora.
