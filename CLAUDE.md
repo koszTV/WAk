@@ -195,7 +195,7 @@ Po starcie strony menu WhatsAppa jest już w kodzie strony, ale przez 300–400 
 ### 7.12 Zaznaczanie wiadomości (naprawione, potwierdzone na telefonie 30.12.2026)
 
 - Kwadraciki były ucięte z lewej, bo `syncSelectionGutters` w `modal-fix.js` szukał klas `message-in`/`message-out`, których telefon nie ma. Teraz wystarcza `data-id`. Test: `scripts/test-mobile-ui.mjs`.
-- Przy usuwaniu WhatsApp sam przesuwa wiersz o 40 px, więc wiersz dostaje `data-wak-mod-selrow="2"` i zwęża się z prawej (do potwierdzenia na telefonie).
+- Przy usuwaniu WhatsApp sam przesuwa wiersz o 40 px, więc wiersz dostaje `data-wak-mod-selrow="2"` i zwęża się z prawej (potwierdzone na telefonie 30.12.2026).
 - Wstecz zamykał czat zamiast zaznaczania. Teraz naciska „Anuluj wybór”. Test: `scripts/test-dialog-choices.mjs`.
 
 ### 7.7 Do obserwowania

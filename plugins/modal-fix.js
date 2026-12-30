@@ -485,6 +485,7 @@
       }
 
       html.wak-v62.wak-mod-on [data-wak-mod-selbar="1"] [data-wak-mod-selcnt="1"] {
+        line-height: 1.5 !important; /* przy 1 ucinało dół litery y */
         flex: 1 1 auto !important;
         min-width: 0 !important;
         white-space: nowrap !important;
