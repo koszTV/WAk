@@ -1,6 +1,6 @@
 # CLAUDE.md: kontekst pracy nad WAkiem
 
-Stan na 30.12.2026, wersja skryptów z rewizji `567e397`. Ten plik jest dla każdego, kto przejmuje pracę (Claude albo człowiek). Po większej zmianie popraw rozdziały 1, 7 i 8.
+Stan na 30.12.2026, wersja skryptów z gałęzi `wak-packs`. Ten plik jest dla każdego, kto przejmuje pracę (Claude albo człowiek). Po większej zmianie popraw rozdziały 1, 7 i 8.
 
 WAk to nieoficjalna aplikacja na Androida (Kotlin + WebView), która otwiera WhatsApp Web i dokłada do niego skrypty JS: układ na telefon, motywy, powiadomienia, głosówki, notatki. Szczegóły techniczne kolejnych wersji są w `README.md`.
 
@@ -13,7 +13,7 @@ WAk to nieoficjalna aplikacja na Androida (Kotlin + WebView), która otwiera Wha
 | Gałąź robocza | `feature/wak-hub-v1.1` (PR #1 do `main`, otwarty) |
 | `main` | `d99dfd1`, stary kod, nie ruszać |
 | APK | 1.3.6, `versionCode` 33, `applicationId` `com.wak.app`, minSdk 26, w Releases |
-| Paczka skryptów | rewizja `567e397`, 33 pliki, `minApk` 25, gałąź `wak-packs` |
+| Paczka skryptów | rewizja: patrz `pack.json`, 33 pliki, `minApk` 25, gałąź `wak-packs` |
 | Theme Studio | 4.3 |
 | Kotlin | wszystko wydane w 1.3.6. Następny APK wydajemy dopiero na znak właściciela |
 | iPhone | wersja próbna `ios-v0.2.0` w Releases, sprawdzona tylko w symulatorze |
@@ -71,7 +71,7 @@ Testy (Node i Chromium, ewentualnie `CHROMIUM_BIN`; bez instalowania paczek npm)
 ok=0; bad=0
 for f in scripts/test-*.mjs scripts/validate-plugins.mjs; do
   if node "$f" >/tmp/o.txt 2>&1; then ok=$((ok+1)); else bad=$((bad+1)); echo "FAIL $f"; tail -15 /tmp/o.txt; fi
-done; echo "ok=$ok bad=$bad"   # ostatnio ok=33 bad=0
+done; echo "ok=$ok bad=$bad"   # ostatnio ok=35 bad=0
 ```
 
 - Nowy test dopisz też do `.github/workflows/build.yml`.
@@ -171,7 +171,7 @@ Okno rozmowy WhatsAppa da się przeciągać. Po naciśnięciu przycisku palcem `
 - Przełącznik głośnika: `CallSpeaker` (Kotlin), przycisk `#wak-call-speaker` w `call-buttons.js`. Próba: `speakerInACall`, ale emulator ma tylko głośnik, bez słuchawki przy uchu.
 - Niesprawdzone na telefonie: odbieranie przy zgaszonym ekranie, przy blokadzie WAka i po zamknięciu okna (strona ładuje się wtedy od nowa), oraz czy o jednej rozmowie nie ma dwóch powiadomień.
 
-### 7.8 Spinacz nie otwierał menu przy otwartej klawiaturze (naprawione w kodzie, do potwierdzenia na telefonie)
+### 7.8 Spinacz nie otwierał menu przy otwartej klawiaturze (naprawione, potwierdzone na telefonie 30.12.2026)
 
 Dwie przyczyny, obie zmierzone na telefonie. WhatsApp zamyka to menu, gdy zmienia się wysokość strony (jak w 7.4, ale w `WAWebUim` zgłasza je jako **pusty element**), oraz przy każdym przewinięciu poza nim, a schowana klawiatura przesuwa rozmowę.
 
@@ -179,19 +179,19 @@ Dwie przyczyny, obie zmierzone na telefonie. WhatsApp zamyka to menu, gdy zmieni
 - Przewinięcie rozmowy do 600 ms po zmianie wysokości nie dociera do strony, gdy menu spinacza jest otwarte.
 - Test: `scripts/test-attach-keyboard.mjs` (stara wersja przez `MOBILE_PLUGIN`).
 
-### 7.9 Zgniecione kółka wyboru w oknach (naprawione w kodzie, do potwierdzenia na telefonie)
+### 7.9 Zgniecione kółka wyboru w oknach (naprawione, potwierdzone na telefonie 30.12.2026)
 
-`min-width:0` dla wszystkich `div` w oknach robiło z kółek kreski 4×22 px. Działa reguła z `modal-fix.js` (ten dodatek usuwa style okien innych skryptów, więc poprawka w samym mobile-view nic nie dała). Test: `scripts/test-dialog-choices.mjs` (stara wersja przez `MODAL_PLUGIN`).
+`min-width:0` dla wszystkich `div` w oknach robiło z kółek kreski 4×22 px. Działa reguła z `modal-fix.js` (ten dodatek usuwa style okien innych skryptów, więc poprawka w samym mobile-view nic nie dała). Wyjątek obejmuje też kropkę w środku kółka. Test: `scripts/test-dialog-choices.mjs` (stara wersja przez `MODAL_PLUGIN`).
 
-### 7.10 Wstecz przy otwartym menu ⋮ zamykał też czat (naprawione w kodzie, do potwierdzenia na telefonie)
+### 7.10 Wstecz przy otwartym menu ⋮ zamykał też czat (naprawione, potwierdzone na telefonie 30.12.2026)
 
 Escape wysłany na `document` zamyka w WhatsAppie i menu, i czat. Trzeba go wysłać w pozycję menu: `pressEscape` (`window.__wakEscape`) w `mobile-view-v68.js`. Sprawdzone na telefonie skryptem próbnym. Test: `scripts/test-attach-keyboard.mjs` (`MENU_PLUGIN`, `MOBILE_PLUGIN`).
 
-### 7.11 Pierwsza opcja z menu wiadomości po starcie: „Nie udało się otworzyć opcji” (naprawione w kodzie, do potwierdzenia na telefonie)
+### 7.11 Pierwsza opcja z menu wiadomości po starcie: „Nie udało się otworzyć opcji” (naprawione, potwierdzone na telefonie 30.12.2026)
 
 Po starcie strony menu WhatsAppa jest już w kodzie strony, ale przez 300–400 ms ma rozmiar 0. WAk czekał 220 ms i otwierał je drugi raz, co zamykało pierwsze. `menuOnItsWay` w `msg-actions.js` każe poczekać (najwyżej 1,3 s). Test: `scripts/test-slow-menu.mjs` (stara wersja przez `MSG_PLUGIN`).
 
-### 7.12 Zaznaczanie wiadomości (naprawione w kodzie, do potwierdzenia na telefonie)
+### 7.12 Zaznaczanie wiadomości (naprawione, potwierdzone na telefonie 30.12.2026)
 
 - Kwadraciki były ucięte z lewej, bo `syncSelectionGutters` w `modal-fix.js` szukał klas `message-in`/`message-out`, których telefon nie ma. Teraz wystarcza `data-id`. Test: `scripts/test-mobile-ui.mjs`.
 - Wstecz zamykał czat zamiast zaznaczania. Teraz naciska „Anuluj wybór”. Test: `scripts/test-dialog-choices.mjs`.

@@ -289,7 +289,7 @@
         box-sizing: border-box !important;
       }
 
-      html.wak-v62.wak-mod-on [data-wak-mod-popup="1"] div:not(:where(:has(> :is(input[type="radio"], input[type="checkbox"], [role="radio"], [role="checkbox"], [role="switch"])) > div, :is(input[type="radio"], input[type="checkbox"], [role="radio"], [role="checkbox"], [role="switch"]) div)), /* kółka wyboru mają tylko najmniejszą szerokość */
+      html.wak-v62.wak-mod-on [data-wak-mod-popup="1"] div:not(:where(:has(> :is(input[type="radio"], input[type="checkbox"], [role="radio"], [role="checkbox"], [role="switch"])) > div, :has(> :is(input[type="radio"], input[type="checkbox"], [role="radio"], [role="checkbox"], [role="switch"])) > div > div:empty, :is(input[type="radio"], input[type="checkbox"], [role="radio"], [role="checkbox"], [role="switch"]) div)), /* kółka wyboru mają tylko najmniejszą szerokość */
       html.wak-v62.wak-mod-on [data-wak-mod-popup="1"] section,
       html.wak-v62.wak-mod-on [data-wak-mod-popup="1"] header,
       html.wak-v62.wak-mod-on [data-wak-mod-popup="1"] footer,
