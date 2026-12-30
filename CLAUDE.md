@@ -1,6 +1,6 @@
 # CLAUDE.md: kontekst pracy nad WAkiem
 
-Stan na 30.12.2026, wersja skryptów z rewizji `9e0c877`. Ten plik jest dla każdego, kto przejmuje pracę (Claude albo człowiek). Po większej zmianie popraw rozdziały 1, 7 i 8.
+Stan na 30.12.2026, wersja skryptów z rewizji `567e397`. Ten plik jest dla każdego, kto przejmuje pracę (Claude albo człowiek). Po większej zmianie popraw rozdziały 1, 7 i 8.
 
 WAk to nieoficjalna aplikacja na Androida (Kotlin + WebView), która otwiera WhatsApp Web i dokłada do niego skrypty JS: układ na telefon, motywy, powiadomienia, głosówki, notatki. Szczegóły techniczne kolejnych wersji są w `README.md`.
 
@@ -12,10 +12,10 @@ WAk to nieoficjalna aplikacja na Androida (Kotlin + WebView), która otwiera Wha
 |---|---|
 | Gałąź robocza | `feature/wak-hub-v1.1` (PR #1 do `main`, otwarty) |
 | `main` | `d99dfd1`, stary kod, nie ruszać |
-| APK | 1.3.5, `versionCode` 32, `applicationId` `com.wak.app`, minSdk 26, w Releases |
-| Paczka skryptów | rewizja `9e0c877`, 33 pliki, `minApk` 25, gałąź `wak-packs` |
+| APK | 1.3.6, `versionCode` 33, `applicationId` `com.wak.app`, minSdk 26, w Releases |
+| Paczka skryptów | rewizja `567e397`, 33 pliki, `minApk` 25, gałąź `wak-packs` |
 | Theme Studio | 4.3 |
-| Kotlin | na gałęzi są zmiany czekające na następny APK (rozdział 7.6). APK wydajemy dopiero na znak właściciela |
+| Kotlin | wszystko wydane w 1.3.6. Następny APK wydajemy dopiero na znak właściciela |
 | iPhone | wersja próbna `ios-v0.2.0` w Releases, sprawdzona tylko w symulatorze |
 
 ## 2. Zasady właściciela
@@ -155,23 +155,26 @@ Klawiatura zmienia wysokość strony, a WhatsApp zamyka wtedy okienka z ustawien
 - `keepPanelOnResize` w `media-emoji-fix.js` wyłącza to ustawienie tylko temu panelowi, a kursor idzie prosto do wyszukiwarki. Gdy strona zmieni budowę, wraca stara droga przez ukryte pole.
 - Test: `scripts/test-panel.mjs`, układ `metrics`, część z `KEYBOARD`.
 
-### 7.5 Odrzuć, Odbierz i Rozłącz nie działały (naprawione i wydane, sposób sprawdzony na telefonie 30.12.2026, ostateczna wersja czeka na potwierdzenie)
+### 7.5 Odrzuć, Odbierz i Rozłącz nie działały (naprawione, potwierdzone na telefonie 30.12.2026)
 
 Okno rozmowy WhatsAppa da się przeciągać. Po naciśnięciu przycisku palcem `mouseup` trafia w inny element (`div`), więc przeglądarka nie wysyła `click` do przycisku. Myszą na komputerze tego nie widać.
 
 - `call-buttons.js`: gdy po prawdziwym dotknięciu przycisku w `[data-wak-call-root]` kliknięcie nie dojdzie w 160 ms, dodatek dosyła je raz. Sam z siebie niczego nie naciska. Test: `scripts/test-call-window.mjs` (stara wersja przez `CALL_PLUGIN`).
-- Dźwięk rozmowy idzie głośniczkiem przy uchu. Przełącznik na głośnik czeka na następny APK (7.6).
+- Dźwięk rozmowy idzie głośniczkiem przy uchu. Przełącznik na głośnik jest od 1.3.6.
 
-### 7.6 Czeka na następny APK (Kotlin, na gałęzi)
+### 7.6 Wydane w APK 1.3.6 (odbieranie, odrzucanie, głośnik i kamera w rozmowie potwierdzone na telefonie 30.12.2026)
 
 - Hub: `RunningPage` pamięta, z czym strona naprawdę ruszyła, więc „Zastosuj zmiany” zostaje po „Pozostań na tej stronie”. Próba na emulatorze: `storeOfAddons`.
 - Odmowy mikrofonu i kamery zapisuje `CaptureLog` (część MIKROFON I KAMERA w raporcie). Odmowy widziane przez stronę zapisuje `call-camera.js` i działają już teraz, bez nowego APK.
 
 - „Odbierz” i „Odrzuć” w powiadomieniu o rozmowie. `watchCalls` w `wak-notifications-v3.js` zgłasza dzwoniącą rozmowę po jej identyfikatorze, a `call` naciska przycisk WhatsAppa tylko w tej rozmowie. Aplikacja włącza to, zamieniając `const nativeCalls = false;` na `true`, więc starszy APK działa po staremu. „Odbierz” wymaga jednorazowego klucza (`offerAnswer`/`takeAnswer`), bo `MainActivity` mogą otworzyć inne aplikacje. Próba na emulatorze: `buttonsOfACall`.
 - Przełącznik głośnika: `CallSpeaker` (Kotlin), przycisk `#wak-call-speaker` w `call-buttons.js`. Próba: `speakerInACall`, ale emulator ma tylko głośnik, bez słuchawki przy uchu.
-- Po wydaniu sprawdź na telefonie: czy słychać głośnik i czy dźwięk wraca do ucha, odbieranie przy zgaszonym ekranie, przy blokadzie WAka i po zamknięciu okna (strona ładuje się wtedy od nowa), oraz czy o jednej rozmowie nie ma dwóch powiadomień.
+- Niesprawdzone na telefonie: odbieranie przy zgaszonym ekranie, przy blokadzie WAka i po zamknięciu okna (strona ładuje się wtedy od nowa), oraz czy o jednej rozmowie nie ma dwóch powiadomień.
 
 ### 7.7 Do obserwowania
+
+- Czy głośnik nie zrywa rozmowy. Raz na trzy włączenia rozmowa skończyła się 0,8 s po dotknięciu głośnika, bez drugiego dotknięcia. WAk się nie zamknął. Nie wiadomo, czy rozłączyła się druga strona. Zapis dźwięku: `adb shell dumpsys audio` (`setCommunicationDevice`, `rec stop`). Przy połączonym zegarku WebView wybiera do rozmowy zegarek.
+- Odmowa mikrofonu i kamery zdarzyła się raz także na emulatorze (Android 15, `cameraInACall`), a potem 60 na 60 prób przeszło. `phone-test.sh` wypisuje teraz przy takim błędzie dziennik systemu.
 
 - Mikrofon albo kamera czasem odmawiają zaraz po ponownym otwarciu WAka. Przyczyna nieznana, czekamy na raport. Trop niesprawdzony: przerwane pytanie Androida wraca puste i `mediaPermissionLauncher` traktuje je jak zgodę (w zapisie „pytanie-przerwane”).
 - Karta w ostatnich aplikacjach jest szara zamiast granatowej, gdy inna aplikacja otworzy się wprost nad WAkiem. To celowe: nie ma czasu zasłonić czatu, więc zdjęcie jest zabronione.
@@ -190,11 +193,10 @@ Okno rozmowy WhatsAppa da się przeciągać. Po naciśnięciu przycisku palcem `
 
 **Teraz**
 
-1. Zmiany z 7.6 są gotowe i sprawdzone na emulatorach. APK wychodzi dopiero na znak właściciela.
+1. Wyjaśnić, czy głośnik zrywa rozmowę (7.7).
 
 **Do sprawdzenia na telefonie**
 
-- włączanie kamery w trakcie rozmowy,
 - powiadomienia od firm,
 - wersja na prawdziwym iPhonie.
 
