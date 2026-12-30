@@ -139,6 +139,8 @@ Pomiar z telefonu: przy otwarciu do końca było 0 px, a 0,8 s później doszły
 - Poprawiane są też odjazdy poniżej 60 px, ale nie miejsce, które użytkownik sam wybrał (`rest`).
 - Nadal nie rusza widoku przy nieprzeczytanych i odpuszcza po 10 poprawkach w 4 s. Test: `scripts/test-chat-end.mjs`.
 
+- Przejście do starszej wiadomości (galeria, wyszukiwarka) z końca czatu było cofane. `watchJumps` w `mobile-view-v68.js` opakowuje `WAWebCmd.Cmd.openChatAt` i odpuszcza koniec na 5 s.
+
 W razie problemów sprawdź też inne miejsca, które przewijają czat: `scrollChatIfNearBottom` (mobile-view) oraz `keepBottom` i `keepPlace` (theme-studio).
 
 ### 7.3 Czatu z naklejkami na końcu nie dało się przewinąć w górę (naprawione w edytorze 4.2, potwierdzone na telefonie 29.12.2026)

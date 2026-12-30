@@ -5317,7 +5317,7 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
   if (window.__wakStayAtEnd || location.protocol === "https:" && location.hostname !== "web.whatsapp.com") return;
   window.__wakStayAtEnd = true;
   const NEAR = 60, now = () => performance.now();
-  let box = null, main = null, stick = null, rest = 0, hand = -1e9, down = false, scrolledAt = 0, fixes = [], frame = 0, sizes = null;
+  let box = null, main = null, stick = null, rest = 0, hand = -1e9, down = false, scrolledAt = 0, fixes = [], frame = 0, sizes = null, away = 0;
   function findBox() {
     const here = document.getElementById("main");
     if (here !== main) { main = here; box = null; }
@@ -5343,6 +5343,7 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
     frame = 0;
     if (!document.documentElement.classList.contains("wak-mode-chat") || !findBox() || box.clientHeight < 100 || !box.querySelector('[role="row"], [data-id]')) return;
     const far = left();
+    if (now() < away) { stick = false; rest = far; return; }
     // „rest” to odstęp od końca, który zostawił użytkownik. Mały odjazd strony też poprawiamy, ale nie jego własny.
     if (down || now() - hand < 1200 || stick === null) { stick = far <= NEAR; rest = far; return; }
     if (far <= NEAR && (!stick || far <= rest + 2)) { stick = true; rest = far; return; }
@@ -5354,6 +5355,19 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
     box.scrollTop = box.scrollHeight;
   }
   function soon() { frame ||= requestAnimationFrame(judge); }
+  /** Przejście do wybranej wiadomości (wyszukiwarka, galeria czatu) to nie ucieczka widoku. Starsze wiadomości mogą się przy tym chwilę wczytywać. */
+  let tries = 0;
+  const watchJumps = () => {
+    let cmd = null;
+    try { cmd = window.require?.("WAWebCmd")?.Cmd; } catch (_) {}
+    const real = cmd?.openChatAt;
+    if (typeof real !== "function") { if (++tries < 40) setTimeout(watchJumps, 1500); return; }
+    cmd.openChatAt = function (to) {
+      if (to?.msgContext) { away = now() + 5000; stick = false; }
+      return real.apply(this, arguments);
+    };
+  };
+  watchJumps();
   const inChat = e => e.target instanceof Element && e.target.closest("#main") && !e.target.closest('#main footer, [data-wak-emoji-panel="1"], .wak-emoji-panel');
   window.addEventListener("touchstart", e => { if (inChat(e)) { down = true; hand = now(); } }, { capture: true, passive: true });
   for (const n of ["touchend", "touchcancel"]) window.addEventListener(n, () => { if (down) { down = false; hand = now(); soon(); } }, { capture: true, passive: true });
@@ -5369,7 +5383,7 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
   // „Wyślij” i klawisz Enter prowadzą na koniec, jak w WhatsAppie.
   window.addEventListener("click", e => {
     const btn = e.target instanceof Element && e.target.closest('#main footer button, #main footer [role="button"]');
-    if (btn && (/wyślij|\bsend\b/i.test((btn.getAttribute("aria-label") || "") + " " + (btn.title || "")) || btn.querySelector('[data-icon*="send"]')) && findBox()) { stick = true; hand = -1e9; fixes = []; soon(); }
+    if (btn && (/wyślij|\bsend\b/i.test((btn.getAttribute("aria-label") || "") + " " + (btn.title || "")) || btn.querySelector('[data-icon*="send"]')) && findBox()) { stick = true; hand = -1e9; away = 0; fixes = []; soon(); }
   }, true);
   new MutationObserver(list => {
     if (!list.some(m => m.addedNodes.length || m.removedNodes.length)) return;
