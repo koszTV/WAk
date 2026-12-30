@@ -6,7 +6,7 @@
   if (window.__wakStickerBar) return;
   window.__wakStickerBar = true;
 
-  const FILE = "sticker-bar.js", BTN = "wak-stk-btn", MAX = 60, root = document.documentElement;
+  const FILE = "sticker-bar.js", BTN = "wak-stk-btn", MAX = 200, SHORT = "data-wak-stk-short", root = document.documentElement;
   const toast = text => { try { window.WAk?.toast?.(text); } catch (_) {} };
   const load = name => { try { return window.require?.(name) || null; } catch (_) { return null; } };
   const plainOf = m => typeof m === "function" ? m : m?.default;
@@ -25,7 +25,8 @@
   }
   function message(el) {
     const id = el?.closest?.("[data-id]")?.getAttribute("data-id") || el?.querySelector?.("[data-id]")?.getAttribute("data-id");
-    const msg = id && load("WAWebCollections")?.Msg?.get?.(id);
+    // Na telefonie data-id to sam koniec klucza, więc druga droga szuka w otwartej rozmowie.
+    const msg = id && (load("WAWebCollections")?.Msg?.get?.(id) || activeChat()?.msgs?.getModelsArray?.().find(m => m?.id?.id === id));
     return msg?.type === "sticker" && msg.filehash ? msg : null;
   }
   // Pozycja w menu wiadomości (msg-actions).
@@ -33,11 +34,11 @@
     const msg = message(el), act = msg && load("WAWebFavoriteStickerAction"), all = msg && favorites();
     if (!act || !all) return null;
     const own = all.get(msg.filehash);
-    if (own) return typeof act.removeStickerFromFavorites !== "function" ? null : { ico: "sticker", label: "Odepnij naklejkę", run: () => { act.removeStickerFromFavorites(own.sticker); toast("Odpięta z ulubionych naklejek"); soon(); } };
+    if (own) return typeof act.removeStickerFromFavorites !== "function" ? null : { ico: "sticker", label: "Usuń z ulubionych naklejek", run: () => { act.removeStickerFromFavorites(own.sticker); toast("Usunięta z ulubionych naklejek"); soon(); } };
     if (typeof act.addStickerMsgsToFavorites !== "function") return null;
-    return { ico: "sticker", label: "Przypnij naklejkę", run: () => {
+    return { ico: "sticker", label: "Dodaj do ulubionych naklejek", run: () => {
       act.addStickerMsgsToFavorites([msg]);
-      setTimeout(() => { toast(all.get(msg.filehash) ? "Przypięta. Pasek otwiera przycisk z naklejką przy polu pisania" : "WhatsApp nie pozwolił dodać tej naklejki"); soon(); }, 1500);
+      setTimeout(() => { toast(all.get(msg.filehash) ? "Dodana. Pasek otwiera przycisk z naklejką przy polu pisania" : "WhatsApp nie pozwolił dodać tej naklejki"); soon(); }, 1500);
     } };
   };
 
@@ -51,10 +52,22 @@
   const style = document.createElement("style");
   style.textContent = `#${BTN}{position:absolute;z-index:3;width:40px;height:40px;margin:0;padding:8px;border:0;border-radius:50%;background:transparent;color:#aebac1;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
     #${BTN}[hidden]{display:none !important}#${BTN} svg{width:24px;height:24px;display:block;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+    [${SHORT}]{font-size:0 !important}[${SHORT}]::after{content:"Wiadomość";font-size:var(--wak-stk-size)}
     #${BTN}:active{opacity:.6}#${BTN}[aria-expanded="true"]{background:rgba(125,211,252,.18)}`;
   (document.head || root).append(style);
   const field = () => document.querySelector('#main footer div[contenteditable="true"], #main footer [role="textbox"]');
   const textOf = box => String(box?.innerText || box?.textContent || "").replace(/[\u200b-\u200d\ufeff]/g, "").replace(/\s+/g, " ").trim();
+  /** Na wąskim ekranie napis „Wpisz wiadomość” wchodziłby pod przycisk, więc skraca się do „Wiadomość”. */
+  function shorten(footer, end) {
+    if (footer.querySelector(`[${SHORT}]`)) return;
+    const hint = Array.from(footer.querySelectorAll("div, span")).find(el => !el.children.length && /^(wpisz wiadomość|type a message)$/i.test(el.textContent.trim()));
+    if (!hint) return;
+    const range = document.createRange();
+    range.selectNodeContents(hint);
+    if (range.getBoundingClientRect().right <= end) return;
+    hint.style.setProperty("--wak-stk-size", getComputedStyle(hint).fontSize);
+    hint.setAttribute(SHORT, "");
+  }
   /** Stoi nad pustym końcem pola, na lewo od „Szablonów”. Gdy piszesz albo brakuje miejsca, znika. */
   function button() {
     const box = field(), footer = box?.closest("footer");
@@ -72,7 +85,7 @@
     }
     const b = box.getBoundingClientRect(), text = textOf(box), empty = !text || /^(wpisz wiadomość|type a message)$/i.test(text);
     let near = null, edge = Infinity;
-    if (empty && b.width > 190) {
+    if (empty && b.width > 165) {
       const quick = document.getElementById("wak-tpl-btn"), q = quick && !quick.hidden && quick.getBoundingClientRect();
       for (const el of footer.querySelectorAll('button, [role="button"]')) {
         const r = el === btn || el === quick ? null : el.getBoundingClientRect();
@@ -82,6 +95,7 @@
     }
     if (!near) { if (!btn.hidden) btn.hidden = true; if (!empty) closeBar(); return; }
     if (btn.hidden) btn.hidden = false;
+    shorten(footer, edge - 44);
     const base = (btn.offsetParent || root).getBoundingClientRect();
     const place = { left: Math.round(edge - 42 - base.left) + "px", bottom: Math.round(base.bottom - near.bottom + (near.height - 40) / 2) + "px" };
     for (const k in place) if (btn.style[k] !== place[k]) btn.style[k] = place[k];
@@ -134,24 +148,29 @@
   function fill() {
     const mine = bar, list = stickers();
     urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
-    if (!list.length) { mine.row.replaceChildren(make("p", { class: "note" }, favorites() ? "Nie masz jeszcze ulubionych naklejek. Przytrzymaj naklejkę w rozmowie i wybierz „Przypnij naklejkę”." : "WhatsApp zmienił budowę i pasek na razie nie działa.")); return; }
+    if (!list.length) { mine.row.replaceChildren(make("p", { class: "note" }, favorites() ? "Nie masz jeszcze ulubionych naklejek. Przytrzymaj naklejkę w rozmowie i wybierz „Dodaj do ulubionych naklejek”." : "WhatsApp zmienił budowę i pasek na razie nie działa.")); return; }
     const tiles = list.map(s => make("button", { type: "button", class: "one", "aria-label": "Wyślij naklejkę", onclick: () => send(s) }));
     mine.row.replaceChildren(...tiles);
-    // Po trzy naraz, najpierw te widoczne.
-    let next = 0;
+    // Po trzy naraz i tylko te na ekranie i tuż za nim. Reszta przy przewijaniu.
+    let next = 0, going = 0;
+    const need = () => Math.ceil((mine.row.scrollLeft + mine.row.clientWidth * 2) / 72);
     const step = async () => {
-      while (bar === mine && next < list.length) {
+      going++;
+      while (bar === mine && next < Math.min(list.length, need())) {
         const i = next++;
         let blob = null;
         try { blob = await picture(list[i]); } catch (_) {}
-        if (bar !== mine || !tiles[i].isConnected) return;
+        if (bar !== mine || !tiles[i].isConnected) break;
         if (!blob) { tiles[i].remove(); continue; }
         const url = URL.createObjectURL(blob);
         urls.push(url);
         tiles[i].replaceChildren(make("img", { src: url, alt: "" }));
       }
+      going--;
     };
-    for (let i = 0; i < 3; i++) step();
+    const fetchMore = () => { while (going < 3 && next < Math.min(list.length, need())) step(); };
+    mine.row.onscroll = fetchMore;
+    fetchMore();
   }
   function send(sticker) {
     if (!bar || performance.now() - sentAt < 700) return; // podwójne dotknięcie wysyła raz

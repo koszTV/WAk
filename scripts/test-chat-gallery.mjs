@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { pageTest } from './page-test.mjs';
 
 // Everything from one chat, by month. Reads only, never shows view-once messages, leads back to the message.
-const source = readFileSync(new URL('../plugins/chat-gallery.js', import.meta.url), 'utf8');
+const source = readFileSync(process.env.GALLERY_PLUGIN || new URL('../plugins/chat-gallery.js', import.meta.url), 'utf8');
 assert.ok(!/fetch\(|XMLHttpRequest|sendBeacon|WebSocket|localStorage|innerHTML/.test(source));
 pageTest({
   name: 'Chat gallery: pictures, voice, links and files by month, older ones on demand, preview, way back to the message.',
@@ -23,12 +23,12 @@ pageTest({
     WAWebCmd: { Cmd: { openChatAt: async o => jumps.push(o) } }, WAWebChatMessageSearch: { getSearchContext: o => ({ key: o.msgKey._serialized }) } };
   window.require = n => { if (!mods[n]) throw Error(n); return mods[n]; };
   document.body.insertAdjacentHTML('beforeend', '<div id="main"><header><span title="Ola">Ola</span><button id="dots">⋮</button></header></div>');
-  $('#dots').onclick = () => { const m = document.createElement('div'); m.setAttribute('role', 'menu'); m.innerHTML = ['Informacje', 'Szukaj', 'Wybierz wiadomości', 'Motyw czatu', 'Zamknij czat'].map(t => '<div role="menuitem"><svg viewBox="0 0 1 1"><path d=""/></svg><span>' + t + '</span></div>').join(''); setTimeout(() => document.body.append(m), 40); };`,
+  $('#dots').onclick = () => { const m = document.createElement('div'); m.setAttribute('role', 'menu'); m.innerHTML = ['Informacje', 'Szukaj', 'Wybierz wiadomości', 'Motyw czatu', 'Zamknij czat'].map(t => '<div role="menuitem"><svg viewBox="0 0 1 1"><title>ic-x</title><path d=""/></svg><span>' + t + '</span></div>').join(''); setTimeout(() => document.body.append(m), 40); };`,
   plugins: [source],
   body: `
   const ui = () => $('#wak-chat-gallery')?.shadowRoot, q = s => ui().querySelector(s), all = s => [...ui().querySelectorAll(s)], tab = async t => { q('[data-tab="' + t + '"]').click(); await wait(400); };
   run(0); $('#dots').click(); await wait(200);
-  const items = [...document.querySelectorAll('[role=menuitem]')].map(e => e.textContent); check(items.join() === 'Informacje,Szukaj,Galeria czatu,Wybierz wiadomości,Motyw czatu,Zamknij czat', 'menu: ' + items);
+  const items = [...document.querySelectorAll('[role=menuitem]')].map(e => e.querySelector('span').textContent); check(items.join() === 'Informacje,Szukaj,Galeria czatu,Wybierz wiadomości,Motyw czatu,Zamknij czat', 'menu: ' + items);
   $('.wak-gal-item').click(); await wait(700); check(ui() && esc === 1 && !$('[role=menu]'), 'does not open from the menu');
   check(all('.pic').length >= 30 && !media.items.filter(m => m.isViewOnce).some(m => q('[data-gid="' + m.id._serialized + '"]')), 'pictures or a view-once one: ' + all('.pic').length);
   check(/^▶ 1:05$/.test(all('.pic')[0].textContent) && /grudzień 2026/i.test(q('h3').textContent), 'duration or month');

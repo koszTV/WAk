@@ -271,19 +271,18 @@
   }
 
   // ------------------------------------------------------------- wejście z menu ⋮ rozmowy
+  // Ikonka w pozycji menu ma ukryty podpis („ic-search”), więc sam tekst nie wystarcza.
+  const nameOf = el => (el.getAttribute("aria-label") || Array.from(el.querySelectorAll("span, div")).find(n => !n.children.length && n.textContent.trim())?.textContent || el.textContent).trim();
   let until = 0;
   const seen = new MutationObserver(put);
   function put() {
     if (performance.now() > until) { seen.disconnect(); return; }
     for (const menu of document.querySelectorAll('[role="menu"], [role="application"], ul')) {
       if (menu.closest("#main, #side") || menu.querySelector("." + ITEM)) continue;
-      const items = Array.from(menu.querySelectorAll('[role="menuitem"], [role="button"], li')).filter(el => /^(szukaj|search)$/i.test(el.textContent.trim()) && !el.querySelector('[role="menuitem"]'));
+      const items = Array.from(menu.querySelectorAll('[role="menuitem"], [role="button"], li')).filter(el => /^(szukaj|search)$/i.test(nameOf(el)) && !el.querySelector('[role="menuitem"]'));
       if (!items.length || menu.querySelectorAll('[role="menuitem"], li').length < 4) continue;
       const like = items[0], own = like.cloneNode(true);
       own.classList.add(ITEM); own.removeAttribute("id"); own.removeAttribute("data-testid");
-      const walk = document.createTreeWalker(own, NodeFilter.SHOW_TEXT);
-      let text = null; while (walk.nextNode()) if (walk.currentNode.nodeValue.trim()) { text ? walk.currentNode.nodeValue = "" : (text = walk.currentNode).nodeValue = "Galeria czatu"; }
-      if (own.hasAttribute("aria-label")) own.setAttribute("aria-label", "Galeria czatu");
       const svg = own.querySelector("svg");
       if (svg) {
         svg.setAttribute("viewBox", "0 0 24 24"); svg.replaceChildren();
@@ -292,6 +291,9 @@
         path.setAttribute("style", "fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round");
         svg.append(path);
       }
+      const walk = document.createTreeWalker(own, NodeFilter.SHOW_TEXT);
+      let text = null; while (walk.nextNode()) if (walk.currentNode.nodeValue.trim()) { text ? walk.currentNode.nodeValue = "" : (text = walk.currentNode).nodeValue = "Galeria czatu"; }
+      if (own.hasAttribute("aria-label")) own.setAttribute("aria-label", "Galeria czatu");
       own.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); if (window.__wakEscape) window.__wakEscape(menu); else menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, which: 27, bubbles: true, cancelable: true })); setTimeout(open, 60); });
       like.after(own);
       seen.disconnect();
