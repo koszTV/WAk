@@ -177,7 +177,7 @@ Dwie przyczyny, obie zmierzone na telefonie. WhatsApp zamyka to menu, gdy zmieni
 
 - `keepAttachOnResize` w `mobile-view-v68.js` wyłącza `dismissOnWindowResize` w `queueMicrotask` po tym, jak menu dostaje kursor. Zegar (`setTimeout`) przegrywał z klawiaturą.
 - Przewinięcie rozmowy do 600 ms po zmianie wysokości nie dociera do strony, gdy menu spinacza jest otwarte.
-- To samo dotyczy menu ⋮ w nagłówku czatu (do potwierdzenia na telefonie).
+- To samo dotyczy menu ⋮ w nagłówku czatu (potwierdzone na telefonie 30.12.2026).
 - Test: `scripts/test-attach-keyboard.mjs` (stara wersja przez `MOBILE_PLUGIN`).
 
 ### 7.9 Zgniecione kółka wyboru w oknach (naprawione, potwierdzone na telefonie 30.12.2026)
