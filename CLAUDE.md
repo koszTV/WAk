@@ -16,7 +16,7 @@ WAk to nieoficjalna aplikacja na Androida (Kotlin + WebView), która otwiera Wha
 | Paczka skryptów | rewizja `9e0c877`, 33 pliki, `minApk` 25, gałąź `wak-packs` |
 | Theme Studio | 4.3 |
 | Kotlin | na gałęzi są zmiany czekające na następny APK (rozdział 7.6). APK wydajemy dopiero na znak właściciela |
-| iPhone | 0.2.0 na gałęzi (w Releases jest starsza `ios-v0.1.0`), sprawdzona tylko w symulatorze |
+| iPhone | wersja próbna `ios-v0.2.0` w Releases, sprawdzona tylko w symulatorze |
 
 ## 2. Zasady właściciela
 
