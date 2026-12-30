@@ -335,7 +335,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && (inputs.ios || inputs.ios_release)
     # Apple silicon runners are often taken for hours; the app for phones is the same.
     runs-on: ${{ inputs.ios_mac || 'macos-26-intel' }}
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -343,10 +343,6 @@ jobs:
           persist-credentials: false
       - name: Build for the simulator
         run: bash scripts/ios-build.sh sim
-      - name: Try it in the simulator
-        env:
-          IOS_TRY: ${{ inputs.ios_try }}
-        run: bash scripts/ios-test.sh
       - name: Build the unsigned file for phones
         run: bash scripts/ios-build.sh phone
       - name: Keep the file
@@ -354,6 +350,11 @@ jobs:
         with:
           name: WAk-iOS
           path: ios/WAk-iOS.ipa
+      - name: Try it in the simulator
+        timeout-minutes: 25
+        env:
+          IOS_TRY: ${{ inputs.ios_try }}
+        run: bash scripts/ios-test.sh
 
   ios-release:
     needs: ios
