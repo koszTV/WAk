@@ -508,6 +508,12 @@
         box-sizing: border-box !important;
         min-width: 0 !important;
       }
+      /* Przy usuwaniu WhatsApp sam przesuwa wiersz o 40 px w prawo i ucina prawą stronę. Wtedy zwężamy go z prawej. */
+      html.wak-v62.wak-mode-chat.wak-mod-sel-open #main [data-wak-mod-selrow="2"] {
+        padding-right: 40px !important;
+        box-sizing: border-box !important;
+        min-width: 0 !important;
+      }
       html.wak-v62.wak-mod-sel-open #main [data-wak-mod-selchk="1"] {
         translate: var(--wak-selection-shift, 0px) 0 !important;
       }
@@ -1097,6 +1103,7 @@
     const rows = new Set();
     const controls = new Set();
     const leftmost = new Map();
+    const movedByPage = row => row.getBoundingClientRect().left - main.getBoundingClientRect().left > 20;
     const selectors = 'input[type="checkbox"], [role="checkbox"], [data-icon*="checkbox" i]';
     for (const candidate of main.querySelectorAll(selectors)) {
       if (bar.contains(candidate)) continue;
@@ -1130,7 +1137,8 @@
       if (!rows.has(row)) row.removeAttribute("data-wak-mod-selrow");
     }
     for (const row of rows) {
-      if (row.getAttribute("data-wak-mod-selrow") !== "1") row.setAttribute("data-wak-mod-selrow", "1");
+      const kind = movedByPage(row) ? "2" : "1";
+      if (row.getAttribute("data-wak-mod-selrow") !== kind) row.setAttribute("data-wak-mod-selrow", kind);
     }
     for (const [control] of selectionOffsets) {
       if (controls.has(control)) continue;
@@ -1145,7 +1153,7 @@
       const old = selectionOffsets.get(control) || 0;
       const base = r.left - old;
       const row = control.closest('[role="row"]') || control.closest('[data-id]');
-      const left = Math.max(0, row.getBoundingClientRect().left) + 8;
+      const left = (movedByPage(row) ? 0 : Math.max(0, row.getBoundingClientRect().left)) + 8;
       const shift = Math.min(80, Math.max(0, Math.ceil(left - base)));
       if (old !== shift || !selectionOffsets.has(control)) {
         control.style.setProperty("--wak-selection-shift", shift + "px");

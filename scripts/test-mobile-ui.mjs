@@ -62,6 +62,11 @@ for(const width of [320,392,480]) {
  check(c1.getBoundingClientRect().left===prev,'shift accumulated');
  check(!document.getElementById('poll-input').hasAttribute('data-wak-mod-selchk'),'poll modified');
 }
+// Deleting, measured on the phone: the page itself moves the row 40 px to the right, so its right side left the screen.
+const r3=document.getElementById('r3'), b3=r3.querySelector('.bubble'), c3=document.getElementById('check3'); r3.style.cssText='left:40px'; c3.style.left='-18px'; b3.style.cssText='width:120px;margin-left:auto'; main.style.width='392px';
+syncSelectionGutters(main,bar,392); syncSelectionGutters(main,bar,392);
+check(b3.getBoundingClientRect().right<=392,'message cut on the right while deleting: '+b3.getBoundingClientRect().right); check(c3.getBoundingClientRect().left>=8&&c3.getBoundingClientRect().left<40,'checkbox while deleting');
+r3.style.cssText=''; syncSelectionGutters(main,bar,392); check(r3.getAttribute('data-wak-mod-selrow')==='1'&&c3.getBoundingClientRect().left>=8,'choosing after deleting'); main.style.width='480px';
 c1.click();check(clicked===1,'native handler lost');
 c2.remove();syncSelectionGutters(main,bar,480);
 check(!document.getElementById('r2').hasAttribute('data-wak-mod-selrow'),'stale gutter');
