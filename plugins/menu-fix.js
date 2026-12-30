@@ -838,9 +838,10 @@
     const prev = window.__wakHandleBack;
     const wrapped = function () {
       cleanupClosedCards();
-      const hasOpen = Array.from(activeCards).some(c => c && c.isConnected && getMenuItems(c).length >= 2);
-      if (hasOpen) {
-        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+      const open = Array.from(activeCards).find(c => c && c.isConnected && getMenuItems(c).length >= 2);
+      if (open) {
+        if (window.__wakEscape) window.__wakEscape(open);
+        else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
         setTimeout(cleanupClosedCards, 120);
         return true;
       }

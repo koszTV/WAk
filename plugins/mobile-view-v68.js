@@ -4979,6 +4979,14 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
    }));
  }, true);
 
+ // Escape wysłany na cały dokument zamyka w WhatsAppie i menu, i czat. Ma trafić w menu, tak jak na komputerze.
+ function pressEscape(menu) {
+   const now = document.activeElement, item = menu?.isConnected && menu.querySelector('[role="menuitem"], button, [tabindex]');
+   const inside = now && now !== document.body && !now.closest("#main, #side");
+   (inside ? now : item || document).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+ }
+ window.__wakEscape = pressEscape;
+
  // === GEST / PRZYCISK WSTECZ Z ANDROIDA ===
  window.__wakHandleBack = () => {
    if (activeMediaEditorEl && isElActuallyVisible(activeMediaEditorEl)) {
@@ -4987,7 +4995,7 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
      );
      clearMediaEditorMarks();
      if (closeMediaBtn) (closeMediaBtn.closest('button, [role="button"]') || closeMediaBtn).click();
-     else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+     else pressEscape();
      return true;
    }
 
@@ -4995,32 +5003,32 @@ header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-
    if (openModal) {
      const cancelBtn = openModal.querySelector('[data-icon="x"], [aria-label="Zamknij"], [aria-label="Close"], [aria-label="Anuluj"], [aria-label="Cancel"]');
      if (cancelBtn) (cancelBtn.closest('button, [role="button"]') || cancelBtn).click();
-     else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+     else pressEscape();
      return true;
    }
 
    if ((activeCtxMenuEl && isElActuallyVisible(activeCtxMenuEl)) || (activeReactBarEl && isElActuallyVisible(activeReactBarEl))) {
+     pressEscape(activeCtxMenuEl);
      clearCtxMarks();
-     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
      return true;
    }
 
    if (activeAttachEl && isElActuallyVisible(activeAttachEl)) {
+     pressEscape(activeAttachEl);
      clearAttachMarks(true);
-     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
      return true;
    }
 
    const visibleMenu = Array.from(document.querySelectorAll('[role="menu"], [data-animate-dropdown-item="true"], .wak-menu-fit')).find(isElActuallyVisible);
    if (visibleMenu) {
-     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+     pressEscape(visibleMenu);
      return true;
    }
 
    if (activeEmojiEl && isRealEmojiPanel(activeEmojiEl)) {
      if (!closeRealEmojiPanelSafely(false)) {
        clearEmojiMarks(true);
-       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+       pressEscape();
      }
      return true;
    }

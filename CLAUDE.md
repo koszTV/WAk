@@ -181,6 +181,10 @@ Ta sama przyczyna co w 7.4, ale WhatsApp zgłasza to menu w `WAWebUim` jako **pu
 
 `min-width:0` dla wszystkich `div` w oknach robiło z kółek kreski 4×22 px. Przyciski wyboru są teraz wyjęte. Test: `scripts/test-dialog-choices.mjs`.
 
+### 7.10 Wstecz przy otwartym menu ⋮ zamykał też czat (naprawione w kodzie, do potwierdzenia na telefonie)
+
+Escape wysłany na `document` zamyka w WhatsAppie i menu, i czat. Trzeba go wysłać w pozycję menu: `pressEscape` (`window.__wakEscape`) w `mobile-view-v68.js`. Sprawdzone na telefonie skryptem próbnym. Test: `scripts/test-attach-keyboard.mjs` (`MENU_PLUGIN`, `MOBILE_PLUGIN`).
+
 ### 7.7 Do obserwowania
 
 - Czy głośnik nie zrywa rozmowy. Trzy razy strona zakończyła ją 1–2 s po włączeniu głośnika, bez „Rozłącz”; przyczyna nieudowodniona. Pomiar: `getCommunicationDevice` tuż po przełączeniu czeka na Androida i zatrzymywał stronę na 0,7–1,6 s. `call-buttons.js` nie pyta teraz przez 2,5 s po przełączeniu i łączy szybkie stuknięcia. Zostało ok. 0,65 s przy wyłączaniu, w `CallSpeaker.quiet()` (`isOn` po `clearCommunicationDevice`): do poprawienia w następnym APK, najlepiej poza wątkiem strony.
