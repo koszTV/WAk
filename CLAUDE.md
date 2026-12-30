@@ -228,6 +228,12 @@ Naklejki, galeria, ikonki i oszczędzanie baterii są opcjonalne: na telefonie t
 - Własną pozycję w menu po przytrzymaniu dodaje się przez `window.__wakMsgTools`.
 - Kategorie w Hubie: `PackPlugin.category` (pole `category` w `List.json`, a dla starszych dodatków spis w `PluginPack.kt`, żeby samo dopisanie pola nie wyglądało jak aktualizacja). Próba: `storeOfAddons`. Potwierdzone na telefonie w 1.3.7 (30.12.2026).
 
+### 7.15 Zdjęcia i filmy z galerii Androida (na gałęzi, wersja 1.3.8)
+
+- `MediaPick.kt`: gdy strona prosi tylko o zdjęcia lub filmy, otwiera się systemowa galeria (`PickVisualMedia`), bez uprawnień do pamięci. „Dokument” i reszta zostają przy oknie plików.
+- Przełącznik „Zdjęcia z galerii” w Hubie (`ScriptStore.galleryPicker`) przywraca stare okno. Android nie cofa APK do starszej wersji bez utraty danych, dlatego większą zmianę w aplikacji dobrze jest dać z przełącznikiem.
+- Próba: `galleryForPictures`. Kopia sprzed zmiany: znacznik `backup-1.3.7` (tylko lokalnie).
+
 ### 7.7 Do obserwowania
 
 - Czy głośnik nie zrywa rozmowy. Trzy razy strona zakończyła ją 1–2 s po włączeniu głośnika, bez „Rozłącz”; przyczyna nieudowodniona. Pomiar: `getCommunicationDevice` tuż po przełączeniu czeka na Androida i zatrzymywał stronę na 0,7–1,6 s. `call-buttons.js` nie pyta teraz przez 2,5 s po przełączeniu i łączy szybkie stuknięcia. Zostało ok. 0,65 s przy wyłączaniu, w `CallSpeaker.quiet()`. Poprawka jest w APK 1.3.7, ale niesprawdzona w prawdziwej rozmowie: `CallSpeaker` przełącza we własnym wątku, a stronie odpowiada od razu. Próba: `speakerInACall`.

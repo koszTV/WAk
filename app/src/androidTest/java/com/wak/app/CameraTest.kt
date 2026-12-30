@@ -149,14 +149,18 @@ class CameraTest {
             tap(120f, 240f); until(20, "pictures in the page") { js("window.__media||''") == "\"image/png:40,image/png:80\"" }
             instrumentation.removeMonitor(typed); instrumentation.removeMonitor(untyped)
             val files = plain(Intent.ACTION_CHOOSER, chosen)
-            tap(120f, 360f); until(20, "a document opens the files") { files.hits == 1 }; instrumentation.removeMonitor(files)
+            tap(120f, 360f); until(20, "a document opens the files") { files.hits == 1 }
+            // Switched off in the Hub, the old window is back.
+            ScriptStore(app).setGalleryPicker(false); SystemClock.sleep(1500L)
+            tap(120f, 240f); until(20, "the file window after switching off") { files.hits == 2 }
+            ScriptStore(app).setGalleryPicker(true); instrumentation.removeMonitor(files)
             // The real window of Android.
             SystemClock.sleep(1500L); tap(120f, 240f)
             var top = ""
             until(20, "gallery of Android") { top = instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString().orEmpty(); top.contains("photopicker") || top.contains("providers.media") }
             SystemClock.sleep(1500L); instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
             until(20, "back in WAk") { instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString() == app.packageName }
-            log("RESULT gallery: $top, two pictures in the page, a document opens the files")
-        } finally { uris.forEach { app.contentResolver.delete(it, null, null) } }
+            log("RESULT gallery: $top, two pictures in the page, a document opens the files, the old window after switching off")
+        } finally { ScriptStore(app).setGalleryPicker(true); uris.forEach { app.contentResolver.delete(it, null, null) } }
     }
 }

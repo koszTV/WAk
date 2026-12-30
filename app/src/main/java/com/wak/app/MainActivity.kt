@@ -521,7 +521,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 // Pictures and films come from the gallery of Android; the file window stays for the rest and for phones without a gallery.
-                val gallery = MediaPick.kind(params?.acceptTypes)
+                val gallery = MediaPick.kind(params?.acceptTypes)?.takeIf { scriptStore.galleryPicker() }
                     ?.let { MediaPick.intent(this@MainActivity, it, params?.mode == FileChooserParams.MODE_OPEN_MULTIPLE) }
                 val files = Intent.createChooser(intent, "Wybierz plik")
                 return try {

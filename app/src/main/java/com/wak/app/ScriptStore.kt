@@ -246,6 +246,12 @@ class ScriptStore(private val context: Context) {
         prefs.edit().putBoolean("wak_calls_enabled", enabled).apply()
     }
 
+    /** Off brings back the file window for pictures and films. */
+    fun galleryPicker() = prefs.getBoolean("wak_gallery_picker", true)
+    fun setGalleryPicker(on: Boolean) {
+        prefs.edit().putBoolean("wak_gallery_picker", on).apply()
+    }
+
     fun hideShortcutIcons() = prefs.getBoolean("wak_hide_shortcuts", false)
     fun setHideShortcutIcons(hidden: Boolean) {
         prefs.edit().putBoolean("wak_hide_shortcuts", hidden).apply()

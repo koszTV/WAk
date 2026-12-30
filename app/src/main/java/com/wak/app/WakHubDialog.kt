@@ -303,6 +303,9 @@ internal class WakHubDialog(
         page.addView(toggle("Ukryj pływające skróty", "Dostęp do paneli zostaje w WAk Hub. Pingwin nadal będzie przesuwalny.", store.hideShortcutIcons()) {
             store.setHideShortcutIcons(it)
         })
+        page.addView(toggle("Zdjęcia z galerii", "Zdjęcia i filmy wybierasz z galerii telefonu. Po wyłączeniu wraca okno z plikami.", store.galleryPicker()) {
+            store.setGalleryPicker(it)
+        })
         page.addView(toggle("Tryb awaryjny", "Na czas szukania usterki pomija dodatki i własne skrypty.", store.isSafeMode()) { store.setSafeMode(it) })
         page.addView(action("Własne skrypty (${store.loadAll().size})") { dialog?.dismiss(); onOpenScripts() })
         page.addView(action("WAk Call Diagnostics") { dialog?.dismiss(); onOpenTool("call-diagnostics") })
