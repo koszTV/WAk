@@ -71,7 +71,7 @@ Testy (Node i Chromium, ewentualnie `CHROMIUM_BIN`; bez instalowania paczek npm)
 ok=0; bad=0
 for f in scripts/test-*.mjs scripts/validate-plugins.mjs; do
   if node "$f" >/tmp/o.txt 2>&1; then ok=$((ok+1)); else bad=$((bad+1)); echo "FAIL $f"; tail -15 /tmp/o.txt; fi
-done; echo "ok=$ok bad=$bad"   # ostatnio ok=35 bad=0
+done; echo "ok=$ok bad=$bad"   # ostatnio ok=36 bad=0
 ```
 
 - Nowy test dopisz też do `.github/workflows/build.yml`.
@@ -197,6 +197,21 @@ Po starcie strony menu WhatsAppa jest już w kodzie strony, ale przez 300–400 
 - Kwadraciki były ucięte z lewej, bo `syncSelectionGutters` w `modal-fix.js` szukał klas `message-in`/`message-out`, których telefon nie ma. Teraz wystarcza `data-id`. Test: `scripts/test-mobile-ui.mjs`.
 - Przy usuwaniu WhatsApp sam przesuwa wiersz o 40 px, więc wiersz dostaje `data-wak-mod-selrow="2"` i zwęża się z prawej (potwierdzone na telefonie 30.12.2026).
 - Wstecz zamykał czat zamiast zaznaczania. Teraz naciska „Anuluj wybór”. Test: `scripts/test-dialog-choices.mjs`.
+
+### 7.13 Zużycie baterii (poprawione, zmierzone na telefonie 30.12.2026)
+
+Suma `top` dla aplikacji i strony, w procentach jednego rdzenia:
+
+| Stan | Przed | Po |
+|---|---|---|
+| Otwarty czat z ruchomą tapetą, 30 s bez dotyku | 117 | 21 |
+| Otwarty czat, tapeta się rusza | 117 | 125 (bez poprawy) |
+| Strona uznana za niewidoczną | 23 | 7 |
+
+- Prawie cały koszt czatu to rysowanie tapety. `live-wallpaper.js` zatrzymuje ją łagodnie po 30 s bez dotyku (`IDLE`), a dotknięcie, pisanie i głosówka ją wznawiają.
+- Zegary pilnujące wyglądu zaczynają się od sprawdzenia `document.hidden`. Nowy taki zegar też musi. Zegarów powiadomień, rozmów, Anti-Delete, cofania wysłania i czujnika zacięcia nie usypiaj.
+- Tło mierzone było przez `__wakPageHidden(true)` przy włączonym ekranie. Przy zgaszonym ekranie przed zmianą było 31, po zmianie jeszcze niezmierzone.
+- Testy: `scripts/test-hidden-timers.mjs` (`PLUGINS_DIR`), `scripts/test-live-wallpaper.mjs` (`LIVE_PLUGIN`). Kopia sprzed zmiany: znacznik `backup-2026-12-30` (tylko lokalnie).
 
 ### 7.7 Do obserwowania
 
