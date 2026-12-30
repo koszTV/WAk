@@ -98,4 +98,26 @@ class CameraTest {
         assertEquals("\"granted\"", js("window.__wakCallCameraV1().granted ? 'granted' : 'no'"))
         assertEquals("presses", if (asks) "2" else "1", js("window.__t.taps"))
     }
+
+    /** Android's own audio settings; the sound itself can only be heard on a phone. */
+    @Test fun speakerInACall() {
+        val audio = app.getSystemService(android.media.AudioManager::class.java)
+        var inCall = false
+        val speaker = CallSpeaker(app) { inCall }
+        assertEquals("", speaker.state()); assertFalse(speaker.set(true))
+        val kinds = audio.availableCommunicationDevices.map { it.type }
+        log("speaker: devices $kinds now ${audio.communicationDevice?.type}")
+        inCall = true
+        audio.mode = android.media.AudioManager.MODE_IN_COMMUNICATION
+        try {
+            assertTrue(speaker.set(true)); until(5, "loudspeaker on") { speaker.state() == "on" }
+            assertTrue(speaker.set(false))
+            if (android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE in kinds) until(5, "earpiece") { speaker.state() == "off" }
+            assertTrue(speaker.set(true)); until(5, "on again") { speaker.state() == "on" }
+            speaker.release()
+            if (android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE in kinds) until(5, "given back after the call") { speaker.state() == "off" }
+        } finally { speaker.release(); audio.mode = android.media.AudioManager.MODE_NORMAL }
+        assertEquals("\"\"", js("WAk.callSpeaker()")); assertEquals("false", js("WAk.setCallSpeaker(true)")) // no call in the page
+        log("RESULT speaker: on, off, given back after the call, nothing outside a call")
+    }
 }

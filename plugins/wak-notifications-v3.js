@@ -123,10 +123,17 @@
     blank = new Date().toTimeString().slice(0, 5) + ", typ " + word(kind(msg)) + "/" + word(msg?.subtype) + ", firma " + (company(chat) ? "tak" : "nie") +
       ", na liście czatów " + (listed === undefined ? "?" : listed ? "tak" : "nie");
   }
+  // WAk writes "true" here from the version that shows a call with its own buttons; an older one keeps the plain notification.
+  const nativeCalls = false;
+  let calls = null, ringing = "", rangAt = 0, ringTimer = 0;
   const toldRecently = title => Date.now() - (told.get(title) || 0) < 8000;
   /** Browser and chat-list sources only fill in when the message store stayed silent. */
   function fallback(title, body, ...rest) {
     const call = /połączeni|dzwoni|\bcall/i.test(body);
+    if (call && nativeCalls && !/nieodebran|missed/i.test(body)) { // the notification with "Odbierz" says the same
+      setTimeout(() => { if (Date.now() - rangAt > 10000) notify(title, body, ...rest); }, 1500);
+      return;
+    }
     if (call || !bound) { notify(title, body, ...rest); return; }
     if (toldRecently(title)) return;
     setTimeout(() => { if (!toldRecently(title)) notify(title, body, ...rest); }, 1200);
@@ -382,6 +389,7 @@
     scans++;
     attachStore();
     scanChatStore();
+    watchCalls();
     const currentPane = document.getElementById("pane-side");
     if (!currentPane) return;
     if (pane !== currentPane) {
@@ -477,6 +485,82 @@
     } catch (_) { if (status !== "unavailable") status = "unknown"; }
     post({ type: "act", request, status });
   }
+  // Incoming calls. The identifier of the call decides; a name on the screen never does.
+  const callOf = () => { const call = calls?.activeCall; return call ? { call, id: str(String(call.id || ""), 100) } : null; };
+  function rings() {
+    try {
+      const now = callOf(), code = requireModule("WAWebVoipWaCallEnums")?.CallState?.ReceivedCall;
+      return now && now.id && code !== undefined && now.call.outgoing === false && now.call.isSilenced !== true && now.call.getState() === code ? now : null;
+    } catch (_) { return null; }
+  }
+  function watchCalls() {
+    if (!nativeCalls) return;
+    try {
+      const found = requireModule("WAWebCallCollection"), next = found?.default || found;
+      if (next && next !== calls && typeof next.on === "function") {
+        calls?.off?.("change:activeCall", soonCalls);
+        next.on("change:activeCall", soonCalls);
+        calls = next;
+      }
+      const now = rings();
+      if (ringing && ringing !== now?.id) post({ type: "call", state: "ended", call: ringing });
+      ringing = now?.id || "";
+      clearTimeout(ringTimer);
+      if (!now) return;
+      rangAt = Date.now();
+      const group = now.call.isGroup === true, who = group ? now.call.groupJid : now.call.peerJid;
+      // A caller may carry the number of a device: 123:4@lid
+      const id = chatId(str(String(who?._serialized || who || ""), 100).replace(/(\.\d+)?(:\d+)?@/, "@"));
+      const chat = exactChat(id), avatar = chat ? senderAvatar(chat, id) || avatars.get(id) || "" : "";
+      post({ type: "call", state: "ringing", call: now.id, chat: chat ? id : "", title: chat ? nameOf(chat, titleOf(chat), null) : "",
+        video: now.call.isVideo === true, group, avatar });
+      ringTimer = setTimeout(watchCalls, 1000); // the caller may give up at any moment
+    } catch (_) {}
+  }
+  function soonCalls() { for (const ms of [0, 300, 1200]) setTimeout(watchCalls, ms); }
+  const DECLINE = /odrzuć|decline|reject/i, ACCEPT = /odbierz|akceptuj|przyjmij|accept|answer/i, ABOUT = /połącz|rozmow|dzwoni|wideo|video|\bcall/i;
+  /** WhatsApp's own two buttons, found only together, in a window about a call. */
+  function callButtons() {
+    const label = el => [el.getAttribute("aria-label"), el.title, (el.textContent || "").slice(0, 60)].join(" ");
+    const outside = el => !el.closest('#pane-side, #main, [role="row"], [role="listitem"], [id^="wak-"]');
+    for (const no of document.querySelectorAll('button, [role="button"]')) {
+      if (!DECLINE.test(label(no)) || /wiadomo|message/i.test(label(no)) || !outside(no)) continue;
+      for (let box = no.parentElement; box && box !== document.body && !box.querySelector("#side, #main, #pane-side"); box = box.parentElement) {
+        const yes = Array.from(box.querySelectorAll('button, [role="button"]')).find(el => el !== no && ACCEPT.test(label(el)) && !DECLINE.test(label(el)));
+        if (!yes) continue;
+        const about = (box.textContent || "").slice(0, 600) + " " + Array.from(box.querySelectorAll("[aria-label]"), el => el.getAttribute("aria-label")).join(" ");
+        if (ABOUT.test(about) || ABOUT.test(box.parentElement?.textContent?.slice(0, 600) || "")) return { no, yes };
+        break;
+      }
+    }
+    return null;
+  }
+  /** "accept" or "decline", only after a touch on the notification and only for the very call it showed. */
+  async function call(secret, request, id, what) {
+    if (secret !== privateSecret || typeof request !== "string" || pending.has(request) || !/^(accept|decline)$/.test(what)) return;
+    pending.set(request, true);
+    if (pending.size > 100) pending.delete(pending.keys().next().value);
+    let status = "unavailable";
+    try {
+      // After "Odbierz" the page may only be starting, so the call gets time to appear in it.
+      for (let i = 0; i < (what === "accept" ? 80 : 12); i++) {
+        watchCalls();
+        const now = callOf(), mine = !!id && now?.id === id;
+        if (now && !mine) break;
+        if (mine && !rings()) { if (what === "accept" && now.call.wasEverActive === true) status = "done"; break; }
+        const buttons = mine ? callButtons() : null;
+        if (buttons) {
+          status = "unknown";
+          (what === "accept" ? buttons.yes : buttons.no).click();
+          if (await settled(() => rings()?.id !== id)) status = "done";
+          break;
+        }
+        await later(250);
+      }
+    } catch (_) {}
+    watchCalls();
+    post({ type: "act", request, status });
+  }
   function open(secret, id) {
     if (secret !== privateSecret || !exactChat(id)) return false;
     try {
@@ -492,7 +576,7 @@
     const value = requireModule("WAWebSocketModel"), model = value?.Socket || value?.default || value;
     try { return str(model?.state ?? model?.__x_state, 24).replace(/[^A-Z_]/g, ""); } catch (_) { return ""; }
   }
-  Object.defineProperty(window, "__wakNotificationsV3", { value: Object.freeze({ scan, reply, act, open,
+  Object.defineProperty(window, "__wakNotificationsV3", { value: Object.freeze({ scan, reply, act, call, open,
     status: () => ({ scans, candidates, msg: !!bound, chat: !!store?.Chat, dom: !!pane, beat,
       socket: socket() + (blank ? "\nOstatnia wiadomość bez treści: " + blank : "") }) }) });
   setInterval(() => { beat = Date.now(); scan(); }, 4000);

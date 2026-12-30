@@ -1,6 +1,8 @@
 package com.wak.app
 
 import android.app.KeyguardManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -13,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Base64
 import android.webkit.WebView
 import android.widget.Toast
@@ -35,6 +38,7 @@ internal class WakNotifications(
 ) {
     private data class Line(val text: String, val time: Long, val outgoing: Boolean = false, val sender: String = "", val senderId: String = "")
     private data class Act(val id: Int, val chat: String, val title: String, val what: String, val value: Int, val done: () -> Unit)
+    private data class CallAct(val call: String, val what: String, val done: () -> Unit)
     private data class Conversation(val id: Int, val chat: String, val title: String,
                                     var replyable: Boolean = false, val lines: MutableList<Line> = mutableListOf(),
                                     var token: String = "", var status: String? = null)
@@ -47,6 +51,8 @@ internal class WakNotifications(
     private val recent = LinkedHashMap<String, Recent>()
     private val seen = LinkedHashSet<String>()
     private val acts = mutableMapOf<String, Act>()
+    private val callActs = mutableMapOf<String, CallAct>()
+    private var shownCall = ""
     private val avatars = avatarStore(context)
     private var nextId = kotlin.random.Random.nextInt(10_000, Int.MAX_VALUE - 100_000)
     private val self = Person.Builder().setName("Ty").build()
@@ -60,7 +66,8 @@ internal class WakNotifications(
         when (data.optString("type")) {
             "message" -> if (canReceive()) receiveMessage(data)
             "reply" -> finish(data.optString("request"), data.optString("status"))
-            "act" -> acted(data.optString("request"), data.optString("status"))
+            "act" -> data.optString("request").let { if (it in callActs) callActed(it, data.optString("status")) else acted(it, data.optString("status")) }
+            "call" -> receiveCall(data)
             "picture" -> picture(data)
             "clear" -> data.optString("chat").takeIf { validChat(it) }?.let { clear(it) }
         }
@@ -112,6 +119,71 @@ internal class WakNotifications(
             tokens.remove(old.token)
         }
         publish(conversation, silent = false)
+    }
+
+    /** The page repeats a ringing call every second, so the notification also comes when WAk is left while it rings. */
+    private fun receiveCall(data: JSONObject) {
+        val call = data.optString("call").takeIf { validCall(it) } ?: return
+        if (data.optString("state") != "ringing") { if (shownCall == call) hideCall(); return }
+        if (!canReceive()) { hideCall(); return } // WhatsApp's own window is on the screen
+        if (shownCall == call || !manager.areNotificationsEnabled()) return
+        shownCall = call
+        val chat = data.optString("chat").takeIf { validChat(it) }.orEmpty()
+        pictureBytes(data.optString("avatar"))?.let { if (chat.isNotEmpty()) avatars.put(chat, it) }
+        val title = data.optString("title").trim().take(120).ifBlank { "Nieznany numer" }
+        val text = (if (data.optBoolean("group")) "Dzwoni grupa" else "Dzwoni") + if (data.optBoolean("video")) " z wideo" else ""
+        context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
+            NotificationChannel(CALL_CHANNEL, "Rozmowy przychodzące", NotificationManager.IMPORTANCE_HIGH).apply { description = "Kto dzwoni, z przyciskami Odbierz i Odrzuć" })
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        fun activity(code: Int, token: String?) = PendingIntent.getActivity(context, code, Intent(context, MainActivity::class.java).apply {
+            this.flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            token?.let { putExtra(EXTRA_ANSWER, it) }
+        }, flags)
+        val decline = PendingIntent.getBroadcast(context, CALL_ID, Intent(context, WakReplyReceiver::class.java)
+            .setAction(ACTION_DECLINE).setData(Uri.fromParts("wak-call", call, null)), flags)
+        val n = NotificationCompat.Builder(context, CALL_CHANNEL).setSmallIcon(R.drawable.ic_wak_fab)
+            .setLargeIcon(avatars.get(chat) ?: initials(title)).setContentTitle(title).setContentText(text)
+            .setCategory(NotificationCompat.CATEGORY_CALL).setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(NotificationCompat.Builder(context, CALL_CHANNEL).setSmallIcon(R.drawable.ic_wak_fab).setContentTitle("WAk").setContentText("Dzwoni telefon").build())
+            .setContentIntent(activity(CALL_ID, null)).setTimeoutAfter(90_000L)
+            .addAction(NotificationCompat.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "Odrzuć", decline).setShowsUserInterface(false).build())
+            .addAction(NotificationCompat.Action.Builder(android.R.drawable.ic_menu_call, "Odbierz", activity(CALL_ID + 1, offerAnswer(call)))
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_CALL).build())
+        runCatching { manager.notify(CALL_ID, n.build()) }
+    }
+
+    private fun hideCall() {
+        if (shownCall.isEmpty()) return
+        shownCall = ""
+        runCatching { manager.cancel(CALL_ID) }
+    }
+
+    /** "accept" or "decline" for exactly this call. The page presses WhatsApp's own button and answers whether it worked. */
+    fun callAct(call: String, what: String, done: () -> Unit) {
+        val request = UUID.randomUUID().toString()
+        callActs[request] = CallAct(call, what, done)
+        runCatching { manager.cancel(CALL_ID) } // shownCall stays, so the same call does not come back
+        if (!validCall(call) || !canReply()) { callActed(request, "unavailable"); return }
+        val args = listOf(secret, request, call, what).joinToString(",") { JSONObject.quote(it) }
+        try {
+            webView.evaluateJavascript("""
+                (()=> {
+                  if(location.origin !== "https://web.whatsapp.com" || !window.__wakNotificationsV3?.call) return false;
+                  window.__wakNotificationsV3.call($args); return true;
+                })()
+            """.trimIndent()) { if (it != "true") callActed(request, "unavailable") }
+        } catch (_: Exception) { callActed(request, "unavailable") }
+        // A broadcast has to end within ten seconds.
+        handler.postDelayed({ callActed(request, "unknown") }, if (what == "accept") 26_000L else 8000L)
+    }
+
+    private fun callActed(request: String, status: String) {
+        val a = callActs.remove(request) ?: return
+        try {
+            if (status != "done") Toast.makeText(context, if (a.what == "accept") "Nie udało się odebrać. Rozmowa mogła się już skończyć."
+                else "Nie udało się odrzucić. Otwórz WAk.", Toast.LENGTH_LONG).show()
+        } finally { a.done() }
     }
 
     private fun pictureBytes(data: String): ByteArray? = runCatching {
@@ -330,6 +402,8 @@ internal class WakNotifications(
         tokens.clear()
         requests.keys.toList().forEach { finish(it, "unknown") }
         acts.keys.toList().forEach { acted(it, "unknown") }
+        callActs.keys.toList().forEach { callActed(it, "unknown") }
+        hideCall()
         conversations.values.forEach { it.token = "" }
         conversations.clear(); recent.clear(); seen.clear()
     }
@@ -348,6 +422,22 @@ internal class WakNotifications(
         const val ACTION_READ = "com.wak.app.READ_CHAT"
         const val ACTION_UNMUTE = "com.wak.app.UNMUTE_CHAT"
         const val EXTRA_TITLE = "wak_notification_title"
+        const val CALL_CHANNEL = "wak_calls"
+        const val CALL_ID = 1010
+        const val ACTION_DECLINE = "com.wak.app.DECLINE_CALL"
+        const val EXTRA_ANSWER = "wak_answer_call"
+        // MainActivity is open to other apps, so "answer" is accepted only with a single-use secret known to the notification alone.
+        // Kept outside the instance: WAk may move from the background to its window between the touch and the answer.
+        private var answer: Triple<String, String, Long>? = null
+        internal fun offerAnswer(call: String, now: Long = SystemClock.elapsedRealtime()): String =
+            UUID.randomUUID().toString().also { answer = Triple(it, call, now) }
+        internal fun takeAnswer(token: String?, now: Long = SystemClock.elapsedRealtime()): String? {
+            val a = answer?.takeIf { token != null && it.first == token } ?: return null
+            answer = null
+            return a.second.takeIf { now - a.third in 0..120_000L }
+        }
+        internal fun validCall(id: String) = id.matches(Regex("[A-Za-z0-9._:@-]{4,100}"))
+        internal fun callOf(intent: Intent): String? = intent.data?.takeIf { it.scheme == "wak-call" }?.schemeSpecificPart?.takeIf { validCall(it) }
         private val loader = java.util.concurrent.Executors.newSingleThreadExecutor()
         private var pictures: AvatarStore? = null
         @Synchronized private fun avatarStore(context: Context) =
@@ -358,7 +448,8 @@ internal class WakNotifications(
         internal fun chatOf(intent: Intent): String? = intent.data?.takeIf { it.scheme == "wak-chat" }?.schemeSpecificPart?.takeIf { validChat(it) }
 
         /** The script as shipped in the active pack, so that it can be corrected without a new APK. */
-        fun script(context: Context): String = runCatching { PluginPackRepository(context).loadActive().entries.first { it.file == SCRIPT }.code }
+        fun script(context: Context): String = source(context).replace("const nativeCalls = false;", "const nativeCalls = true;")
+        private fun source(context: Context): String = runCatching { PluginPackRepository(context).loadActive().entries.first { it.file == SCRIPT }.code }
             .getOrElse { context.assets.open(SCRIPT).bufferedReader(Charsets.UTF_8).use { it.readText() } }
         private const val SCRIPT = "wak-notifications-v3.js"
 
@@ -381,6 +472,13 @@ class WakReplyReceiver : BroadcastReceiver() {
             }
             val pending = goAsync()
             Handler(Looper.getMainLooper()).post { controller.act(chat, intent.getStringExtra(WakNotifications.EXTRA_TITLE).orEmpty(), what, 0) { pending.finish() } }
+            return
+        }
+        if (intent.action == WakNotifications.ACTION_DECLINE) {
+            val call = WakNotifications.callOf(intent) ?: return
+            val controller = WakNotifications.current.get() ?: return
+            val pending = goAsync()
+            Handler(Looper.getMainLooper()).post { controller.callAct(call, "decline") { pending.finish() } }
             return
         }
         if (intent.action != WakNotifications.ACTION_REPLY) return

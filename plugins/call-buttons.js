@@ -65,6 +65,8 @@
     html.wak-call-open :is(#wak-fabs-wrap,#wak-calls-fab) *{pointer-events:none !important}
     #wak-call-bar{position:fixed;left:8px;right:8px;bottom:var(--wak-call-b,72px);z-index:9710;display:flex;align-items:center;gap:12px;padding:10px 12px 10px 16px;border-radius:18px;
       background:#172033;color:#f1f5f9;border:1.5px solid #7dd3fc;box-shadow:0 8px 26px rgba(0,0,0,.5);font:500 15px system-ui,Roboto,sans-serif}
+    #wak-call-speaker{position:fixed;right:12px;z-index:9711;min-height:40px;padding:0 16px;border-radius:20px;border:1.5px solid #7dd3fc;background:#172033;color:#f1f5f9;box-shadow:0 4px 14px rgba(0,0,0,.45);font:600 14px system-ui,Roboto,sans-serif}
+    #wak-call-speaker[aria-pressed="true"]{background:#7dd3fc;color:#0b1220}
     #wak-call-bar span{flex:1;min-width:0}
     #wak-call-bar button{min-height:46px;padding:0 20px;border:0;border-radius:23px;background:#e11d48;color:#fff;font:600 15px system-ui,Roboto,sans-serif}`;
   (document.head || root).appendChild(style);
@@ -174,6 +176,30 @@
     for (let el = panel; el; el = el === top ? null : el.parentElement) if (/fixed|absolute/.test(getComputedStyle(el).position)) return true;
     return false;
   }
+  /** Głośnik: przełącza go aplikacja (od następnego APK), ona też mówi, co naprawdę jest włączone. Starsza nie ma tej funkcji, więc przycisku nie ma. */
+  let speaker = null;
+  const loud = () => { try { return typeof window.WAk?.callSpeaker === "function" ? String(window.WAk.callSpeaker() || "") : ""; } catch (_) { return ""; } };
+  function showSpeaker(inCall) {
+    const state = inCall ? loud() : "";
+    if (!state) { speaker?.remove(); speaker = null; return; }
+    if (!speaker) {
+      speaker = document.createElement("button");
+      speaker.id = "wak-call-speaker";
+      speaker.type = "button";
+      speaker.addEventListener("click", () => {
+        try { window.WAk.setCallSpeaker(loud() !== "on"); } catch (_) {}
+        showSpeaker(talking());
+      });
+      document.body.appendChild(speaker);
+    }
+    const on = state === "on", text = on ? "🔊 Głośnik włączony" : "🔈 Głośnik";
+    if (speaker.textContent !== text) speaker.textContent = text;
+    speaker.setAttribute("aria-pressed", String(on));
+    // Tuż nad oknem rozmowy, a gdy nad nim nie ma miejsca (pełny ekran), pod górną krawędzią.
+    const box = (bar || document.querySelector("[data-wak-call-window]") || end)?.getBoundingClientRect();
+    const top = box && box.height && box.top > 60 ? box.top - 48 : 64;
+    speaker.style.top = Math.round(Math.max(8, Math.min(innerHeight - 52, top))) + "px";
+  }
   let end = null, bar = null, timer = 0, hiddenFor = 0, blocked = 0;
   function hangUp() {
     const btn = findEnd(true);
@@ -236,6 +262,7 @@
     // Krótkie zniknięcie to zwykłe przerysowanie, dopiero dłuższe wymaga własnego paska.
     hiddenFor = inCall && !visible ? hiddenFor + 1 : 0;
     showBar(inCall && !visible && (hiddenFor >= 2 || !!bar));
+    showSpeaker(inCall);
     const open = visible || !!bar;
     if (root.classList.contains("wak-call-open") !== open) root.classList.toggle("wak-call-open", open);
     if (open) try { window.WAk?.setOverlayOpen?.(true); } catch (_) {} // pingwin nie może zasłaniać rozłączania

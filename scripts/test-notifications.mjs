@@ -301,3 +301,69 @@ console.log('Background handoff: bounded unread catch-up, no historic replay or 
   assert.match(messages()[0][1], /zajrzyj do zwykłego WhatsAppa/);
   console.log('Company messages: confirmed name, button and list text, hidden codes explained once, late text used.');
 }
+
+// A call: only an incoming one that still rings, by its identifier, with WhatsApp's own two buttons pressed once.
+{
+  assert.ok(src.includes('const nativeCalls = false;'), 'WakNotifications.kt replaces exactly this text');
+  const run = async native => {
+    const posts = [], did = [], handlers = {}, RING = 3;
+    let state = RING, shown = true;
+    const model = { id: 'CALLAAA1', peerJid: { toString: () => '111:7@c.us' }, outgoing: false, isVideo: true, isGroup: false, wasEverActive: false, getState: () => state };
+    const calls = { activeCall: null, on(event, fn) { handlers[event] = fn; }, off() {} };
+    const button = (name, what) => { const el = { title: '', textContent: '', getAttribute: n => n === 'aria-label' ? name : null, closest: () => null,
+      click() { did.push(what); state = what === 'yes' ? 6 : 0; if (what === 'yes') model.wasEverActive = true; } }; return el; };
+    const no = button('Odrzuć', 'no'), yes = button('Odbierz', 'yes');
+    const box = { textContent: 'Kontakt A Przychodząca rozmowa', querySelector: () => null, querySelectorAll: s => s.startsWith('button') ? [no, yes] : [] };
+    no.parentElement = yes.parentElement = box;
+    const w = { WakNativeNotifications: { postMessage: v => posts.push(JSON.parse(v)) }, require(name) {
+      if (name === 'WAWebCollections') return { Chat: { get: id => id === '111@c.us' ? alice : null, getModelsArray: () => [], on() {} }, Msg: { on() {}, get: () => null } };
+      if (name === 'WAWebCallCollection') return { default: calls };
+      if (name === 'WAWebVoipWaCallEnums') return { CallState: { ReceivedCall: RING, CallActive: 6, None: 0 } };
+      throw Error('missing'); } };
+    w.top = w;
+    runInNewContext(native ? src.replace('const nativeCalls = false;', 'const nativeCalls = true;') : src, { ...context, window: w,
+      document: { readyState: 'complete', body: {}, addEventListener() {}, getElementById: () => null, querySelectorAll: s => shown && s.startsWith('button') ? [no, yes] : [] } });
+    const say = () => posts.filter(p => p.type === 'call'), api = w.__wakNotificationsV3;
+    const start = (id, more = {}) => { Object.assign(model, { id, outgoing: false, wasEverActive: false, isSilenced: false }, more); state = RING; calls.activeCall = model; api.scan(); };
+    const answer = async (id, what, key = secret) => { const request = 'q' + Math.random(); await api.call(key, request, id, what); return posts.find(p => p.request === request)?.status; };
+    return { posts, did, say, start, answer, api, w, handlers, calls, end: () => { calls.activeCall = null; }, hide: v => { shown = !v; } };
+  };
+  const old = await run(false);
+  old.start('CALLAAA1');
+  assert.equal(old.say().length, 0, 'an older WAk does not know calls');
+  new old.w.Notification('Kontakt A', { body: 'Połączenie przychodzące' });
+  assert.equal(old.posts.filter(p => p.type === 'message').length, 1);
+
+  const t = await run(true);
+  t.start('CALLOUT1', { outgoing: true }); t.start('CALLQUIET', { isSilenced: true });
+  assert.equal(t.say().length, 0, 'own and silenced calls');
+  t.start('CALLAAA1');
+  assert.deepEqual({ ...t.say()[0], avatar: '' }, { type: 'call', state: 'ringing', call: 'CALLAAA1', chat: '111@c.us', title: 'Kontakt A', video: true, group: false, avatar: '' });
+  new t.w.Notification('Kontakt A', { body: 'Połączenie przychodzące' });
+  new t.w.Notification('Kontakt A', { body: 'Nieodebrane połączenie' });
+  await pause(1700);
+  assert.deepEqual(t.posts.filter(p => p.type === 'message').map(p => p.body), ['Nieodebrane połączenie'], 'two notifications about one call');
+  assert.equal(await t.answer('CALLAAA1', 'decline', 'wrong'), undefined);
+  assert.equal(await t.answer('CALLOTHER', 'decline'), 'unavailable');
+  assert.equal(await t.answer('CALLOTHER', 'accept'), 'unavailable');
+  assert.deepEqual(t.did, [], 'pressed for another call');
+  assert.equal(await t.answer('CALLAAA1', 'decline'), 'done');
+  assert.deepEqual(t.did, ['no']);
+  assert.equal(t.say().at(-1).state, 'ended');
+  assert.equal(await t.answer('CALLAAA1', 'accept'), 'unavailable', 'a finished call');
+  t.start('CALLBBB2', { peerJid: null });
+  assert.equal(t.say().at(-1).title, '');
+  t.hide(true); // the window of the call comes a moment later
+  setTimeout(() => t.hide(false), 700);
+  assert.equal(await t.answer('CALLBBB2', 'accept'), 'done');
+  assert.deepEqual(t.did, ['no', 'yes']);
+  t.start('CALLCCC3'); t.end();
+  await pause(1300);
+  assert.deepEqual([t.say().at(-1).state, t.say().at(-1).call], ['ended', 'CALLCCC3'], 'the caller gave up');
+  t.end(); setTimeout(() => t.start('CALLDDD4'), 600); // WAk was just opened by "Odbierz", the call appears later
+  assert.equal(await t.answer('CALLDDD4', 'accept'), 'done');
+  assert.deepEqual(t.did, ['no', 'yes', 'yes']);
+  t.end(); t.api.scan();
+  console.log('Calls: one notification, exact call only, pressed once, ended call hidden, older WAk unchanged.');
+}
+process.exit(0);

@@ -144,4 +144,59 @@ class NotificationTest {
         assertNull(of(ola))
         log("RESULT notifications: picture, sender in a group, read, mute with a question, undo, cleared after reading elsewhere")
     }
+
+    /** The window of the call and its two buttons are played by the test; notifications, touches and opening WAk are real. */
+    @Test fun buttonsOfACall() {
+        js("""(() => { const real = window.require; window.__did = [];
+            const ola = { id: { _serialized: '48500100100@c.us' }, name: 'Ola Nowak', unreadCount: 0 };
+            const calls = { activeCall: null, on() {}, off() {} };
+            const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:20px;top:200px;z-index:99999;background:#234'; document.body.append(box);
+            window.__ring = id => { const call = { id, peerJid: '48500100100@c.us', outgoing: false, isVideo: false, isGroup: false, s: 3, getState() { return this.s; } };
+                box.innerHTML = '<b>Ola Nowak</b> Przychodząca rozmowa <button aria-label="Odrzuć">x</button><button aria-label="Odbierz">v</button>';
+                const [no, yes] = box.querySelectorAll('button');
+                no.onclick = () => { __did.push('no ' + id); __stop(); }; yes.onclick = () => { __did.push('yes ' + id); call.s = 6; call.wasEverActive = true; box.innerHTML = ''; };
+                calls.activeCall = call; __wakNotificationsV3.scan(); };
+            window.__stop = () => { calls.activeCall = null; box.innerHTML = ''; };
+            window.require = n => n === 'WAWebCollections' ? { Chat: { get: id => (id?._serialized || id) === ola.id._serialized ? ola : null, getModelsArray: () => [ola], on() {}, off() {} }, Msg: { on() {}, off() {}, get: () => null } } :
+                n === 'WAWebCallCollection' ? { default: calls } : n === 'WAWebVoipWaCallEnums' ? { CallState: { ReceivedCall: 3 } } : real?.(n); })()""")
+        fun shown() = shade.activeNotifications.firstOrNull { it.id == WakNotifications.CALL_ID }?.notification
+        fun did() = js("__did.join('|')")
+
+        js("__ring('CALLVISIBLE')"); SystemClock.sleep(2500L)
+        assertNull("WhatsApp's own window is enough while WAk is open", shown())
+        instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+        until(12, "WAk left while it rings") { shown() != null }
+        assertEquals("Ola Nowak", shown()!!.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals(Notification.CATEGORY_CALL, shown()!!.category)
+        assertEquals(listOf("Odrzuć", "Odbierz"), shown()!!.actions.map { it.title.toString() })
+        picture("rozmowa")
+        press(shown()!!, "Odrzuć")
+        until(12, "declined") { did() == "\"no CALLVISIBLE\"" && shown() == null }
+
+        js("__ring('CALLMISSED')"); until(10, "second call") { shown() != null }
+        js("__stop()"); until(6, "the caller gave up") { shown() == null }
+
+        // Another app cannot answer: it does not know the secret of the notification.
+        js("__ring('CALLWANTED')"); until(10, "third call") { shown() != null }
+        app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(WakNotifications.EXTRA_ANSWER, "CALLWANTED"))
+        SystemClock.sleep(4000L)
+        assertEquals("\"no CALLVISIBLE\"", did())
+        instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+        until(12, "third call again") { shown() != null }
+
+        instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS); SystemClock.sleep(2000L)
+        fun find() = nodes().firstOrNull { it.text?.toString().equals("Odbierz", true) }?.let { n -> generateSequence(n) { it.parent }.firstOrNull { it.isClickable } }
+        val end = SystemClock.elapsedRealtime() + 12_000L
+        while (find() == null && SystemClock.elapsedRealtime() < end) {
+            val expand = AccessibilityNodeInfo.AccessibilityAction.ACTION_EXPAND.id
+            nodes().firstOrNull { it.text?.toString() == "Ola Nowak" }?.let { n -> generateSequence(n) { it.parent }.firstOrNull { v -> v.actionList.any { it.id == expand } } }?.performAction(expand)
+            SystemClock.sleep(1000L)
+        }
+        val answer = find()
+        assertNotNull("no button in the panel: " + nodes().mapNotNull { it.text?.toString() }.joinToString(" | ").take(700), answer)
+        answer!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        until(20, "answered") { did() == "\"no CALLVISIBLE|yes CALLWANTED\"" }
+        until(10, "WAk open, notification gone") { shown() == null && activity.hasWindowFocus() }
+        log("RESULT call: shown only outside WAk, declined and answered once, hidden when the caller gives up, a foreign app cannot answer")
+    }
 }

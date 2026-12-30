@@ -23,7 +23,7 @@ internal class CallLiveBanner(
     onOpen: () -> Unit
 ) {
     private val handler = Handler(Looper.getMainLooper())
-    private var inCall = false
+    @Volatile private var inCall = false
     private var hideAt = 0
     private var stopped = false
     private val view = TextView(activity).apply {

@@ -66,6 +66,7 @@ class MainActivity : AppCompatActivity() {
     private var callBanner: CallLiveBanner? = null
     private var callAudioRoute: CallAudioRouteSession? = null
     private var callMicMonitor: CallMicMonitor? = null
+    private val callSpeaker by lazy { CallSpeaker(this) { callBanner?.isInCall == true } }
     private var callModeOffered = false
     private var callTrial = false
     // Calls work; add-ons, bridge and notifications stay unless this is the trial.
@@ -105,6 +106,7 @@ class MainActivity : AppCompatActivity() {
     private val notificationSecret = java.util.UUID.randomUUID().toString()
     private var notificationBridgeReady = false
     private var pendingNotificationChat: String? = null
+    private var pendingAnswer: Pair<String, Long>? = null
 
     private var hubButton: ImageButton? = null
     private val restoreHubButton = Runnable { setHubButtonCovered(false) }
@@ -318,6 +320,7 @@ class MainActivity : AppCompatActivity() {
 
         if (callsActive) callBanner = CallLiveBanner(this, root, webView, !callTrial, { callMicMonitor?.use }, { active ->
             KeepAliveService.setCall(this, active)
+            if (!active) callSpeaker.release()
         }) { openCallDiagnostics() }.also { it.start() }
 
         setContentView(root)
@@ -885,9 +888,23 @@ class MainActivity : AppCompatActivity() {
         val chat = intent?.getStringExtra(WakNotifications.EXTRA_CHAT)
         intent?.removeExtra(WakNotifications.EXTRA_CHAT)
         if (chat != null && WakNotifications.validChat(chat)) pendingNotificationChat = chat
+        val token = intent?.getStringExtra(WakNotifications.EXTRA_ANSWER) ?: return
+        intent.removeExtra(WakNotifications.EXTRA_ANSWER)
+        WakNotifications.takeAnswer(token)?.let { pendingAnswer = it to android.os.SystemClock.elapsedRealtime() }
+    }
+
+    /** "Odbierz" from the notification. With the lock of WAk on, only after unlocking. */
+    private fun answerPendingCall() {
+        val (call, since) = pendingAnswer ?: return
+        if (android.os.SystemClock.elapsedRealtime() - since > 60_000L) { pendingAnswer = null; return }
+        if (!::wakFeatures.isInitialized || wakFeatures.isUiLocked() || !notificationsReady() || injectedGeneration != pageGeneration) return
+        val notifications = nativeNotifications ?: return
+        pendingAnswer = null
+        notifications.callAct(call, "accept") {}
     }
 
     private fun openPendingNotificationChat() {
+        answerPendingCall()
         val chat = pendingNotificationChat ?: return
         if (!::wakFeatures.isInitialized || wakFeatures.isUiLocked() || !notificationsReady() ||
             injectedGeneration != pageGeneration) return
@@ -1136,6 +1153,13 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun captureNotes(): String = JSONArray(captureLog.lines()).toString()
 
+        /** Loudspeaker of a call: "on", "off", or empty when there is nothing to switch. */
+        @JavascriptInterface
+        fun callSpeaker(): String = this@MainActivity.callSpeaker.state()
+
+        @JavascriptInterface
+        fun setCallSpeaker(on: Boolean): Boolean = this@MainActivity.callSpeaker.set(on)
+
         /** Only shows a question; the user decides. */
         @JavascriptInterface
         fun offerCalls() {
@@ -1307,6 +1331,7 @@ class MainActivity : AppCompatActivity() {
         bgHandler.removeCallbacks(bgHeartbeatRunnable)
         callAudioRoute?.release()
         callBanner?.stop()
+        callSpeaker.release()
         callMicMonitor?.stop()
         callDiagnostics?.dispose()
         if (::speech.isInitialized) speech.close()

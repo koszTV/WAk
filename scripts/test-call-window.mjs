@@ -14,6 +14,7 @@ const page = where => `<!doctype html><html><head><meta charset="utf-8"><style>b
 <script>
 let talk = false, ended = 0;
 window.WAk = { toast() {}, setOverlayOpen() {}, hubTools: () => true };
+let loud = 'off'; const sets = []; if (${JSON.stringify(where)} !== '#side') Object.assign(window.WAk, { callSpeaker: () => talk ? loud : '', setCallSpeaker: on => { sets.push(on); loud = on ? 'on' : 'off'; return true; } }); // '#side': an older WAk
 window.__wakCallAudioTraceV1 = () => ({ inCall: talk });
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const make = html => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
@@ -72,6 +73,13 @@ const check = (ok, why) => { if (!ok) throw Error(why); };
       const box = document.querySelector('#win').getBoundingClientRect(), foot = document.querySelector('#main footer').getBoundingClientRect();
       check(box.left >= 0 && box.right <= innerWidth && (!foot.width || box.bottom <= foot.top + 1), mode + ': window covers the message bar');
     }
+    const sp = document.getElementById('wak-call-speaker');
+    if (where === '#side') check(!sp, 'speaker button without the function'); else {
+      const s = sp.getBoundingClientRect(), w = (own() || document.querySelector('#win')).getBoundingClientRect(), hit = document.elementFromPoint(s.x + s.width / 2, s.y + s.height / 2);
+      check(hit === sp && s.right <= innerWidth && s.top >= 8 && (s.bottom <= w.top + 1 || s.top >= w.bottom), mode + ': speaker button hidden or over the call: ' + [s.top, s.bottom, w.top]);
+      sp.click(); check(sets.at(-1) === true && sp.getAttribute('aria-pressed') === 'true', 'speaker on'); sp.click(); check(sets.at(-1) === false && sp.getAttribute('aria-pressed') === 'false', 'speaker off');
+      check(ended === 0, 'the speaker button ended the call');
+    }
     if (mode === 'chat') { window.__wakHandleBack(); await wait(300); check(document.documentElement.classList.contains('wak-mode-list'), 'list not open'); }
   }
   check(ended === 0, 'the add-on must never hang up by itself');
@@ -88,6 +96,7 @@ const check = (ok, why) => { if (!ok) throw Error(why); };
     check(!own(), 'bar stays after the call');
   }
   if (where !== 'none') { document.querySelector('#win button').click(); await wait(2500); check(ended === 1 && !own() && !document.documentElement.classList.contains('wak-call-open'), 'not cleaned up after the call'); }
+  check(!document.getElementById('wak-call-speaker'), 'speaker button stays after the call');
   document.body.setAttribute('data-result', 'pass');
 } catch (e) { document.body.setAttribute('data-result', 'fail'); document.body.setAttribute('data-reason', e.message); } })();
 </script></body></html>`;
