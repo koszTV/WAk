@@ -74,7 +74,7 @@ for f in scripts/test-*.mjs scripts/validate-plugins.mjs; do
 done; echo "ok=$ok bad=$bad"   # ostatnio ok=41 bad=0, bez test-theme-studio
 ```
 
-- Nowy test dopisz też do `.github/workflows/build.yml`.
+- Nowy test dopisz też do `.github/workflows/build.yml`. Nową próbę na emulatorze dopisz do listy w `scripts/phone-test.sh`, inaczej się nie uruchomi.
 - Test naprawy ma **oblać starą wersję** skryptu i przejść nową. Kilka testów przyjmuje starą wersję przez zmienną, np. `END_PLUGIN`, `PICKER_PLUGINS`.
 - Przy zmianie dodatku opcjonalnego podnieś `version` i napisz `changes` w `List.json`. Skrypty podstawowe nie mają wersji i aktualizują się razem.
 - Wersja Theme Studio jest w dwóch miejscach: `List.json` i napis „edytor X.Y” w `theme-studio.js`.
