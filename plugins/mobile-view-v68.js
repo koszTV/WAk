@@ -89,21 +89,21 @@
  /* Natywna ciemna paleta Android WhatsApp (tylko gdy WA Glassmorphism jest wyłączony) */
  html.wak-v62:not(.wa-glass-on),
  html.wak-v62:not(.wa-glass-on) body {
- background-color: #0b141a !important;
- --app-background: #0b141a !important;
- --app-background-deeper: #0b141a !important;
- --background-default: #0b141a !important;
- --panel-background: #0b141a !important;
- --panel-background-deeper: #0b141a !important;
- --panel-header-background: #0b141a !important;
- --conversation-panel-background: #0b141a !important;
- --compose-panel-background: #0b141a !important;
- --rich-text-panel-background: #0b141a !important;
- --search-container-background: #0b141a !important;
- --search-input-background: #1f2c34 !important;
- --compose-input-background: #1f2c34 !important;
- --WDS-surface-default: #0b141a !important;
- --WDS-surface-emphasized: #16222a !important;
+ background-color: var(--wak-app-bg, #0b141a) !important;
+ --app-background: var(--wak-app-bg, #0b141a) !important;
+ --app-background-deeper: var(--wak-app-bg, #0b141a) !important;
+ --background-default: var(--wak-app-bg, #0b141a) !important;
+ --panel-background: var(--wak-app-bg, #0b141a) !important;
+ --panel-background-deeper: var(--wak-app-bg, #0b141a) !important;
+ --panel-header-background: var(--wak-bar-bg, #0b141a) !important;
+ --conversation-panel-background: var(--wak-chat-bg, #0b141a) !important;
+ --compose-panel-background: var(--wak-app-bg, #0b141a) !important;
+ --rich-text-panel-background: var(--wak-app-bg, #0b141a) !important;
+ --search-container-background: var(--wak-app-bg, #0b141a) !important;
+ --search-input-background: var(--wak-surface, #1f2c34) !important;
+ --compose-input-background: var(--wak-surface, #1f2c34) !important;
+ --WDS-surface-default: var(--wak-app-bg, #0b141a) !important;
+ --WDS-surface-emphasized: var(--wak-surface, #16222a) !important;
  --border-list: rgba(255, 255, 255, 0.04) !important;
  --border-stronger: rgba(255, 255, 255, 0.06) !important;
  }
@@ -165,7 +165,8 @@
  box-sizing: border-box !important;
  }
 
- html.wak-v62 .wak-pane-hide,
+ /* Okno trwającej rozmowy WhatsAppa (call-buttons.js) nie znika razem z ukrytą kolumną */
+ html.wak-v62 .wak-pane-hide:not(:where([data-wak-call-root], :has([data-wak-call-root]))),
  html.wak-v62 .wak-banner-hide {
  display: none !important;
  }
@@ -232,6 +233,56 @@
  min-width: 0 !important;
  }
 
+ /* Zwarte ikony po prawej oddają miejsce nazwie rozmówcy */
+ html.wak-v62.wak-mode-chat #main header .wak-hdr-tight {
+ margin: 0 !important;
+ padding: 0 !important;
+ gap: 0 !important;
+ min-width: 0 !important;
+ width: auto !important;
+ flex: 0 0 auto !important;
+ }
+ html.wak-v62.wak-mode-chat #main header .wak-hdr-btn,
+ html.wak-v62.wak-mode-chat #main header #wak-notes-btn {
+ width: 36px !important;
+ min-width: 36px !important;
+ height: 44px !important;
+ margin: 0 !important;
+ padding: 10px 6px !important;
+ flex: 0 0 36px !important;
+ }
+ html.wak-v62.wak-mode-chat #main header .wak-hdr-text {
+ padding-left: 0 !important;
+ padding-right: 0 !important;
+ margin-left: 0 !important;
+ margin-right: 0 !important;
+ }
+ html.wak-v62.wak-mode-chat #main header .wak-hdr-pic {
+ padding-right: 8px !important;
+ margin-right: 0 !important;
+ width: auto !important;
+ flex: 0 0 auto !important;
+ }
+ html.wak-v62.wak-mode-chat #main header .wak-hdr-name {
+ flex: 1 1 auto !important;
+ min-width: 0 !important;
+ max-width: none !important;
+ }
+
+ [data-wak-hub-shortcut="1"] {
+ transition: opacity 0.14s ease;
+ }
+ ::view-transition-group(root),
+ ::view-transition-old(root),
+ ::view-transition-new(root) {
+ animation-duration: 0.09s;
+ }
+ html.wak-overlay-open [data-wak-hub-shortcut="1"],
+ html.wak-prof-detail [data-wak-hub-shortcut="1"] {
+ opacity: 0 !important;
+ pointer-events: none !important;
+ }
+
  #wak-back-btn {
  display: inline-flex !important;
  align-items: center !important;
@@ -243,7 +294,7 @@
  border-radius: 50% !important;
  border: none !important;
  background: transparent !important;
- color: #e9edef !important;
+ color: var(--wak-icon, #e9edef) !important;
  cursor: pointer !important;
  flex-shrink: 0 !important;
  z-index: 10 !important;
@@ -316,7 +367,7 @@
  }
 
  html.wak-v62.wak-mode-chat:not(.wa-glass-on) .wak-compose-pill {
- background-color: #1f2c34 !important;
+ background-color: var(--wak-surface, #1f2c34) !important;
  border: 1px solid rgba(255, 255, 255, 0.05) !important;
  }
 
@@ -326,8 +377,8 @@
  min-width: 44px !important;
  min-height: 44px !important;
  border-radius: 50% !important;
- background-color: #21c063 !important;
- color: #0b141a !important;
+ background-color: var(--wak-accent, #21c063) !important;
+ color: var(--wak-on-accent, #0b141a) !important;
  display: inline-flex !important;
  align-items: center !important;
  justify-content: center !important;
@@ -337,8 +388,8 @@
  }
  html.wak-v62.wak-mode-chat .wak-send-fab svg,
  html.wak-v62.wak-mode-chat .wak-send-fab svg path {
- color: #0b141a !important;
- fill: #0b141a !important;
+ color: var(--wak-on-accent, #0b141a) !important;
+ fill: var(--wak-on-accent, #0b141a) !important;
  }
 
  /* === PANEL EMOJI / GIF / NAKLEJEK DOPASOWANY DO TELEFONU === */
@@ -365,6 +416,14 @@
  justify-content: space-around !important;
  }
 
+ html.wak-list-hold [data-wak-hold],
+ html.wak-list-hold [data-wak-hold] > header,
+ html.wak-list-hold [data-wak-hold] > header :is(button, [role="button"], span, svg) {
+ opacity: 1 !important;
+ visibility: visible !important;
+ filter: none !important;
+ }
+
  /* === DOLNY PASEK NAWIGACJI === */
  #wak-bottom-nav {
  position: fixed;
@@ -378,7 +437,7 @@
  justify-content: space-around;
  padding: 4px 4px env(safe-area-inset-bottom, 0px) 4px;
  box-sizing: border-box;
- background: #0b141a;
+ background: var(--wak-bar-bg, #0b141a);
  border-top: 1px solid rgba(255, 255, 255, 0.07);
  font-family: system-ui, -apple-system, Roboto, sans-serif;
  user-select: none;
@@ -408,10 +467,17 @@
  background: transparent;
  border: none;
  padding: 0;
- color: #aebac1;
+ color: var(--wak-icon, #aebac1);
  cursor: pointer;
  touch-action: manipulation;
+ -webkit-tap-highlight-color: transparent;
+ appearance: none;
  position: relative;
+ }
+
+ #wak-bottom-nav .wbn-tab:focus-visible {
+ outline: 2px solid var(--wak-accent, #25d366);
+ outline-offset: -2px;
  }
 
  #wak-bottom-nav .wbn-pill {
@@ -422,12 +488,13 @@
  align-items: center;
  justify-content: center;
  position: relative;
- transition: background-color 0.16s ease, color 0.16s ease;
+ /* The selected pill changes atomically; the old one must not fade out over the new one. */
+ transition: none;
  }
 
  #wak-bottom-nav .wbn-tab.is-active .wbn-pill {
- background: #103529;
- color: #d9fdd3;
+ background: var(--wak-accent-soft, #103529);
+ color: var(--wak-on-accent-soft, #d9fdd3);
  }
 
  html.wa-glass-on #wak-bottom-nav .wbn-tab.is-active .wbn-pill {
@@ -463,7 +530,7 @@
  }
 
  #wak-bottom-nav .wbn-tab.is-active .wbn-avatar {
- border-color: #25d366;
+ border-color: var(--wak-accent, #25d366);
  }
 
  #wak-bottom-nav .wbn-badge {
@@ -474,8 +541,8 @@
  height: 16px;
  padding: 0 4px;
  border-radius: 999px;
- background: #21c063;
- color: #0b141a;
+ background: var(--wak-accent, #21c063);
+ color: var(--wak-on-accent, #0b141a);
  font-size: 10px;
  font-weight: 800;
  display: none;
@@ -525,7 +592,7 @@
  width: 42px;
  height: 42px;
  border-radius: 13px;
- background: #1f2c34;
+ background: var(--wak-surface, #1f2c34);
  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
  display: none;
  }
@@ -534,8 +601,8 @@
  width: 56px;
  height: 56px;
  border-radius: 16px;
- background: #21c063;
- color: #0b141a;
+ background: var(--wak-accent, #21c063);
+ color: var(--wak-on-accent, #0b141a);
  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
  }
 
@@ -553,8 +620,8 @@
  width: 56px;
  height: 56px;
  border-radius: 16px;
- background: #21c063;
- color: #0b141a;
+ background: var(--wak-accent, #21c063);
+ color: var(--wak-on-accent, #0b141a);
  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
  display: none;
  }
@@ -609,8 +676,9 @@
  box-sizing: border-box !important;
  }
 
- html.wak-v62 [data-animate-modal-popup="true"] div,
- html.wak-v62 .wak-modal-fit div {
+ /* Kółka i pola wyboru mają u WhatsAppa tylko najmniejszą szerokość; wyzerowana robiła z nich cienkie kreski. */
+ html.wak-v62 [data-animate-modal-popup="true"] div:not(:where(:has(> :is(input[type="radio"], input[type="checkbox"], [role="radio"], [role="checkbox"], [role="switch"])) > div, :has(> :is(input[type="radio"], input[type="checkbox"], [role="radio"], [role="checkbox"], [role="switch"])) > div > div:empty, :is(input[type="radio"], input[type="checkbox"], [role="radio"], [role="checkbox"], [role="switch"]) div)),
+ html.wak-v62 .wak-modal-fit div:not(:where(:has(> :is(input[type="radio"], input[type="checkbox"], [role="radio"], [role="checkbox"], [role="switch"])) > div, :has(> :is(input[type="radio"], input[type="checkbox"], [role="radio"], [role="checkbox"], [role="switch"])) > div > div:empty, :is(input[type="radio"], input[type="checkbox"], [role="radio"], [role="checkbox"], [role="switch"]) div)) {
  min-width: 0 !important;
  }
 
@@ -970,7 +1038,7 @@
  }
 
  html.wak-v62.wak-mode-chat:not(.wa-glass-on) [data-wak-attach-menu="1"] {
-   background-color: #1f2c34 !important;
+   background-color: var(--wak-surface, #1f2c34) !important;
    border: 1px solid rgba(255, 255, 255, 0.08) !important;
  }
 
@@ -1100,10 +1168,10 @@
  }
 
  /* === TWARDA GWARANCJA 1 KOLUMNY (NIGDY #side OBOK #main) === */
- html.wak-v62.wak-mode-chat #side {
+ html.wak-v62.wak-mode-chat #side:not(:where(:has([data-wak-call-root]))) {
    display: none !important;
  }
- html.wak-v62.wak-mode-list #main {
+ html.wak-v62.wak-mode-list #main:not(:where(:has([data-wak-call-root]))) {
    display: none !important;
  }
 
@@ -1222,6 +1290,8 @@
 
  let mode = "login";
  let activeTab = "chats";
+ let tabIntentUntil = 0;
+ let fastSyncUntil = 0;
  let callsSubView = "list";
  let hasCallsSplit = false;
  let hadMain = false;
@@ -1281,6 +1351,7 @@
  btn.type = "button";
  btn.className = "wbn-tab" + (t.id === "chats" ? " is-active" : "");
  btn.dataset.tab = t.id;
+ if (t.id === "chats") btn.setAttribute("aria-current", "page");
  btn.innerHTML = `
       <span class="wbn-pill">${t.icon}<span class="wbn-badge"></span></span>
       <span class="wbn-label">${t.label}</span>
@@ -1321,12 +1392,7 @@
  newChatFab.addEventListener("click", e => {
  e.preventDefault();
  e.stopPropagation();
- const realBtn = findTopNewChatButton();
- if (realBtn) {
- realBtn.click();
- setTimeout(syncLayout, 100);
- setTimeout(syncLayout, 300);
- }
+ openNewChat();
  });
 
  fabsWrap.appendChild(metaFab);
@@ -1347,7 +1413,11 @@
  });
 
  function updateCallsFabIcon() {
- callsFab.innerHTML = callsSubView === "actions" ? ICONS.history : ICONS.newCall;
+ // Zapis przy każdym odświeżeniu sam wywoływał kolejne odświeżenie (pętla co 85 ms).
+ const icon = callsSubView === "actions" ? "history" : "newCall";
+ if (callsFab.dataset.wakIcon === icon) return;
+ callsFab.dataset.wakIcon = icon;
+ callsFab.innerHTML = ICONS[icon];
  callsFab.setAttribute("aria-label", callsSubView === "actions" ? "Wróć do historii połączeń" : "Nowe połączenie");
  }
 
@@ -1438,11 +1508,77 @@
  return titleEl ? (titleEl.textContent || "").trim() : "";
  }
 
+ // Nowa kolumna (np. "Pobierz WhatsApp dla Windows") znika jeszcze przed narysowaniem
+ // ekranu, a nie dopiero przy następnym pełnym odświeżeniu układu.
+ function hideNewPlaceholders() {
+ if (mode !== "list" || !curWorkspace || !curWorkspace.isConnected || !curWinner || !curWinner.isConnected) return;
+ for (const col of curWorkspace.children) {
+ if (col === curWinner || col === curRailCol || col.classList.contains("wak-pane-hide")) continue;
+ if (col.classList.contains("wak-pane-full") || !isLeafPlaceholder(col)) continue;
+ markHide(col);
+ }
+ }
+
+ // Prawdziwe menu WhatsAppa są poza kolumnami; lista wewnątrz kolumny ustawień to zwykła treść.
+ function isSettingsPageContent(el) {
+ return !!el.closest(".wak-prof-stage") ||
+ (activeTab === "profile" && !!curWorkspace && Array.from(curWorkspace.children).some(col => col !== el && col.contains(el)));
+ }
+
+ // Okno lub menu na wierzchu: pływające skróty ustępują miejsca, pozycje się nie zmieniają.
+ let overlayReported = null;
+ function isOverlayOpen() {
+ const cl = document.documentElement.classList;
+ if (["wak-ms-sheet-open", "wak-emoji-open", "wak-mod-picker-open", "wak-console-open", "wak-theme-open"].some(c => cl.contains(c))) return true;
+ const seen = document.querySelectorAll(
+ '[role="dialog"], [data-animate-modal-popup="true"], [role="menu"], [data-animate-dropdown-item="true"], .wak-prof-info-stage'
+ );
+ for (const el of seen) {
+ if (el.closest("#side, #main, #wak-con-panel")) continue;
+ if (!el.classList.contains("wak-prof-info-stage") && !el.matches('[role="dialog"], [data-animate-modal-popup="true"]') &&
+ isSettingsPageContent(el)) continue;
+ if (isElActuallyVisible(el)) return true;
+ }
+ return false;
+ }
+ function syncOverlayState() {
+ const open = isOverlayOpen();
+ document.documentElement.classList.toggle("wak-overlay-open", open);
+ // Pingwin należy do aplikacji (od 1.1.10). Powtarzany sygnał podtrzymuje ukrycie;
+ // bez niego aplikacja sama przywraca pingwina.
+ if (open || overlayReported !== open) {
+ overlayReported = open;
+ try { window.WAk?.setOverlayOpen?.(open || window.__wakHubInList?.() === true); } catch (_) {}
+ }
+ }
+
  function exitChat() {
+ fastSyncUntil = Date.now() + 900;
  userClickChatUntil = 0;
  exitCooldownUntil = Date.now() + 1200;
  lastChatName = getChatName(document.getElementById("main"));
+ if (slideTo("out", "list")) return;
  setMode("list");
+ syncLayout();
+ }
+
+ /** Zmiana ekranu z ruchem jak w zwykłym WhatsAppie (dodatek „Płynne przejścia”). false: zmień od razu, bez ruchu. */
+ let flipPending = 0, tapTurn = 0;
+ function slideTo(kind, next) {
+ if (Date.now() < flipPending) return true;
+ const change = () => { flipPending = 0; if (next === "chat" && !document.getElementById("main")) return; setMode(next); syncLayout(); };
+ flipPending = Date.now() + 700;
+ try { if (window.__wakSmooth?.run(kind, change)) return true; } catch (_) {}
+ flipPending = 0;
+ return false;
+ }
+ /** Dotknięta rozmowa jest już na stronie: pokaż ją od razu, bez czekania na następne układanie ekranu. */
+ function openTappedChat() {
+ if (mode !== "list" || Date.now() < flipPending || Date.now() < exitCooldownUntil) return;
+ const main = document.getElementById("main"), name = getChatName(main);
+ if (!name || (name === lastChatName && hadMain)) return;
+ // Układ ekranu policzy samo przejście. Liczony też przed nim opóźniał ruch o ok. 30 ms.
+ if (!curRightCol && curWorkspace?.contains(main) && slideTo("in", "chat")) { userClickChatUntil = 0; lastChatName = name; return; }
  syncLayout();
  }
 
@@ -1522,21 +1658,57 @@
  return map;
  }
 
+ // Trust only a unique explicit selection from the native rail, never icon names or
+ // text. Some versions of WhatsApp expose no state; retain the requested tab then.
+ function readNativeActiveTab(map) {
+ const active = TAB_DEFS.filter(def => {
+   const btn = map[def.id];
+   if (!btn || !btn.isConnected) return false;
+   const current = btn.getAttribute("aria-current");
+   return btn.getAttribute("aria-selected") === "true" ||
+     btn.getAttribute("aria-pressed") === "true" ||
+     current === "page" || current === "true";
+ });
+ return active.length === 1 ? active[0].id : null;
+ }
+
+ function reconcileActiveTab(now = Date.now()) {
+ const native = readNativeActiveTab(railMap);
+ if (!native) return activeTab;
+ if (native === activeTab) {
+   tabIntentUntil = 0;
+ } else if (now >= tabIntentUntil) {
+   activeTab = native;
+   callsSubView = "list";
+   tabIntentUntil = 0;
+ }
+ return native;
+ }
+
  function syncBottomNavUI() {
  railMap = mapRailButtons(curRailEl);
+ // Dotknięta zakładka świeci od razu; WhatsApp potwierdza zmianę dopiero po chwili.
+ const displayedTab = Date.now() < tabIntentUntil ? activeTab : readNativeActiveTab(railMap) || activeTab;
 
  TAB_DEFS.forEach(def => {
  const btn = bottomNav.querySelector(`.wbn-tab[data-tab="${def.id}"]`);
  if (!btn) return;
  const realBtn = railMap[def.id];
  btn.style.display = realBtn ? "flex" : "none";
- btn.classList.toggle("is-active", activeTab === def.id);
+ const selected = displayedTab === def.id && !!realBtn;
+ btn.classList.toggle("is-active", selected);
+ if (selected) {
+   if (btn.getAttribute("aria-current") !== "page") btn.setAttribute("aria-current", "page");
+ } else if (btn.hasAttribute("aria-current")) {
+   btn.removeAttribute("aria-current");
+ }
 
  const badge = btn.querySelector(".wbn-badge");
  if (badge && def.id === "chats" && realBtn) {
  const numMatch = (realBtn.textContent || "").match(/\d+/);
  if (numMatch && Number(numMatch[0]) > 0) {
- badge.textContent = Number(numMatch[0]) > 99 ? "99+" : numMatch[0];
+ const count = Number(numMatch[0]) > 99 ? "99+" : numMatch[0];
+ if (badge.textContent !== count) badge.textContent = count;
  badge.classList.add("has-count");
  } else {
  badge.classList.remove("has-count");
@@ -1564,21 +1736,102 @@
  updateCallsFabIcon();
  }
 
+ // WhatsApp przez chwilę nie ma na ekranie ani starego, ani nowego widoku. Przeglądarka trzyma
+ // wtedy obraz poprzedniego ekranu, dopóki nowy nie jest gotowy (najwyżej 350 lub 600 ms).
+ let tabTransition = null;
+ const TAB_READY = {
+ chats: () => {
+ const side = document.getElementById("side");
+ return !!side && side.getBoundingClientRect().width > 200 && !!document.querySelector("#pane-side > *");
+ },
+ profile: () => Array.from(document.querySelectorAll(".wak-prof-stage")).some(el => el.getBoundingClientRect().width > 200 && el.querySelectorAll('button, [role="button"], [role="listitem"]').length > 3 && (el.textContent || "").length > 60)
+ };
  function switchBottomTab(tabId) {
+ const ready = TAB_READY[tabId];
+ if (tabId === "chats" && activeTab === "calls" && !tabTransition && document.querySelector("#side #pane-side > *")) {
+ holdList();
+ performTabSwitch(tabId);
+ syncLayout();
+ window.dispatchEvent(new Event("wak-screen"));
+ return;
+ }
+ if (!ready || activeTab === tabId || tabTransition || (tabId === "chats" && ready()) ||
+ typeof document.startViewTransition !== "function" || document.visibilityState !== "visible") {
+ performTabSwitch(tabId);
+ return;
+ }
+ let switched = false, guard = 0;
+ const change = async () => {
+ if (switched) return;
+ switched = true;
+ clearTimeout(guard);
+ performTabSwitch(tabId);
+ const until = Date.now() + (tabId === "chats" ? 350 : 600);
+ while (!ready() && Date.now() < until) {
+ await new Promise(resolve => setTimeout(resolve, tabId === "chats" ? 16 : 40));
+ syncLayout();
+ // Klatki stoją, więc dodatki czekające na klatkę muszą dostać sygnał wprost.
+ window.dispatchEvent(new Event("wak-screen"));
+ }
+ window.dispatchEvent(new Event("wak-screen"));
+ };
+ try {
+ const transition = document.startViewTransition(change);
+ const done = () => { if (tabTransition === transition) tabTransition = null; };
+ tabTransition = transition;
+ // Przeglądarka nie oddała klatki na czas: przełącz zakładkę bez animacji, kliknięcie nie może czekać.
+ guard = setTimeout(() => { if (switched) return; change(); done(); try { transition.skipTransition(); } catch (_) {} }, 200);
+ transition.ready.catch(() => {});
+ transition.updateCallbackDone.catch(() => {});
+ transition.finished.then(done, done);
+ } catch (_) {
+ tabTransition = null;
+ if (!switched) performTabSwitch(tabId);
+ }
+ }
+
+ // Pod Połączeniami leży dotychczasowa lista czatów. WhatsApp ją wyszarza, wygasza i po chwili buduje nową.
+ // Pokazujemy ją od razu i w pełnym kolorze, aż ta nowa zajmie jej miejsce.
+ let holdTimer = 0;
+ function holdList() {
+ const root = document.documentElement, until = Date.now() + 1200;
+ let held = [], first = document.getElementById("side");
+ clearTimeout(holdTimer);
+ const release = () => { root.classList.remove("wak-list-hold"); held.forEach(el => el.removeAttribute("data-wak-hold")); held = []; };
+ const step = () => {
+ if (!root.classList.contains("wak-list-hold")) return;
+ const side = document.getElementById("side");
+ // Nowa lista dostaje jeszcze chwilę, bo też potrafi się powoli pojawiać.
+ const fresh = side && side !== first;
+ if (fresh) { first = side; clearTimeout(holdTimer); holdTimer = setTimeout(release, 260); }
+ if (activeTab !== "chats" || mode !== "list" || Date.now() > until) { release(); return; }
+ for (let el = side; el && el.id !== "app" && el !== document.body; el = el.parentElement) if (!el.hasAttribute("data-wak-hold")) { el.setAttribute("data-wak-hold", ""); held.push(el); }
+ if (fresh) { syncLayout(); window.dispatchEvent(new Event("wak-screen")); }
+ requestAnimationFrame(step);
+ };
+ root.classList.add("wak-list-hold");
+ queueMicrotask(step); // po performTabSwitch, przed narysowaniem klatki
+ }
+
+ function performTabSwitch(tabId) {
+ railMap = mapRailButtons(curRailEl);
+ const targetBtn = railMap[tabId];
+ if (!targetBtn || !targetBtn.isConnected || targetBtn.disabled ||
+     targetBtn.getAttribute("aria-disabled") === "true") return;
  activeTab = tabId;
+ tabIntentUntil = Date.now() + 900;
  if (tabId === "calls") {
  callsSubView = "list";
  updateCallsFabIcon();
  }
  if (mode !== "list") setMode("list");
- const targetBtn = railMap[tabId];
- if (targetBtn) {
+ fastSyncUntil = Date.now() + 900;
  targetBtn.click();
- }
  syncBottomNavUI();
  setTimeout(syncLayout, 60);
  setTimeout(syncLayout, 220);
  setTimeout(syncLayout, 520);
+ setTimeout(syncLayout, 950);
  }
 
  function findTopNewChatButton() {
@@ -1597,6 +1850,60 @@
  );
  }) || null
  );
+ }
+
+ /** Przycisk nad listą, który ma nacisnąć nasz „Nowy czat”. WhatsApp zmienia jego nazwę i miejsce w stronie. */
+ function findNewChatTarget() {
+   const named = findTopNewChatButton();
+   if (named) return named;
+   const app = document.getElementById("app");
+   if (!app) return null;
+   const row = [];
+   for (const b of app.querySelectorAll('button, [role="button"], a, [tabindex]')) {
+     if (b.closest('#main, #pane-side, .wak-rail-col, [data-wak-lrf-rail], [role="listitem"], [role="row"], [role="dialog"]')) continue;
+     if (!b.querySelector("svg, [data-icon]") || b.querySelector('button, [role="button"], a, [tabindex]')) continue;
+     const r = b.getBoundingClientRect();
+     if (r.top < 0 || r.top + r.height / 2 > 72 || r.width < 18 || r.width > 72 || r.left < innerWidth * 0.5) continue;
+     const name = [b.getAttribute("aria-label"), b.title, b.getAttribute("data-icon"), ...Array.from(b.querySelectorAll("[data-icon]"), e => e.getAttribute("data-icon")), b.querySelector("svg title")?.textContent].join(" ").toLowerCase();
+     if (/nowy|nowa|\bnew\b|new-|compose|chat-plus|chat-add/.test(name)) return b;
+     if (!/menu|more|więcej|opcj|option|szukaj|search|filtr|filter/.test(name)) row.push({ b, x: r.left });
+   }
+   row.sort((p, q) => p.x - q.x);
+   return row.length ? row[row.length - 1].b : null;
+ }
+
+ let newChatTry = 0;
+ function openNewChat() {
+   const id = ++newChatTry, target = findNewChatTarget();
+   let opened = false;
+   const watch = new MutationObserver(list => {
+     opened ||= list.some(m => Array.from(m.addedNodes).some(n => n.nodeType === 1 && !/^wak-/.test(n.id || "") &&
+       (n.querySelector('input, [role="textbox"], [data-icon*="back"]') || n.getElementsByTagName("*").length > 60)));
+   });
+   watch.observe(document.body, { childList: true, subtree: true });
+   const steps = [];
+   if (target) steps.push(() => target.click(), () => {
+     const r = target.getBoundingClientRect(), at = { bubbles: true, cancelable: true, view: window, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+     target.dispatchEvent(new PointerEvent("pointerdown", { ...at, pointerType: "touch", isPrimary: true }));
+     target.dispatchEvent(new MouseEvent("mousedown", at));
+     target.dispatchEvent(new PointerEvent("pointerup", { ...at, pointerType: "touch", isPrimary: true }));
+     target.dispatchEvent(new MouseEvent("mouseup", at));
+     target.dispatchEvent(new MouseEvent("click", at));
+   });
+   // Skrót „Nowy czat” samego WhatsApp Web.
+   steps.push(() => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", code: "KeyN", keyCode: 78, which: 78, ctrlKey: true, altKey: true, bubbles: true, cancelable: true })));
+   const next = () => {
+     if (id !== newChatTry || opened || !steps.length) {
+       watch.disconnect();
+       if (id === newChatTry && !opened) try { window.WAk?.toast?.("WhatsApp nie otworzył nowego czatu. Dotknij plusa u góry."); } catch {}
+       return;
+     }
+     steps.shift()();
+     setTimeout(syncLayout, 100);
+     setTimeout(syncLayout, 300);
+     setTimeout(next, 550);
+   };
+   next();
  }
 
  function hasSideBySideSplit(el) {
@@ -2102,6 +2409,7 @@
    if (h < 520) {
      return Math.max(195, Math.min(285, h - 108));
    }
+   if (window.__wakEmojiTall) return Math.max(300, h - 210); // rozciągnięty uchwytem
    return Math.max(300, Math.min(365, Math.round(h * 0.44)));
  }
 
@@ -2133,6 +2441,8 @@
 
  function isRealEmojiPanel(el) {
    if (!el || !el.isConnected) return false;
+   // Najtańszy z warunków poniżej idzie pierwszy: tak odpada prawie każda zmiana na stronie.
+   if (el !== activeEmojiEl && el.querySelectorAll('button, [role="button"], [role="tab"], img').length < 4) return false;
    if (el.getAttribute("data-wak-emoji-closing") === "1") return false;
    if (el.id === "main" || el.id === "app" || el.id === "side") return false;
    if (el.querySelector("#main, #side")) return false;
@@ -2247,7 +2557,7 @@
 
  // Naprawa uciętej o 1–3 px 9. emotki po prawej stronie (równa siatka 9 kolumn na 100% szerokości)
  function normalizeEmojiGrid(panelRoot) {
-   if (!panelRoot || !panelRoot.isConnected) return;
+   if (!panelRoot || !panelRoot.isConnected || panelRoot.hasAttribute("data-wak-xp")) return;
    const vw = window.innerWidth || 384;
 
    // 1. Zbij stałe desktopowe szerokości (> vw) na wrapperach wewnątrz panelu
@@ -2314,13 +2624,13 @@
 
  // Układ wewnętrzny panelu emotek / GIF / naklejek: dolny pasek z przyciskiem GIF zawsze widoczny!
  function layoutEmojiInternals(panelRoot) {
-   if (!panelRoot || !panelRoot.isConnected) return;
+   if (!panelRoot || !panelRoot.isConnected || panelRoot.hasAttribute("data-wak-xp")) return; // ułożony przez media-emoji-fix.js
 
    // 1. Znajdź dolny pasek przełączania (Emoji / GIF / Naklejki) po przycisku GIF
    const gifBtn = Array.from(panelRoot.querySelectorAll('button, [role="button"], [role="tab"]')).find(b => {
      const t = (b.textContent || "").trim().toUpperCase();
      const lbl = (b.getAttribute("aria-label") || b.title || "").toUpperCase();
-     return t === "GIF" || lbl === "GIF" || !!b.querySelector('[data-icon*="gif"]');
+     return t === "GIF" || /\bGIF/.test(lbl) || !!b.querySelector('[data-icon*="gif"]') || /\bgif/i.test(b.querySelector("svg title")?.textContent || "");
    });
 
    let stageRoot = panelRoot;
@@ -2330,11 +2640,11 @@
      let shell = gifBtn.parentElement;
      while (shell && shell !== panelRoot.parentElement && panelRoot.contains(shell)) {
        const visKids = Array.from(shell.children).filter(ch => {
-         if (ch.tagName === "SCRIPT" || ch.tagName === "STYLE") return false;
+         if (ch.tagName === "SCRIPT" || ch.tagName === "STYLE" || String(ch.id).startsWith("wak-")) return false;
          return getComputedStyle(ch).display !== "none";
        });
        if (visKids.length >= 2) {
-         const otherBig = visKids.some(k => k !== bottomChild && (k.querySelector('input, [role="tablist"], img, svg') || k.getBoundingClientRect().height >= 60));
+         const otherBig = visKids.some(k => k !== bottomChild && (k.querySelector('input, [role="tablist"], img') || k.getBoundingClientRect().height >= 60));
          const bottomSmall = bottomChild.getBoundingClientRect().height <= 76 && !bottomChild.querySelector("input");
          if (otherBig && bottomSmall) {
            // Oznacz wszystkie pojedyncze wrappery od panelRoot w dół do shell
@@ -2364,7 +2674,7 @@
    let cur = stageRoot;
    for (let depth = 0; depth < 6 && cur; depth++) {
      const visibleKids = Array.from(cur.children).filter(ch => {
-       if (ch.tagName === "SCRIPT" || ch.tagName === "STYLE") return false;
+       if (ch.tagName === "SCRIPT" || ch.tagName === "STYLE" || String(ch.id).startsWith("wak-")) return false;
        if (ch.getAttribute("data-wak-emoji-bottombar") === "1") return false;
        return getComputedStyle(ch).display !== "none";
      });
@@ -2888,6 +3198,45 @@
    }
  }
 
+ // Spinacz przy otwartej klawiaturze: klawiatura się chowa, strona zmienia wysokość, a WhatsApp zamyka wtedy swoje okienka.
+ // Menu znikało, zanim było je widać. Wyłączamy to zamykanie tylko temu jednemu menu (tak samo jak panelowi emotek w media-emoji-fix).
+ // Zmierzone na telefonie: menu dostaje kursor 70 ms po dotknięciu, wysokość zmienia się po 154 ms, a WhatsApp zgłasza menu jako pusty element.
+ // Druga przyczyna: schowana klawiatura przesuwa rozmowę, a WhatsApp zamyka menu przy każdym przewinięciu poza nim.
+ let attachTouchedAt = -9999, headerTouched = false, attachOpenMenu = null, heightChangedAt = -9999;
+ function keepAttachOnResize(menu) {
+   try {
+     const uim = Object.values(window.require("WAWebUim")).find(x => x?.Manager);
+     const walk = item => {
+       const node = item.getNode?.();
+       if (node && item.dismissOnWindowResize && (node.contains(menu) || !node.textContent)) item.dismissOnWindowResize = false;
+       for (const child of item.children || []) walk(child);
+     };
+     walk(uim.Manager.root);
+   } catch (_) {} // strona zmieniła budowę: zostaje po staremu
+ }
+ window.addEventListener("click", e => {
+   // Menu ⋮ w nagłówku czatu znikało przy klawiaturze tak samo jak menu spinacza.
+   const button = e.target?.closest?.('#main footer button, #main footer [role="button"], #main header button, #main header [role="button"]');
+   if (button) { attachTouchedAt = performance.now(); headerTouched = !!button.closest("header"); }
+ }, true);
+ window.addEventListener("focusin", e => {
+   if (performance.now() - attachTouchedAt > 1500) return;
+   const menu = e.target?.closest?.('[role="menu"], [role="application"], ul');
+   if (!menu || menu.closest("#main, #side")) return;
+   if (!looksLikeAttachMenu(menu) && !(headerTouched && menu.querySelectorAll('[role="menuitem"]').length >= 3)) return;
+   attachOpenMenu = menu;
+   keepAttachOnResize(menu);
+   // Menu zgłasza się tuż po kursorze, w tym samym kroku. Zegar bywał spóźniony: klawiatura potrafi schować się wcześniej.
+   queueMicrotask(() => keepAttachOnResize(menu));
+ }, true);
+ window.addEventListener("resize", () => { heightChangedAt = performance.now(); }, true);
+ window.addEventListener("scroll", e => {
+   if (!attachOpenMenu) return;
+   const now = performance.now();
+   if (!attachOpenMenu.isConnected || now - attachTouchedAt > 2500) { attachOpenMenu = null; return; }
+   if (now - heightChangedAt < 600 && !attachOpenMenu.contains(e.target)) e.stopImmediatePropagation();
+ }, true);
+
  // --- Menu kontekstowe wiadomości + pasek reakcji ---
  function findContextMenu() {
    const candidates = new Set();
@@ -3353,8 +3702,9 @@
  const rows = main.querySelectorAll('[role="row"]');
  if (rows.length === 0) return;
 
+ const selecting = document.documentElement.classList.contains("wak-mod-sel-open");
  let anc = rows[0].parentElement;
- for (let i = 0; i < 4 && anc && anc !== main; i++) {
+ for (let i = 0; i < 4 && anc && anc !== main && !selecting; i++) {
  const cs = getComputedStyle(anc);
  if (parseFloat(cs.paddingLeft) > 14 || parseFloat(cs.paddingRight) > 14) {
  anc.classList.add("wak-row-zero");
@@ -3381,7 +3731,7 @@
  const cs = getComputedStyle(el);
  const pl = parseFloat(cs.paddingLeft) || 0;
  const pr = parseFloat(cs.paddingRight) || 0;
- if (pl > 14 || pr > 14) {
+ if (!selecting && (pl > 14 || pr > 14)) {
  if (!appliedOuterTight) {
  el.classList.add("wak-row-tight");
  el.classList.remove("wak-row-zero");
@@ -3460,6 +3810,76 @@
  });
  }
 
+ function compactChatHeader(header) {
+ const title = header.querySelector("span[title]") ||
+ Array.from(header.querySelectorAll('span[dir="auto"]')).find(s => !s.closest("#wak-back-btn"));
+ if (!title) return;
+ const icons = Array.from(header.querySelectorAll('button, [role="button"]')).filter(b =>
+ !b.id.startsWith("wak-") && !b.contains(title) && !b.querySelector("img, button, [role=button]") &&
+ !!b.querySelector("svg, [data-icon]") && b.getBoundingClientRect().width <= 76
+ );
+ const shown = icons.filter(b => !b.classList.contains("wak-hide-chat-search"));
+ if (shown.length < 2) return;
+ // Wspólny pojemnik ikon. Jeśli zawiera też nazwę, układ jest nieznany: nic nie zmieniaj.
+ let box = shown[0].parentElement;
+ while (box && box !== header && !icons.every(b => box.contains(b))) box = box.parentElement;
+ if (!box || box === header || box.contains(title)) return;
+ shown.forEach(b => {
+ if (!b.classList.contains("wak-hdr-btn")) b.classList.add("wak-hdr-btn");
+ });
+ icons.forEach(b => {
+ for (let el = b.parentElement; el; el = el.parentElement) {
+ if (!el.classList.contains("wak-hdr-tight")) el.classList.add("wak-hdr-tight");
+ if (el === box) break;
+ }
+ });
+ const name = directChildOf(box.parentElement, title);
+ if (name && !name.classList.contains("wak-hdr-name")) name.classList.add("wak-hdr-name");
+if (name && name !== title) { giveNameRoom(header, title, name); widenName(header, title, name); }
+}
+
+/** Ucięta nazwa: zabiera puste miejsce między zdjęciem, nazwą i ikonkami, zmierzone na ekranie. */
+function widenName(header, title, name) {
+if (!title.offsetWidth || title.scrollWidth <= title.clientWidth + 1 || name.dataset.wakWide === "0") return;
+const pic = header.querySelector("img");
+let left = title;
+while (pic && left.parentElement && left.parentElement !== header.parentElement && !left.parentElement.contains(pic)) left = left.parentElement;
+const seen = b => b.id !== "wak-back-btn" && !b.contains(title) && !b.querySelector("img") && b.offsetWidth > 0 && b.offsetWidth <= 76;
+const edge = () => Math.min(...Array.from(header.querySelectorAll('button, [role="button"]')).filter(seen).map(b => b.getBoundingClientRect().left).filter(x => x >= title.getBoundingClientRect().left + 20));
+const old = [[left, "margin-left"], [name, "margin-right"]].map(([el, p]) => [el, p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)]);
+const t = title.getBoundingClientRect(), p = pic && pic.offsetWidth ? pic.getBoundingClientRect() : null, e = edge(), was = title.clientWidth;
+const gapLeft = p && left !== title ? t.left - p.right : 0, gapRight = Number.isFinite(e) ? e - t.right : 0;
+if (gapLeft <= 11 && gapRight <= 7) return;
+const now = (el, prop) => parseFloat(getComputedStyle(el).getPropertyValue(prop)) || 0;
+if (gapLeft > 11 && gapLeft < 60) left.style.setProperty("margin-left", (now(left, "margin-left") - (gapLeft - 8)).toFixed(1) + "px", "important");
+if (gapRight > 7 && gapRight < 90) name.style.setProperty("margin-right", (now(name, "margin-right") - (gapRight - 4)).toFixed(1) + "px", "important");
+const n = title.getBoundingClientRect(), q = p && pic.getBoundingClientRect(), f = edge();
+if (title.clientWidth > was && (!p || (n.left >= q.right + 4 && Math.abs(q.width - p.width) < 1 && Math.abs(q.left - p.left) < 1)) && (!Number.isFinite(f) || (n.right <= f + 1 && Math.abs(f - e) < 1))) return;
+for (const [el, prop, value, priority] of old) if (value) el.style.setProperty(prop, value, priority); else el.style.removeProperty(prop);
+name.dataset.wakWide = "0"; // nieznany układ: zostaw, jak było
+}
+
+/** Puste miejsca obok zdjęcia i nazwy też oddają miejsce nazwie, o ile zdjęcie zostaje takie samo. */
+function giveNameRoom(header, title, name) {
+if (name.dataset.wakHdr === "0" || title.classList.contains("wak-hdr-text")) return;
+if (!title.offsetWidth || !header.offsetHeight) return; // jeszcze niewidoczny, zmierz później
+const pic = header.querySelector("img");
+let text = name, side = null;
+for (let el = title; pic && el && el !== header; el = el.parentElement) {
+if (el.contains(pic)) break;
+if (el.parentElement.contains(pic)) { text = el; side = directChildOf(el.parentElement, pic); break; }
+}
+for (let el = title; el; el = el.parentElement) { el.classList.add("wak-hdr-text"); if (el === text) break; }
+if (!side || side === pic || !pic.offsetWidth) return;
+const a = pic.getBoundingClientRect();
+side.classList.add("wak-hdr-pic");
+const b = pic.getBoundingClientRect(), t = title.getBoundingClientRect();
+if (Math.abs(a.width - b.width) <= 1 && Math.abs(a.height - b.height) <= 1 && t.left >= b.right + 4) return;
+name.dataset.wakHdr = "0"; // nieznany układ: zostaw, jak było
+side.classList.remove("wak-hdr-pic");
+header.querySelectorAll(".wak-hdr-text").forEach(el => el.classList.remove("wak-hdr-text"));
+}
+
  function polishChatHeaderAndFooter(main) {
  if (!main) return;
 
@@ -3491,6 +3911,7 @@
  !!b.querySelector('[data-icon*="search"]');
  if (isSearch) b.classList.add("wak-hide-chat-search");
  });
+ compactChatHeader(header);
  }
 
  const footer = main.querySelector("footer");
@@ -3813,11 +4234,14 @@
 
    document.querySelectorAll('[role="menu"], [role="listbox"]').forEach(el => {
      if (el.closest('[data-wak-emoji-panel="1"], [data-wak-attach-menu="1"], [data-wak-ctx-menu="1"], [data-wak-react-bar="1"]')) return;
+     // Lista w ustawieniach (np. Konto) ma rolę menu, ale jest zwykłą treścią panelu.
+     if (isSettingsPageContent(el)) return;
      const box = findFloatingMenuContainer(el) || el;
      if (box && !box.closest("#side") && !box.closest("#main")) menus.add(box);
    });
 
    document.querySelectorAll('[data-animate-dropdown-item="true"], [role="menuitem"]').forEach(item => {
+     if (isSettingsPageContent(item)) return;
      const box = findFloatingMenuContainer(item);
      if (box) menus.add(box);
    });
@@ -3867,8 +4291,13 @@
    document.documentElement.classList.toggle("wak-kbd-open", shrunk || isTyping);
  }
 
+ let layoutStale = true, lastLayoutAt = 0;
  function syncLayout() {
+ if (Date.now() < flipPending) return; // za chwilę zrobi to samo płynne przejście
+ layoutStale = false;
+ lastLayoutAt = performance.now();
  ensureChromeMounted();
+ syncOverlayState();
  updateKeyboardState();
  hasCallsSplit = false;
 
@@ -3889,6 +4318,8 @@
  }
 
  curRailEl = railEl;
+ railMap = mapRailButtons(curRailEl);
+ reconcileActiveTab();
  const struct = findStructure(app, side, main, railEl);
  if (!struct) {
  fitModalsAndMenus();
@@ -3907,6 +4338,7 @@
 
  const cols = Array.from(workspaceRow.children).filter(c =>
  c !== railCol &&
+ !c.hasAttribute("data-wak-call-root") &&
  isElementVisibleByWA(c) &&
  c.getAttribute("role") !== "dialog" &&
  !c.hasAttribute("data-animate-modal-backdrop") &&
@@ -3949,6 +4381,7 @@
  if (freshlyMounted || userClickedAndReady) {
  userClickChatUntil = 0;
  lastChatName = curName;
+ if (slideTo("in", "chat")) return;
  setMode("chat");
  }
  }
@@ -3988,6 +4421,7 @@
  curWinner = mainCol;
  }
  enforceSingleColumnForChat(app, side, main);
+ polishChatHeaderAndFooter(main); // dopiero teraz nagłówek ma swoją szerokość
  polishChatMessages(main);
  syncBottomNavUI();
  fitModalsAndMenus();
@@ -4104,6 +4538,39 @@
    }, { capture: true, passive: false });
  });
 
+ // === 1b. KLAWIATURA ZOSTAJE PO WYSŁANIU ===
+ // Dotknięcie Wyślij przenosi fokus na przycisk, a wtedy Android chowa klawiaturę. Zatrzymujemy go w polu.
+ let composingWord = false, keepKbdUntil = 0, keepTurns = 0;
+ document.addEventListener("compositionstart", e => { if (e.target === getComposeBox()) composingWord = true; }, true);
+ document.addEventListener("compositionend", () => { composingWord = false; }, true);
+ function refocusCompose(compose) {
+   const focus = window.__wakMefOrigFocus || window.__wakNativeFocus || HTMLElement.prototype.focus;
+   try { focus.call(compose, { preventScroll: true }); } catch {}
+ }
+ window.addEventListener("mousedown", e => {
+   if (!isChatModeNow() || activeEmojiEl) return;
+   const btn = e.target?.closest?.('#main footer button, #main footer [role="button"]');
+   const compose = btn && getComposeBox();
+   if (!compose || btn !== findRightActionBtn() || !isRealSendBtn(btn) || !hasComposeText() || !compose.contains(document.activeElement)) return;
+   e.preventDefault();
+   if (!isKeyboardOpenNow()) return;
+   keepKbdUntil = Date.now() + 700;
+   keepTurns = 0;
+   if (!composingWord) return;
+   // Zatwierdź podkreślone słowo, inaczej klawiatura dopisałaby je do następnej wiadomości.
+   const sel = getSelection(), range = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+   try { compose.blur(); } catch {}
+   refocusCompose(compose);
+   if (range && compose.contains(range.startContainer)) { sel.removeAllRanges(); sel.addRange(range); }
+ }, { capture: true, passive: false });
+ document.addEventListener("focusout", e => {
+   if (Date.now() > keepKbdUntil || e.target !== getComposeBox() || e.relatedTarget || ++keepTurns > 6) return; // dwa skrypty nie mogą przerzucać się kursorem bez końca
+   queueMicrotask(() => {
+     const compose = getComposeBox();
+     if (compose && !activeEmojiEl && Date.now() <= keepKbdUntil && (!document.activeElement || document.activeElement === document.body)) refocusCompose(compose);
+   });
+ }, true);
+
  // === 2. OCHRONA PO DŁUGIM PRZYTRZYMANIU: podniesienie palca NIE może zamykać nowo otwartego menu/reakcji ===
  ["pointerdown", "mousedown", "mouseup", "pointerup"].forEach(evName => {
    window.addEventListener(evName, e => {
@@ -4127,6 +4594,12 @@
 
    // Tapnięcie w wyszukiwarkę emoji ("Szukaj emotikonów") — również na pigułce obok tekstu!
    if (activeEmojiEl && activeEmojiEl.contains(target)) {
+     if (target.closest(".xp-find")) { // lupa: kursor stawia panel, tu tylko nie blokujemy pola
+       emojiSearchUserTappedUntil = Date.now() + 15000;
+       emojiOpeningGuardUntil = 0;
+       emojiOpenedUntil = 0;
+       return;
+     }
      const searchInp = findEmojiSearchInputFromTarget(target, activeEmojiEl);
      if (searchInp) {
        emojiSearchUserTappedUntil = Date.now() + 15000;
@@ -4209,7 +4682,8 @@
      return;
    }
 
-   const inPaneSide = target.closest("#pane-side");
+   // W Połączeniach WhatsApp używa tego samego miejsca na historię rozmów: dotknięcie wpisu nie otwiera czatu.
+   const inPaneSide = activeTab !== "calls" && target.closest("#pane-side");
    if (inPaneSide) {
      if (target.closest("button")) return;
      const row = target.closest('[role="listitem"], [role="row"], [role="gridcell"]');
@@ -4220,15 +4694,22 @@
          return;
        }
        userClickChatUntil = Date.now() + 2000;
-       setTimeout(() => {
+       exitCooldownUntil = 0; // świadome dotknięcie; blokada jest tylko na samoczynny powrót do czatu
+       const wanted = (row.querySelector("span[title]")?.getAttribute("title") || "").trim(), tapAt = Date.now(), tap = ++tapTurn;
+       const show = () => {
+         if (tap !== tapTurn || mode !== "list") return;
+         const m = document.getElementById("main"), name = getChatName(m);
+         // W tle zostaje poprzednia rozmowa: nie pokazuj jej, zanim strona nie wczyta dotkniętej.
+         if (m && name && wanted && name !== wanted && name === lastChatName && Date.now() - tapAt < 900) { setTimeout(show, 30); return; }
          syncLayout();
-         const m = document.getElementById("main");
-         if (m && Date.now() > exitCooldownUntil && !curRightCol) {
-           lastChatName = getChatName(m);
+         if (m && mode === "list" && Date.now() >= flipPending && Date.now() > exitCooldownUntil && !curRightCol) {
+           lastChatName = name;
+           if (slideTo("in", "chat")) return;
            setMode("chat");
            syncLayout();
          }
-       }, 110);
+       };
+       setTimeout(show, 110);
      }
      return;
    }
@@ -4495,26 +4976,49 @@
        if (t.tagName === "INPUT" || t.tagName === "TEXTAREA") t.readOnly = false;
      }
    }
-   [50, 160, 320].forEach(ms => setTimeout(() => { syncViewportHeight(); updateKeyboardState(); }, ms));
+   [50, 160, 320].forEach(ms => onceIn("in", ms, () => { syncViewportHeight(); updateKeyboardState(); }));
  }, true);
 
+ // Najwyżej jeden zegar każdego rodzaju naraz. Kursor potrafi skoczyć tysiące razy na sekundę i zegary zatykały stronę.
+ const waitingFor = new Set();
+ function onceIn(kind, ms, run) {
+   const key = kind + ms;
+   if (waitingFor.has(key)) return;
+   waitingFor.add(key);
+   setTimeout(() => { waitingFor.delete(key); run(); }, ms);
+ }
  document.addEventListener("focusout", () => {
-   [80, 220, 380].forEach(ms => setTimeout(() => {
+   [80, 220, 380].forEach(ms => onceIn("out", ms, () => {
      syncViewportHeight();
      updateKeyboardState();
      fixEmojiPanelAndKeyboard();
-   }, ms));
+   }));
  }, true);
+
+ // Escape wysłany na cały dokument zamyka w WhatsAppie i menu, i czat. Ma trafić w menu, tak jak na komputerze.
+ // Pytania WhatsAppa (role="alertdialog") słuchają tylko kodu 27. Bez niego Escape je omija i zamyka czat.
+ function pressEscape(menu) {
+   const now = document.activeElement, item = menu?.isConnected && menu.querySelector('[role="menuitem"], button, [tabindex]');
+   const inside = now && now !== document.body && !now.closest("#main, #side");
+   (inside ? now : item || document).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true, ...(menu?.matches?.('[role="alertdialog"]') ? { keyCode: 27, which: 27 } : {}) }));
+ }
+ window.__wakEscape = pressEscape;
 
  // === GEST / PRZYCISK WSTECZ Z ANDROIDA ===
  window.__wakHandleBack = () => {
+   const question = Array.from(document.querySelectorAll('[data-wds-dialog-overlay] [role="alertdialog"]')).filter(isElActuallyVisible).pop();
+   if (question) { // Wstecz zamyka samo pytanie, nie czat pod nim
+     pressEscape(question);
+     return true;
+   }
+
    if (activeMediaEditorEl && isElActuallyVisible(activeMediaEditorEl)) {
      const closeMediaBtn = activeMediaEditorEl.querySelector(
        '[data-icon="x"], [data-icon="x-alt"], [data-icon="x-viewer"], button[aria-label*="Zamknij" i], button[aria-label*="Close" i]'
      );
      clearMediaEditorMarks();
      if (closeMediaBtn) (closeMediaBtn.closest('button, [role="button"]') || closeMediaBtn).click();
-     else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+     else pressEscape();
      return true;
    }
 
@@ -4522,32 +5026,32 @@
    if (openModal) {
      const cancelBtn = openModal.querySelector('[data-icon="x"], [aria-label="Zamknij"], [aria-label="Close"], [aria-label="Anuluj"], [aria-label="Cancel"]');
      if (cancelBtn) (cancelBtn.closest('button, [role="button"]') || cancelBtn).click();
-     else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+     else pressEscape();
      return true;
    }
 
    if ((activeCtxMenuEl && isElActuallyVisible(activeCtxMenuEl)) || (activeReactBarEl && isElActuallyVisible(activeReactBarEl))) {
+     pressEscape(activeCtxMenuEl);
      clearCtxMarks();
-     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
      return true;
    }
 
    if (activeAttachEl && isElActuallyVisible(activeAttachEl)) {
+     pressEscape(activeAttachEl);
      clearAttachMarks(true);
-     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
      return true;
    }
 
    const visibleMenu = Array.from(document.querySelectorAll('[role="menu"], [data-animate-dropdown-item="true"], .wak-menu-fit')).find(isElActuallyVisible);
    if (visibleMenu) {
-     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+     pressEscape(visibleMenu);
      return true;
    }
 
    if (activeEmojiEl && isRealEmojiPanel(activeEmojiEl)) {
      if (!closeRealEmojiPanelSafely(false)) {
        clearEmojiMarks(true);
-       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+       pressEscape();
      }
      return true;
    }
@@ -4596,12 +5100,20 @@
  };
 
  let syncTimer = 0;
+ let syncFrame = 0;
  const scheduleSync = () => {
+   // Tuż po zmianie zakładki lub wyjściu z czatu układaj ekran przed najbliższą klatką.
+   if (!syncFrame && Date.now() < fastSyncUntil) {
+     syncFrame = requestAnimationFrame(() => {
+       syncFrame = 0;
+       syncLayout();
+     });
+   }
    if (syncTimer) return;
    syncTimer = setTimeout(() => {
      syncTimer = 0;
      syncLayout();
-   }, 85);
+   }, 120);
  };
 
  // Natychmiastowe złapanie panelu emotek, przełączenia na Naklejki oraz menu spinacza przed malowaniem (zero błysku!)
@@ -4657,8 +5169,11 @@
        }
      }
    }
+   layoutStale = true;
+   hideNewPlaceholders();
    syncMediaSendEditor();
    scheduleSync();
+   if (Date.now() < userClickChatUntil) openTappedChat();
  });
 
  window.__wakDiag = () => {
@@ -4688,9 +5203,203 @@
  if (document.body) {
    observer.observe(document.body, { childList: true, subtree: true });
  }
- setInterval(syncLayout, 800);
+ // Menu wiadomości i panel emotek zgłaszają się klasą na <html>.
+ new MutationObserver(syncOverlayState).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+ for (const n of ["touchend", "click", "focusin", "resize"]) window.addEventListener(n, () => { layoutStale = true; }, { capture: true, passive: true });
+ // Otwarte okno potrzebuje powtarzanego sygnału dla pływającego pingwina.
+ setInterval(() => { if (document.hidden) return; if (layoutStale || performance.now() - lastLayoutAt > 2300 || document.documentElement.classList.contains("wak-overlay-open")) syncLayout(); }, 800);
  syncViewportHeight();
  syncLayout();
 
  console.log("[WAk Mobile View v6.8 Unified] Aktywny!");
+})();
+
+/* CZUJNIK ZACIĘCIA. Film 26300: po „Wyślij” stanęły wszystkie zegary strony (setInterval, setTimeout), choć obraz i dotyk działały.
+ * Wiadomości wtedy nie wychodzą. Czujnik to rozpoznaje, zapisuje w telefonie, co działo się tuż przed, i proponuje odświeżenie.
+ * Zapis ma same rodzaje zdarzeń i miejsca, nigdy treść. */
+(() => {
+  "use strict";
+  if (window.__wakPulse || location.protocol === "https:" && location.hostname !== "web.whatsapp.com") return;
+  const KEY = "wak_pulse_notes", now = () => performance.now(), trail = [], counts = {};
+  let every = now(), once = now(), port = now(), probing = false, shown = false, quietUntil = 0;
+  let alive = 0;
+  setInterval(() => { every = now(); if (shown && ++alive > 8) { document.getElementById("wak-pulse")?.remove(); shown = false; } }, 500); // zegary ruszyły same: pasek znika
+  (function again() { once = now(); setTimeout(again, 500); })();
+  // BEZPIECZNIK KURSORA. Skrypt zabiera kursor, WhatsApp stawia go z powrotem, i tak w kółko, aż strona staje.
+  // Po kilku takich rundach w ciągu sekundy żaden skrypt nie zabiera już kursora z tego pola przez chwilę.
+  const takeAway = HTMLElement.prototype.blur, fights = new WeakMap();
+  HTMLElement.prototype.blur = function () {
+    if (this.isContentEditable || this.tagName === "INPUT" || this.tagName === "TEXTAREA") {
+      const at = now(), f = fights.get(this) || { from: at, n: 0, rest: 0 };
+      if (at < f.rest) return;
+      if (at - f.from > 1000) { f.from = at; f.n = 0; }
+      if (++f.n > 6) { f.rest = at + 2500; f.n = 0; add("bezpiecznik kursora", this); }
+      fights.set(this, f);
+      if (at < f.rest) return;
+    }
+    return takeAway.call(this);
+  };
+  const line = new MessageChannel();
+  line.port1.onmessage = () => { port = now(); };
+  const place = el => {
+    if (!(el instanceof Element)) return "strona";
+    const part = el.closest("#main footer") ? "pole" : el.closest("#main header") ? "nagłówek" : el.closest("#main") ? "rozmowa" : el.closest("#side") ? "lista" : el.closest('[id^="wak-"]') ? "wak" : "inne";
+    return part + "/" + el.tagName.toLowerCase() + (el.isContentEditable ? "*" : "");
+  };
+  const count = name => { counts[name] = (counts[name] || 0) + 1; };
+  const add = (name, el) => {
+    count(name);
+    const text = name + " " + (el ? place(el) : ""), last = trail.at(-1);
+    if (last && last.text === text) { last.n++; last.to = now(); return; }
+    trail.push({ at: now(), to: now(), text, n: 1 });
+    if (trail.length > 36) trail.shift();
+  };
+  for (const name of ["touchstart", "touchend", "touchcancel", "click", "focusin", "focusout", "compositionstart", "compositionend", "input", "beforeinput"]) window.addEventListener(name, e => { add(name, e.target); check(); }, { capture: true, passive: true });
+  window.addEventListener("keydown", e => { add("klawisz " + (e.keyCode === 229 ? "229" : e.isTrusted ? "" : "sztuczny"), e.target); }, { capture: true, passive: true });
+  document.addEventListener("selectionchange", () => count("selectionchange"), true);
+  window.addEventListener("scroll", () => count("scroll"), { capture: true, passive: true });
+  window.addEventListener("resize", () => add("okno " + innerHeight));
+  document.addEventListener("visibilitychange", () => add("widoczność " + document.visibilityState));
+  window.addEventListener("wak-screen", check);
+
+  function check() {
+    if (probing || shown || document.visibilityState === "hidden" || now() < quietUntil || now() - Math.max(every, once) < 2500) return;
+    // Zegary milczą. Po powrocie z tła ruszają od razu, więc patrzymy jeszcze 1,5 s, klatka po klatce.
+    probing = true;
+    const start = now(), before = { ...counts }, wereAt = Math.max(every, once), changes = {};
+    let frames = 0, moved = 0;
+    const eye = new MutationObserver(list => { moved += list.length; for (const m of list) { const k = (m.attributeName || "elementy") + " " + place(m.target.nodeType === 1 ? m.target : m.target.parentElement); changes[k] = (changes[k] || 0) + 1; } });
+    eye.observe(document, { subtree: true, childList: true, attributes: true });
+    line.port2.postMessage(0);
+    const step = () => {
+      frames++;
+      line.port2.postMessage(0);
+      if (Math.max(every, once) > start) { probing = false; eye.disconnect(); quietUntil = now() + 3000; return; }
+      if (now() - start < 1500 || frames < 15) { requestAnimationFrame(step); return; }
+      probing = false;
+      eye.disconnect();
+      const busy = Object.entries(counts).map(([k, n]) => [k, n - (before[k] || 0)]).filter(x => x[1]).sort((a, b) => b[1] - a[1]).slice(0, 6).map(x => x.join("=")).join(", ");
+      const what = Object.entries(changes).sort((a, b) => b[1] - a[1]).slice(0, 6).map(x => x.join("=")).join(", ");
+      const text = new Date().toLocaleString("pl-PL") + " · zegary stoją od " + Math.round((now() - wereAt) / 100) / 10 + " s · klatki " + frames + " · wiadomości między skryptami " + (port > start ? "działają" : "stoją") +
+        "\n w 1,5 s: " + (busy || "cisza") + "\n zmiany na stronie: " + moved + (what ? " · " + what : "") + "\n klasy: " + Array.from(document.documentElement.classList).filter(c => c.startsWith("wak-")).join(" ") +
+        "\n przedtem (sekundy względem zatrzymania): " + trail.map(t => ((t.at - wereAt) / 1000).toFixed(1) + " " + t.text + (t.n > 1 ? " ×" + t.n + " do " + ((t.to - wereAt) / 1000).toFixed(1) : "")).join("; ");
+      try { const old = JSON.parse(localStorage.getItem(KEY) || "[]"); localStorage.setItem(KEY, JSON.stringify([text.slice(0, 4000), ...old].slice(0, 3))); } catch (_) {}
+      offer();
+    };
+    requestAnimationFrame(step);
+  }
+  function offer() {
+    if (shown) return;
+    shown = true;
+    alive = 0;
+    const bar = document.createElement("div"), text = document.createElement("span"), go = document.createElement("button"), no = document.createElement("button");
+    bar.id = "wak-pulse";
+    bar.style.cssText = "position:fixed;left:58px;right:58px;top:66px;z-index:2147483647;display:flex;align-items:center;gap:6px;padding:8px 6px 8px 14px;border-radius:16px;background:#16202c;color:#eef4fa;border:1px solid #38bdf8;box-shadow:0 8px 28px rgba(0,0,0,.6);font:14px/1.35 system-ui,Roboto,sans-serif";
+    text.textContent = "WAk się zaciął i nie wysyła wiadomości.";
+    text.style.flex = "1";
+    go.textContent = "Odśwież";
+    no.textContent = "✕";
+    no.setAttribute("aria-label", "Zamknij");
+    for (const b of [go, no]) { b.type = "button"; b.style.cssText = "min-width:44px;min-height:44px;border:0;border-radius:12px;background:none;color:#7dd3fc;font:600 14px system-ui,Roboto,sans-serif;padding:0 10px"; }
+    for (const n of ["touchstart", "touchend", "pointerdown", "mousedown", "click"]) bar.addEventListener(n, e => e.stopPropagation());
+    go.addEventListener("click", () => location.reload());
+    no.addEventListener("click", () => { bar.remove(); shown = false; quietUntil = now() + 60000; });
+    bar.append(text, go, no);
+    document.documentElement.append(bar);
+  }
+  Object.defineProperty(window, "__wakPulse", { value: () => ({ every, once, port }) });
+
+  // Drugie stuknięcie w „Wyślij” trafiało w film, bo klawiatura schowała się pod palcem i rozmowa zjechała niżej.
+  let fromField = 0;
+  window.addEventListener("touchstart", e => { fromField = e.touches?.length === 1 && e.target instanceof Element && e.target.closest("#main footer") ? now() : 0; }, { capture: true, passive: true });
+  window.addEventListener("click", e => {
+    if (!fromField || !e.isTrusted && !e.__wakTest || now() - fromField > 1500 || !(e.target instanceof Element) || !e.target.closest('#main [role="row"], #main [data-id]')) return;
+    fromField = 0;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
+})();
+
+/* KONIEC ROZMOWY. Byłeś na najnowszej wiadomości, WhatsApp dociągnął starsze albo dorysował film, a widok zostawał daleko w górze.
+ * Pilnujemy końca tylko wtedy, gdy na nim byłeś i sam nie przewijasz. Twój ruch zawsze jest ważniejszy. */
+(() => {
+  "use strict";
+  if (window.__wakStayAtEnd || location.protocol === "https:" && location.hostname !== "web.whatsapp.com") return;
+  window.__wakStayAtEnd = true;
+  const NEAR = 60, now = () => performance.now();
+  let box = null, main = null, stick = null, rest = 0, hand = -1e9, down = false, scrolledAt = 0, fixes = [], frame = 0, sizes = null, away = 0;
+  function findBox() {
+    const here = document.getElementById("main");
+    if (here !== main) { main = here; box = null; }
+    if (box?.isConnected && main?.contains(box)) return box;
+    const row = main && Array.from(main.querySelectorAll('[role="row"], [data-id]')).at(-1);
+    let el = row?.parentElement;
+    while (el && el !== main && !/auto|scroll/.test(getComputedStyle(el).overflowY)) el = el.parentElement;
+    const next = el && el !== main ? el : null;
+    if (next !== box) {
+      box = next;
+      stick = null; // nowa rozmowa: o tym, gdzie się otwiera, decyduje WhatsApp
+      hand = -1e9; // stuknięcie, które ją otworzyło, to nie przewijanie
+      down = false;
+      fixes = [];
+      sizes?.disconnect();
+      if (box) { sizes ||= new ResizeObserver(soon); sizes.observe(box); for (const child of box.children) sizes.observe(child); }
+    }
+    return box;
+  }
+  const left = () => box.scrollHeight - box.scrollTop - box.clientHeight;
+  const unread = () => Array.from(box.querySelectorAll("span, div")).some(el => !el.childElementCount && el.textContent.length < 48 && /^\s*\d+\s+(nieprzeczytan|unread)/i.test(el.textContent));
+  function judge() {
+    frame = 0;
+    if (!document.documentElement.classList.contains("wak-mode-chat") || !findBox() || box.clientHeight < 100 || !box.querySelector('[role="row"], [data-id]')) return;
+    const far = left();
+    if (now() < away) { stick = false; rest = far; return; }
+    // „rest” to odstęp od końca, który zostawił użytkownik. Mały odjazd strony też poprawiamy, ale nie jego własny.
+    if (down || now() - hand < 1200 || stick === null) { stick = far <= NEAR; rest = far; return; }
+    if (far <= NEAR && (!stick || far <= rest + 2)) { stick = true; rest = far; return; }
+    if (!stick || unread()) return;
+    fixes = fixes.filter(t => now() - t < 4000);
+    if (fixes.length >= 10) { stick = false; return; } // strona upiera się przy swoim: nie walczymy
+    fixes.push(now());
+    rest = 0;
+    box.scrollTop = box.scrollHeight;
+  }
+  function soon() { frame ||= requestAnimationFrame(judge); }
+  /** Przejście do wybranej wiadomości (wyszukiwarka, galeria czatu) to nie ucieczka widoku. Starsze wiadomości mogą się przy tym chwilę wczytywać. */
+  let tries = 0;
+  const watchJumps = () => {
+    let cmd = null;
+    try { cmd = window.require?.("WAWebCmd")?.Cmd; } catch (_) {}
+    const real = cmd?.openChatAt;
+    if (typeof real !== "function") { if (++tries < 40) setTimeout(watchJumps, 1500); return; }
+    cmd.openChatAt = function (to) {
+      if (to?.msgContext) { away = now() + 5000; stick = false; }
+      return real.apply(this, arguments);
+    };
+  };
+  watchJumps();
+  const inChat = e => e.target instanceof Element && e.target.closest("#main") && !e.target.closest('#main footer, [data-wak-emoji-panel="1"], .wak-emoji-panel');
+  window.addEventListener("touchstart", e => { if (inChat(e)) { down = true; hand = now(); } }, { capture: true, passive: true });
+  for (const n of ["touchend", "touchcancel"]) window.addEventListener(n, () => { if (down) { down = false; hand = now(); soon(); } }, { capture: true, passive: true });
+  for (const n of ["wheel", "click", "pointerdown"]) window.addEventListener(n, e => { if (e.isTrusted && inChat(e)) hand = now(); }, { capture: true, passive: true });
+  window.addEventListener("keydown", e => { if (/^(Page|Home|End|Arrow(Up|Down))/.test(e.key)) hand = now(); }, { capture: true, passive: true });
+  document.addEventListener("scroll", e => {
+    if (e.target !== box) return;
+    // Rozpędzona lista przewija się jeszcze długo po puszczeniu palca. To dalej Twój ruch.
+    if (now() - hand < 1200 && now() - scrolledAt < 200) hand = now();
+    scrolledAt = now();
+    soon();
+  }, { capture: true, passive: true });
+  // „Wyślij” i klawisz Enter prowadzą na koniec, jak w WhatsAppie.
+  window.addEventListener("click", e => {
+    const btn = e.target instanceof Element && e.target.closest('#main footer button, #main footer [role="button"]');
+    if (btn && (/wyślij|\bsend\b/i.test((btn.getAttribute("aria-label") || "") + " " + (btn.title || "")) || btn.querySelector('[data-icon*="send"]')) && findBox()) { stick = true; hand = -1e9; away = 0; fixes = []; soon(); }
+  }, true);
+  new MutationObserver(list => {
+    if (!list.some(m => m.addedNodes.length || m.removedNodes.length)) return;
+    if (box && sizes) for (const m of list) if (m.target === box) for (const n of m.addedNodes) if (n.nodeType === 1) sizes.observe(n);
+    if (document.getElementById("main") !== main || !box?.isConnected || list.some(m => box.contains(m.target))) soon();
+  }).observe(document.body, { childList: true, subtree: true });
+  window.addEventListener("resize", soon, { passive: true });
+  document.addEventListener("load", e => { if (box?.contains(e.target)) soon(); }, true);
 })();

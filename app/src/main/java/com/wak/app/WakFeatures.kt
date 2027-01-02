@@ -38,7 +38,8 @@ class WakFeatures(
     private val activity: AppCompatActivity,
     private val root: FrameLayout,
     private val webView: WebView,
-    private val userAgent: String
+    private val userAgent: String,
+    private val onUnlocked: () -> Unit = {}
 ) {
 
     data class SharedFile(val file: File, val name: String, val mime: String)
@@ -63,6 +64,8 @@ class WakFeatures(
         setupBiometricLock()
         handleIntent(initialIntent)
     }
+
+    internal fun isUiLocked(): Boolean = !isUnlocked
 
     fun suppressLockOnce() {
         suppressNextLock = true
@@ -211,6 +214,7 @@ class WakFeatures(
     private fun unlockUi() {
         isUnlocked = true
         lockOverlay?.visibility = View.GONE
+        onUnlocked()
     }
 
     // ==================== 2. POBIERANIE ZDJĘĆ, FILMÓW I PDF-ÓW ====================

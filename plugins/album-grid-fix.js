@@ -433,7 +433,7 @@
     }
     calcTileMetrics();
     observer.observe(document.body, { childList: true, subtree: true });
-    setInterval(scanAlbums, 700);
+    setInterval(() => { if (!document.hidden) scanAlbums(); }, 700); // nikt nie patrzy: szkoda baterii
     scanAlbums();
     console.log("[WAk Album Grid Fix v2] Aktywny!");
   }

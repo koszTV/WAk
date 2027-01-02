@@ -373,6 +373,7 @@
       /* Historia edycji w dymku */
       .wak-ad-edited {
         margin-top: 6px !important;
+        margin-bottom: 18px !important; /* miejsce na „Edytowano” i godzinę, które WhatsApp kładzie na dole dymka */
         padding: 6px 8px !important;
         border-radius: 9px !important;
         background: rgba(255, 193, 7, 0.11) !important;
@@ -1832,6 +1833,12 @@
 
     const fab = makeEl("div", "", "🗑️");
     fab.id = FAB_ID;
+    fab.setAttribute("data-wak-hub-shortcut", "1");
+    window.__wakHubOpenArchive = () => {
+      if (instanceDestroyed) return false;
+      openDrawer();
+      return true;
+    };
     fab.setAttribute("title", "Archiwum Anti-Delete Pro");
     fab.setAttribute("data-wak-mef-notemoji", "1");
     fab.setAttribute("data-wak-emoji-closing", "1");
@@ -1929,6 +1936,7 @@
 
   window.__wakAntiDeleteCleanup = () => {
     instanceDestroyed = true;
+    delete window.__wakHubOpenArchive;
     closeViewer();
     closeDrawer();
     if (bodyObs) { bodyObs.disconnect(); bodyObs = null; }

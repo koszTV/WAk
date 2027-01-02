@@ -227,7 +227,9 @@
     /* Okna dialogowe ("Odrzucić wybrane multimedia?", informacja o "Wyświetl raz" ①) ZAWSZE nad edytorem! */
     html.wak-v62.wak-vsf-on.wak-vsf-open [data-animate-modal-backdrop],
     html.wak-v62.wak-vsf-on.wak-vsf-open [data-animate-modal-popup="true"],
-    html.wak-v62.wak-vsf-on.wak-vsf-open [role="dialog"] {
+    html.wak-v62.wak-vsf-on.wak-vsf-open [role="dialog"],
+    html.wak-v62.wak-vsf-on.wak-vsf-open [role="alertdialog"],
+    html.wak-v62.wak-vsf-on.wak-vsf-open [data-wds-dialog-overlay] {
       z-index: 10050 !important;
       pointer-events: auto !important;
     }
@@ -320,8 +322,9 @@
     return r.width > 6 && r.height > 6;
   }
 
+  // Nowe okienka WhatsAppa („Odrzucić wybrane multimedia?”) to role="alertdialog" w [data-wds-dialog-overlay]. Nierozpoznane przepuszczały dotyk na zdjęcie pod spodem.
   function getVisibleModalPopup() {
-    const modals = document.querySelectorAll('[data-animate-modal-popup="true"], [role="dialog"]');
+    const modals = document.querySelectorAll('[data-animate-modal-popup="true"], [role="dialog"], [role="alertdialog"]');
     for (const m of modals) {
       if (activeEditor && (m === activeEditor || m.contains(activeEditor))) continue;
       if (isVisible(m)) return m;
@@ -400,6 +403,7 @@
       el.closest("#main footer") ||
       el.closest(".message-in") ||
       el.closest(".message-out") ||
+      el.closest('#main [role="row"], #main [data-id]') || // telefon nie ma klas message-in/out i wysłany film udawał otwarty podgląd
       el.closest('[data-pre-plain-text]') ||
       el.closest('[data-testid="conversation-panel-messages"]') ||
       el.closest("#wak-bottom-nav") ||
@@ -530,9 +534,10 @@
 
   function hasEditorMediaOrTools(el) {
     if (!el || !el.isConnected) return false;
-    if (el.querySelector('video, canvas, [data-icon*="crop"], [data-icon*="rotate"], [data-icon*="undo"], [data-icon*="redo"], [data-icon*="pencil"], [data-icon*="draw"], [data-icon*="hd"]')) {
+    if (Array.from(el.querySelectorAll('video, canvas, [data-icon*="crop"], [data-icon*="rotate"], [data-icon*="undo"], [data-icon*="redo"], [data-icon*="pencil"], [data-icon*="draw"], [data-icon*="hd"]')).some(n => !isInIgnoredZone(n))) {
       return true;
     }
+    if (el.id === "main" || el.querySelector("#main")) return false; // cała rozmowa to nie podgląd, choć pisze w niej „6 MB”
     const bigImg = Array.from(el.querySelectorAll("img")).some(im => {
       if (isInIgnoredZone(im) || im.closest('button, [role="button"]')) return false;
       const r = im.getBoundingClientRect();
@@ -545,8 +550,8 @@
 
   function hasCaptionBox(el) {
     if (!el || !el.isConnected) return false;
-    if (el.querySelector('[contenteditable="true"], [role="textbox"]')) return true;
-    const txt = (el.textContent || "").toLowerCase();
+    if (Array.from(el.querySelectorAll('[contenteditable="true"], [role="textbox"]')).some(n => !n.closest("#main footer"))) return true;
+    const txt = el.id === "main" || el.querySelector("#main") ? "" : (el.textContent || "").toLowerCase();
     return txt.includes("dodaj opis") || txt.includes("dodaj podpis") || txt.includes("add a caption");
   }
 
@@ -608,6 +613,19 @@
     return null;
   }
 
+  /** Szuka napisu na stronie, omijając całe gałęzie z listą czatów i wiadomościami (to większość strony). */
+  function findText(skip, hit) {
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: n => n.nodeType === 3 ? NodeFilter.FILTER_ACCEPT : skip(n) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP
+    });
+    for (let n; (n = walk.nextNode());) {
+      if (n.data.length < 12 || n.data.length > 200) continue;
+      const found = hit(n.data.trim().toLowerCase(), n.parentElement);
+      if (found) return found;
+    }
+    return null;
+  }
+
   function findEditorAnchor() {
     const videos = document.querySelectorAll("video");
     for (const vid of videos) {
@@ -629,15 +647,10 @@
       return { anchor: btn, kind: "tool" };
     }
 
-    const spans = document.querySelectorAll("span, div");
-    for (const el of spans) {
-      if (el.childElementCount > 2 || isInIgnoredZone(el)) continue;
-      const t = (el.textContent || "").trim().toLowerCase();
-      if (t === "brak dostępnego podglądu" || t === "no preview available") {
-        if (getComputedStyle(el).display !== "none") return { anchor: el, kind: "doc" };
-      }
-    }
-    return null;
+    return findText(
+      n => n.matches('header, nav, #side, #pane-side, .message-in, .message-out, [data-pre-plain-text], [data-testid="conversation-panel-messages"], #wak-con-panel, script, style, svg'),
+      (t, el) => (t === "brak dostępnego podglądu" || t === "no preview available") && !isInIgnoredZone(el) && getComputedStyle(el).display !== "none" ? { anchor: el, kind: "doc" } : null
+    );
   }
 
   function isRealSmallCloseBtn(b) {
@@ -999,7 +1012,7 @@
         const b = stack[i];
         if (!b || b === document.body || b === document.documentElement || b.contains(btn)) continue;
         if (b.closest("#wak-con-btn, #wak-con-panel, #wa-tux-hub-btn")) continue;
-        if (b.closest('[data-animate-modal-backdrop], [data-animate-modal-popup="true"], [role="dialog"]')) continue;
+        if (b.closest('[data-animate-modal-backdrop], [data-animate-modal-popup="true"], [role="dialog"], [role="alertdialog"], [data-wds-dialog-overlay]')) continue;
         if (b.getAttribute("data-wak-vsf-pass") !== "1") b.setAttribute("data-wak-vsf-pass", "1");
       }
     }
@@ -1056,7 +1069,20 @@
     });
   }
 
+  let lastSyncAt = 0, laterSync = 0, domChanged = true;
+  const busyNow = () => !!activeEditor || Date.now() < expectingPickerUntil || modalWasOpen;
+  /** Zmiany na stronie: pierwsza od razu, następne zbiorczo; film lub płótno zawsze natychmiast. */
+  function syncAfterChange(mutations) {
+    domChanged = true;
+    const rest = 150 - (performance.now() - lastSyncAt);
+    const media = () => mutations.some(m => Array.from(m.addedNodes).some(n => n.nodeType === 1 && (n.matches("video, canvas") || n.querySelector("video, canvas"))));
+    if (rest <= 0 || busyNow() || media()) scheduleSync();
+    else laterSync ||= setTimeout(() => { laterSync = 0; scheduleSync(); }, rest);
+  }
+
   function syncVideoEditor() {
+    lastSyncAt = performance.now();
+    domChanged = false;
     neutralizeConflictingCss();
     syncVhVars();
     syncModalGuard();
@@ -1173,6 +1199,10 @@
       if (activeEditor && isVisible(activeEditor)) {
         const openModal = getVisibleModalPopup();
         if (openModal) {
+          if (openModal.matches('[role="alertdialog"]') && window.__wakEscape) { // samo pytanie; zdjęcia zostają
+            window.__wakEscape(openModal);
+            return true;
+          }
           return typeof prev === "function" ? prev() : false;
         }
         const { closeBtn } = findCloseAndSendButtons(activeEditor);
@@ -1224,7 +1254,7 @@
     return false;
   }
 
-  let needRefocusCompose = false;
+  let needRefocusCompose = false, refocusedAt = 0;
 
   let tx = 0;
   let ty = 0;
@@ -1264,8 +1294,10 @@
         const hadNone = compose.getAttribute("inputmode") === "none";
         if (hadNone) compose.removeAttribute("inputmode");
         delete compose.dataset.wakEmojiLock;
-        if (!isKbdOpen() && (document.activeElement === compose || hadNone)) {
+        // Klawiatura wyjeżdża dopiero po chwili. Zabranie kursora przy następnym stuknięciu chowało ją, zanim się pokazała.
+        if (!isKbdOpen() && (document.activeElement === compose || hadNone) && Date.now() - refocusedAt > 1500) {
           needRefocusCompose = true;
+          refocusedAt = Date.now();
           try { compose.blur(); } catch (_) {}
         }
       }
@@ -1307,7 +1339,10 @@
       const t = e.target;
       if (t && t.closest && t.closest("#main footer")) {
         t.setAttribute("inputmode", "none");
-        try { t.blur(); } catch (_) {}
+        t.dataset.wakVsfPostLock = "1"; // bez tego blokada klawiatury zostawała na polu na stałe
+        // Kursora nie zabieramy: WhatsApp od razu stawia go z powrotem i strona stawała. Sama blokada wystarcza, klawiatura nie wychodzi.
+        clearTimeout(postSendUnlockTimer);
+        postSendUnlockTimer = setTimeout(releaseComposePostLock, Math.max(100, suppressPostSendKbdUntil - Date.now() + 50));
       }
     }
   }, true);
@@ -1316,7 +1351,8 @@
   if (window.visualViewport) {
     window.visualViewport.addEventListener("resize", scheduleSync, { passive: true });
   }
-  window.addEventListener("focus", () => {
+  window.addEventListener("focus", e => {
+    if (e.target !== window && e.target !== document) return; // tylko powrót do okna, nie każde pole
     if (Date.now() < expectingPickerUntil) {
       [50, 150, 350, 700, 1200, 1800].forEach(ms => setTimeout(syncVideoEditor, ms));
     }
@@ -1347,9 +1383,9 @@
     return info;
   };
 
-  const observer = new MutationObserver(() => {
+  const observer = new MutationObserver(mutations => {
     syncModalGuard();
-    scheduleSync();
+    syncAfterChange(mutations);
   });
 
   function start() {
@@ -1361,10 +1397,61 @@
     syncVhVars();
     hookBack();
     observer.observe(document.body, { childList: true, subtree: true });
-    setInterval(syncVideoEditor, 350);
+    for (const n of ["touchend", "click", "focusin"]) window.addEventListener(n, () => { domChanged = true; }, { capture: true, passive: true });
+    setInterval(() => { if (document.hidden) return; if (domChanged || performance.now() - lastSyncAt > 2100 || busyNow()) syncVideoEditor(); }, 350);
     syncVideoEditor();
     console.log("[WAk Video Send Fix v10] Aktywny!");
   }
 
   start();
+})();
+
+/* Film przed wysłaniem pokazuje swoją pierwszą klatkę, a nie wielką szarą ikonę WebView.
+ * Pasek przycisków nad powiększonym zdjęciem mieści się na wąskim ekranie. */
+(() => {
+  if (window.__wakFirstFrame) return;
+  window.__wakFirstFrame = true;
+  const EMPTY = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+  function firstFrame(video) {
+    if (video.dataset.wakFrame || video.poster || video.closest('[id^="wak-"], wak-live')) return;
+    video.dataset.wakFrame = "1";
+    video.poster = EMPTY;
+    const seek = () => { if (video.paused && !video.currentTime && video.duration > 0) try { video.currentTime = Math.min(0.1, video.duration / 2); } catch (_) {} };
+    if (video.readyState >= 1) seek(); else video.addEventListener("loadedmetadata", seek, { once: true });
+  }
+  const css = document.createElement("style");
+  css.textContent = `html.wak-v62 [data-wak-fitbar]{gap:0 !important;padding-left:4px !important;padding-right:4px !important;max-width:100vw !important;box-sizing:border-box !important}
+    html.wak-v62 [data-wak-fitbar] [data-wak-fitbtn]{width:var(--wak-fit) !important;min-width:0 !important;max-width:var(--wak-fit) !important;padding-left:0 !important;padding-right:0 !important;margin:0 !important;flex:0 0 auto !important;box-sizing:border-box !important}
+    html.wak-v62 [data-wak-fitbar] [data-wak-fitgap]{margin:0 !important;padding-left:0 !important;padding-right:0 !important;gap:0 !important;min-width:0 !important}`;
+  (document.head || document.documentElement).append(css);
+  function fitBar() {
+    if (innerWidth > 700) return;
+    for (const icon of document.querySelectorAll('[data-icon*="download"]')) {
+      const at = icon.getBoundingClientRect();
+      if (!at.width || at.top > 80 || at.bottom < 0 || icon.closest("#main, #side, [data-wak-fitbar]")) continue;
+      let bar = icon.parentElement, list = [];
+      while (bar && bar !== document.body) {
+        list = Array.from(bar.querySelectorAll('button, [role="button"]')).filter(b => { const r = b.getBoundingClientRect(); return r.width > 0 && r.width < 90 && r.top < 80; });
+        if (list.length >= 5) break;
+        bar = bar.parentElement;
+      }
+      if (!bar || bar === document.body || list.length < 5) continue;
+      list = list.filter(b => !list.some(o => o !== b && o.contains(b)));
+      const r = list.map(b => b.getBoundingClientRect());
+      if (Math.min(...r.map(b => b.left)) >= 0 && Math.max(...r.map(b => b.right)) <= innerWidth) continue;
+      bar.style.setProperty("--wak-fit", Math.min(48, Math.floor((innerWidth - 8) / list.length)) + "px");
+      bar.setAttribute("data-wak-fitbar", "");
+      for (const b of list) { b.setAttribute("data-wak-fitbtn", ""); for (let q = b.parentElement; q && q !== bar; q = q.parentElement) q.setAttribute("data-wak-fitgap", ""); }
+    }
+  }
+  let frame = 0, late = 0;
+  new MutationObserver(records => {
+    let any = false;
+    for (const r of records) for (const n of r.addedNodes) if (n.nodeType === 1) {
+      any = true;
+      if (n.tagName === "VIDEO") firstFrame(n); else n.querySelectorAll?.("video").forEach(firstFrame);
+    }
+    if (!any || frame) return;
+    frame = setTimeout(() => { frame = 0; fitBar(); clearTimeout(late); late = setTimeout(fitBar, 500); }, 120);
+  }).observe(document.documentElement, { childList: true, subtree: true });
 })();

@@ -1,43 +1,312 @@
 [
-  { "name": "Profile Fix", "file": "profile-fix.js", "enabled": true },
-  { "name": "Notify Bridge", "file": "notify-bridge.js", "enabled": true },
-  { "name": "WAk Mobile View v6.8", "file": "mobile-view-v68.js", "enabled": true },
-  { "name": "Media & Emoji Fix", "file": "media-emoji-fix.js", "enabled": true },
-  { "name": "Video Send Fix", "file": "video-send-fix.js", "enabled": true },
-  { "name": "Album Grid Fix", "file": "album-grid-fix.js", "enabled": true },
-  { "name": "Menu Fix", "file": "menu-fix.js", "enabled": true },
-  { "name": "Enter Newline Fix", "file": "enter-newline-fix.js", "enabled": true },
-  { "name": "Left Rail Fix", "file": "left-rail-fix.js", "enabled": true },
-  { "name": "Auto Chat Fix", "file": "auto-chat-fix.js", "enabled": true },
-  { "name": "Calls Tab Fix", "file": "calls-tab-fix.js", "enabled": true },
-  { "name": "Msg Actions (Swipe & Hold)", "file": "msg-actions.js", "enabled": true },
-  { "name": "Modal Fix (Przekaż i okna)", "file": "modal-fix.js", "enabled": true },
   {
-    "name": "Tryb ducha 👻",
+    "name": "Profile Fix",
+    "file": "profile-fix.js",
+    "enabled": true
+  },
+  {
+    "name": "Notify Bridge",
+    "file": "notify-bridge.js",
+    "enabled": true
+  },
+  {
+    "name": "WAk Mobile View v6.8",
+    "file": "mobile-view-v68.js",
+    "enabled": true
+  },
+  {
+    "name": "Media & Emoji Fix",
+    "file": "media-emoji-fix.js",
+    "enabled": true
+  },
+  {
+    "name": "Video Send Fix",
+    "file": "video-send-fix.js",
+    "enabled": true
+  },
+  {
+    "name": "Album Grid Fix",
+    "file": "album-grid-fix.js",
+    "enabled": true
+  },
+  {
+    "name": "Menu Fix",
+    "file": "menu-fix.js",
+    "enabled": true
+  },
+  {
+    "name": "Enter Newline Fix",
+    "file": "enter-newline-fix.js",
+    "enabled": true
+  },
+  {
+    "name": "Left Rail Fix",
+    "file": "left-rail-fix.js",
+    "enabled": true
+  },
+  {
+    "name": "Auto Chat Fix",
+    "file": "auto-chat-fix.js",
+    "enabled": true
+  },
+  {
+    "name": "Call Buttons",
+    "file": "call-buttons.js",
+    "enabled": true
+  },
+  {
+    "name": "Call Camera",
+    "file": "call-camera.js",
+    "enabled": true
+  },
+  {
+    "name": "Calls Tab Fix",
+    "file": "calls-tab-fix.js",
+    "enabled": true
+  },
+  {
+    "name": "Chat Order",
+    "file": "chat-order.js",
+    "enabled": true
+  },
+  {
+    "name": "Chat Preload",
+    "file": "chat-preload.js",
+    "enabled": true
+  },
+  {
+    "name": "Msg Actions (Swipe & Hold)",
+    "file": "msg-actions.js",
+    "enabled": true
+  },
+  {
+    "name": "Modal Fix (Przekaż i okna)",
+    "file": "modal-fix.js",
+    "enabled": true
+  },
+  {
+    "name": "Tryb ducha",
     "file": "ghost-mode.js",
     "description": "Ukrywa pisze..., nagrywa..., niebieskie ptaszki i status online",
     "optional": true,
-    "enabled": false
+    "enabled": false,
+    "icon": "👻",
+    "version": "1.1",
+    "changes": "Napis „Zablokowano: pisze…” najwyżej raz na 10 minut, żeby nie zasłaniał nazwiska.",
+    "uses": "Zatrzymuje potwierdzenia odczytu, „pisze…” i status online. Treści wiadomości nie zapisuje."
   },
   {
     "name": "Mini Konsola",
     "file": "mini-console.js",
     "description": "Okno logów i błędów do testowania (>_)",
     "optional": true,
-    "enabled": false
+    "enabled": false,
+    "icon": "🖥️",
+    "version": "1.0",
+    "uses": "Pokazuje komunikaty techniczne strony. Nic nie zapisuje."
   },
   {
-    "name": "Anti-Delete Pro 🗑️",
+    "name": "Anti-Delete Pro",
     "file": "anti-delete.js",
     "description": "Zachowuje usunięte wiadomości, zdjęcia/głosówki oraz treść przed edycją",
     "optional": true,
-    "enabled": false
+    "enabled": false,
+    "icon": "🗑️",
+    "version": "1.1",
+    "changes": "Godzina edycji nie zasłania już wcześniejszej treści",
+    "uses": "Zapisuje w telefonie kopie ostatnich wiadomości (do 450), żeby pokazać usunięte i zmienione, razem ze zdjęciami i głosówkami."
   },
   {
-    "name": "Czysty WhatsApp 🧹",
+    "name": "Czysty WhatsApp",
     "file": "anti-clutter.js",
     "description": "Ukrywa Meta AI, zakładki Kanały i Społeczności oraz zbędne banery",
     "optional": true,
+    "enabled": false,
+    "icon": "🧹",
+    "version": "1.1",
+    "changes": "Mniej pracy w tle, gdy nie patrzysz na WAka.",
+    "uses": "Tylko ukrywa elementy na ekranie."
+  },
+  {
+    "name": "Jednorazowe i kody: otwórz w WhatsApp",
+    "file": "view-once-open.js",
+    "description": "Przy jednorazowej wiadomości i przy ostatnim kodzie od firmy dodaje przycisk do zwykłego WhatsAppa",
+    "optional": true,
+    "enabled": true,
+    "icon": "1️⃣",
+    "version": "1.1",
+    "changes": "Nowy przycisk „Pokaż kod w WhatsApp”.",
+    "uses": "Sprawdza rodzaj wiadomości i numer rozmowy, żeby otworzyć ją w zwykłym WhatsAppie."
+  },
+  {
+    "name": "Małe wpisy o rozmowach",
+    "file": "compact-calls.js",
+    "icon": "📞",
+    "version": "1.2",
+    "description": "Wpisy o rozmowach głosowych i wideo w czacie są małe jak w zwykłym WhatsAppie",
+    "uses": "Zmienia tylko wielkość wpisu na ekranie. Niczego nie zapisuje.",
+    "changes": "Mniej pracy w tle, gdy nie patrzysz na WAka.",
+    "optional": true,
+    "enabled": true
+  },
+  {
+    "name": "Płynne przejścia",
+    "file": "smooth.js",
+    "icon": "✨",
+    "version": "1.1",
+    "description": "Czat wjeżdża z prawej i odjeżdża jak w zwykłym WhatsAppie, a dotknięta rozmowa od razu się podświetla",
+    "uses": "Zmienia tylko sposób pokazywania ekranów. Niczego nie zapisuje.",
+    "changes": "Słucha dodatku „Oszczędzanie baterii”.",
+    "optional": true,
+    "enabled": true
+  },
+  {
+    "name": "Pingwin nad listą czatów",
+    "file": "hub-button.js",
+    "icon": "🐧",
+    "version": "1.3",
+    "description": "Hub otwierasz zwykłym przyciskiem obok trzech kropek, a pływający pingwin znika",
+    "uses": "Dodaje jeden przycisk na liście czatów. Po wyłączeniu wraca pływający pingwin.",
+    "changes": "Mniej pracy w tle, gdy nie patrzysz na WAka.",
+    "optional": true,
+    "enabled": true
+  },
+  {
+    "name": "WAk zamiast WhatsApp",
+    "file": "wak-brand.js",
+    "icon": "🐧",
+    "version": "1.3",
+    "description": "Na ekranie ładowania świecący pingwin zamiast logo WhatsAppa, a zamiast nazwy „WAk”",
+    "uses": "Bierze obrazek pingwina z Theme Studio i trzyma jego kopię w telefonie. Zmienia tylko wygląd.",
+    "changes": "Mniej pracy w tle, gdy nie patrzysz na WAka.",
+    "optional": true,
+    "enabled": true
+  },
+  {
+    "name": "Theme Studio",
+    "file": "theme-studio.js",
+    "description": "Edytor wyglądu: kolory, dymki, czcionka, tapeta, ikonki, osobny wygląd rozmowy i kopia",
+    "tool": "Otwórz edytor wyglądu",
+    "optional": true,
+    "enabled": true,
+    "icon": "🎨",
+    "version": "4.6",
+    "uses": "Zapisuje w telefonie Twój wygląd, tapety i ikonki.",
+    "changes": "Szybsze wejście do czatu z ramkami wiadomości."
+  },
+  {
+    "name": "Żywe tapety",
+    "file": "live-wallpaper.js",
+    "icon": "🌌",
+    "version": "1.6",
+    "description": "Deszcz, śnieg, gwiazdy, zorza albo własny film za wiadomościami. Wybierasz w Theme Studio, w zakładce Tapeta",
+    "uses": "Tylko rysuje na ekranie. Sprawdza poziom baterii, przechylenie telefonu i czy gra głosówka.",
+    "changes": "Słucha dodatku „Oszczędzanie baterii”. Po 30 sekundach bez dotyku tapeta staje, a po dotknięciu rusza dalej.",
+    "tool": "Wybierz animację",
+    "optional": true,
+    "enabled": true
+  },
+  {
+    "name": "Voice+",
+    "file": "voice-plus.js",
+    "description": "Głosówki: prędkość 0,5–3×, przewijanie o 5 i 10 sekund, wznawianie od miejsca, w którym skończyłeś, i zamiana na tekst w telefonie",
+    "tool": "Ustawienia głosówek",
+    "optional": true,
+    "enabled": true,
+    "icon": "🎤",
+    "version": "1.6",
+    "uses": "Czyta głosówkę dopiero, gdy chcesz tekst. Nagranie i tekst nie opuszczają telefonu.",
+    "changes": "Żywe tapety mogą ruszać się w rytm głosówki."
+  },
+  {
+    "name": "Notatki",
+    "file": "chat-notes.js",
+    "icon": "📝",
+    "version": "1.4",
+    "description": "Prywatna notatka przy każdej rozmowie i lista wszystkich notatek z wyszukiwarką",
+    "uses": "Zapisuje w telefonie treść notatek oraz numer i nazwę rozmowy. Wiadomości nie czyta.",
+    "changes": "Mniej pracy w tle, gdy nie patrzysz na WAka.",
+    "tool": "Wszystkie notatki",
+    "optional": true,
+    "enabled": true
+  },
+  {
+    "name": "Szablony",
+    "file": "templates.js",
+    "icon": "⚡",
+    "version": "1.1",
+    "description": "Własne gotowe teksty pod przyciskiem przy mikrofonie. Tekst wpada w pole, a wysyłasz sam",
+    "uses": "Zapisuje w telefonie treść Twoich szablonów. Sam niczego nie wysyła.",
+    "changes": "Mniej pracy w tle, gdy nie patrzysz na WAka.",
+    "tool": "Moje szablony",
+    "optional": true,
+    "enabled": true
+  },
+  {
+    "name": "Cofnij wysłanie",
+    "file": "undo-send.js",
+    "icon": "↩️",
+    "version": "1.1",
+    "description": "Po „Wyślij” masz 5 sekund na cofnięcie strzałką ↩, zanim wiadomość w ogóle wyjdzie. Drugie dotknięcie wysyła od razu",
+    "uses": "Opóźnia tylko Twoje dotknięcie „Wyślij”. Treści nie zapisuje, a sam niczego nie dopisuje ani nie powtarza.",
+    "changes": "Zamiast paska mała strzałka obok „Wyślij”. Nie zasłania rozmowy.",
+    "tool": "Czas na cofnięcie",
+    "optional": true,
+    "enabled": true
+  },
+  {
+    "name": "Ulubione naklejki",
+    "file": "sticker-bar.js",
+    "icon": "⭐",
+    "version": "1.3",
+    "category": "Wiadomości",
+    "description": "Pasek z ulubionymi naklejkami pod przyciskiem przy polu pisania. Przytrzymaj naklejkę w rozmowie, żeby ją dodać",
+    "uses": "Ulubione naklejki WhatsAppa, te same co w zwykłym WhatsAppie. Wysyła tylko naklejkę, której dotkniesz.",
+    "changes": "Naklejki wczytują się szybciej, bez pustych miejsc.",
+    "optional": true,
+    "enabled": true
+  },
+  {
+    "name": "Galeria czatu",
+    "file": "chat-gallery.js",
+    "icon": "🖼️",
+    "version": "1.2",
+    "category": "Wiadomości",
+    "description": "Zdjęcia, filmy, głosówki, linki i pliki z rozmowy w jednym miejscu, z wyborem miesiąca. Otwierasz ją w rozmowie z menu ⋮",
+    "uses": "Czyta wiadomości, które są już w tym telefonie. Niczego nie wysyła i nie zapisuje.",
+    "changes": "Dłużej czeka na wyraźne zdjęcie, zanim zostawi rozmazaną miniaturę.",
+    "optional": true,
+    "enabled": true
+  },
+  {
+    "name": "Chowane ikonki",
+    "file": "tidy-icons.js",
+    "icon": "🫥",
+    "version": "1.1",
+    "category": "Wygląd",
+    "description": "Pływające ikonki po 4 sekundach chowają się do połowy za krawędź i bledną. Dotknięcie i przesuwanie działa jak zawsze",
+    "uses": "Zmienia tylko wygląd ikonek WAka. Niczego nie zapisuje.",
+    "changes": "Schowana ikonka działa już przy pierwszym dotknięciu.",
+    "optional": true,
+    "enabled": true
+  },
+  {
+    "name": "Oszczędzanie baterii",
+    "file": "battery-saver.js",
+    "icon": "🔋",
+    "version": "1.0",
+    "category": "Narzędzia",
+    "description": "Zatrzymuje ruchomą tapetę i animacje: zawsze albo dopiero, gdy bateria spadnie poniżej 30%",
+    "uses": "Sprawdza poziom baterii i zapisuje w telefonie Twój wybór.",
+    "changes": "Pierwsza wersja.",
+    "tool": "Kiedy oszczędzać",
+    "optional": true,
+    "enabled": true
+  },
+  {
+    "name": "Powiadomienia",
+    "file": "wak-notifications-v3.js",
+    "description": "Uruchamia je sam WAk, nie jak zwykły dodatek",
     "enabled": false
   }
 ]

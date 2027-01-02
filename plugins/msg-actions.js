@@ -93,8 +93,14 @@
   let sheetOpen = false;
   let instanceDestroyed = false;
 
+  // Podczas odpowiadania strona kilka razy przenosi kursor (menu, wiadomość, pole) i klawiatura skakała w górę i w dół.
+  // Przez ten czas nikt nie rusza kursora, a na końcu stawiamy go w polu raz.
+  let quietUntil = 0;
+  const quiet = ms => { quietUntil = ms ? Date.now() + ms : 0; };
+  for (const n of ["pointerdown", "touchstart"]) addWinListener(n, () => quiet(0), { capture: true, passive: true });
   window.__wakFocusBlockers.msgActions = el => {
     if (instanceDestroyed) return false;
+    if (Date.now() < quietUntil) return true;
     return !!(
       (sheetOpen || Date.now() < blockComposeFocusUntil) &&
       el &&
@@ -109,6 +115,32 @@
     if (className) node.className = className;
     if (text !== undefined) node.textContent = text;
     return node;
+  }
+
+  // Jednolite ikony menu (kreska 2 px, siatka 24 px), zamiast mieszanki strzałek i emoji.
+  const MENU_ICONS = {
+    reply: "M9 14 4 9l5-5M4 9h9a7 7 0 0 1 7 7v4",
+    copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+    download: "M12 4v11m-5-5 5 5 5-5M5 20h14",
+    forward: "m15 14 5-5-5-5M20 9h-9a7 7 0 0 0-7 7v4",
+    star: "m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z",
+    sticker: "M5 4h14v9l-6 7H5zM19 13h-6v7M9 9h.01M14 9h.01",
+    pin: "M9 4h6l-1 6 3 3v2H7v-2l3-3zM12 15v6",
+    edit: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4",
+    info: "M12 11v6M12 7.5v.1M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z",
+    trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"
+  };
+  function makeMenuIcon(name) {
+    const NS = "http://www.w3.org/2000/svg";
+    const box = makeEl("span", "ico");
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(NS, "path");
+    path.setAttribute("d", MENU_ICONS[name] || "");
+    svg.appendChild(path);
+    box.appendChild(svg);
+    return box;
   }
 
   function injectGlobalStyles() {
@@ -141,6 +173,7 @@
       html.wak-v62.wak-mf-on.wak-ms-stealth [data-wak-mf-card="1"],
       html.wak-v62.wak-mf-on.wak-ms-stealth [data-wak-mf-backdrop="1"],
       html.wak-v62.wak-mf-on.wak-ms-stealth [data-wak-react-bar="1"],
+      html.wak-ms-stealth [data-wak-ms-veil],
       html.wak-ms-stealth [data-wak-mf-card="1"],
       html.wak-ms-stealth [data-wak-mf-backdrop="1"],
       html.wak-ms-stealth [data-wak-react-bar="1"],
@@ -359,12 +392,6 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .preview-ver {
-      flex: 0 0 auto;
-      font-size: 10.5px;
-      color: #54656f;
-      font-weight: 600;
-    }
     .grid {
       display: flex;
       flex-direction: column;
@@ -395,9 +422,22 @@
     }
     .ico {
       width: 22px;
-      text-align: center;
-      font-size: 17px;
+      height: 22px;
       flex: 0 0 22px;
+      color: #aebac1;
+    }
+    .danger .ico {
+      color: inherit;
+    }
+    .ico svg {
+      display: block;
+      width: 22px;
+      height: 22px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
     }
   `;
 
@@ -435,6 +475,7 @@
   let stealthTimer = 0;
   let stealthPoll = 0;
   let stealthObs = null;
+  const MENU_PARTS = '[role="menu"], [role="menuitem"], [role="application"] li, [role="application"] [role="button"], ul li, [data-animate-dropdown-item="true"], [data-animate-reaction-picker="true"]';
 
   function beginStealth(maxMs = 2000) {
     document.documentElement.classList.add("wak-ms-stealth");
@@ -446,7 +487,12 @@
     }
     findReactionBarElement();
     if (document.body) {
-      stealthObs = new MutationObserver(() => {
+      stealthObs = new MutationObserver(list => {
+        // Menu dostaje zasłonę, zanim przeglądarka zdąży je narysować. Okna z pytaniem zostają widoczne.
+        for (const m of list) for (const n of m.addedNodes) {
+          if (n.nodeType !== 1 || n.id === HOST_ID || n.closest("#main, #side") || n.querySelector('#main, #side, [data-animate-modal-popup="true"]') || n.matches('[data-animate-modal-popup="true"]')) continue;
+          if (n.matches(MENU_PARTS) || n.querySelector(MENU_PARTS)) n.setAttribute("data-wak-ms-veil", "");
+        }
         findReactionBarElement();
       });
       stealthObs.observe(document.body, { childList: true, subtree: true });
@@ -471,6 +517,7 @@
       stealthObs = null;
     }
     document.documentElement.classList.remove("wak-ms-stealth");
+    document.querySelectorAll("[data-wak-ms-veil]").forEach(el => el.removeAttribute("data-wak-ms-veil"));
   }
 
   // --- WEWNETRZNE API WHATSAPPA (REAKCJE, ODPOWIEDZ, GWIAZDKA) ---
@@ -723,6 +770,15 @@
     return footer.getBoundingClientRect().height > 92;
   }
 
+  /** Podpis paska z cytatem: pusty, gdy go nie ma. Zmienia się, gdy cytujesz inną wiadomość. */
+  function quoteSign() {
+    if (!hasFooterReplyBanner()) return "";
+    const footer = document.querySelector("#main footer"), box = getComposeBox(), out = [];
+    const walk = document.createTreeWalker(footer, NodeFilter.SHOW_TEXT);
+    for (let n; (n = walk.nextNode());) if (!box?.contains(n)) out.push(n.data);
+    return "+" + out.join("|") + footer.querySelectorAll("img").length;
+  }
+
   function getComposeBox() {
     return document.querySelector('#main footer div[contenteditable="true"], #main footer [role="textbox"]');
   }
@@ -751,54 +807,104 @@
     } catch (_) {}
   }
 
-  function focusComposeInput() {
-    unlockComposeInput();
-    const input = getComposeBox();
-    if (input && document.activeElement !== input) {
-      setTimeout(() => {
-        if (document.activeElement !== input) {
-          try { prevFocusFn.call(input); } catch (_) {}
-        }
-      }, 65);
-    }
+  /** Tuż po wybraniu odpowiedzi strona potrafi na chwilę zabrać kursor z pola pisania. Oddany od razu
+   *  nie zdąży schować klawiatury. Kończy się po 1,4 s albo przy pierwszym dotknięciu ekranu. */
+  let holdEnd = null;
+  function holdCompose(onlyKeep) { // onlyKeep: pilnuje kursora, ale sam go nie stawia
+    holdEnd?.();
+    const until = performance.now() + 1400;
+    let left = 12, timer = 0, over = false;
+    const back = () => {
+      const input = getComposeBox();
+      if (over || sheetOpen || instanceDestroyed || !input || document.activeElement === input || left <= 0) return;
+      left--;
+      unlockComposeInput();
+      try { prevFocusFn.call(input, { preventScroll: true }); } catch (_) {}
+    };
+    const out = e => { if (e.target?.closest?.("#main footer")) setTimeout(back, 0); };
+    const end = () => { over = true; clearInterval(timer); document.removeEventListener("focusout", out, true); for (const n of ["pointerdown", "touchstart", "popstate"]) window.removeEventListener(n, end, true); holdEnd = null; };
+    document.addEventListener("focusout", out, true);
+    for (const n of ["pointerdown", "touchstart", "popstate"]) window.addEventListener(n, end, { capture: true, passive: true });
+    timer = setInterval(() => { if (performance.now() > until) end(); else if (!onlyKeep) back(); }, 50);
+    holdEnd = end;
+    if (!onlyKeep) back();
   }
 
-  function tryReplyInternal(msgEl, onResult) {
+  let quoteWays = 2; // ile dróg bez menu jeszcze próbować: 2 = funkcja strony i pole rozmowy, 1 = samo pole, 0 = tylko menu
+  let replyRun = 0, replyMenu = false; // numer ostatniego wyboru; czy trwa odpowiadanie przez menu
+  let asked = []; // o cytowanie czego i kiedy WAk prosił ostatnio stronę
+  /** Strona potrafi odpowiedzieć na starszy wybór po nowszym. Przez chwilę po szybkiej zmianie cytatu WAk prosi wtedy jeszcze raz o ten ostatni. */
+  function keepLastQuote(run, chat, model, again) {
+    const rivals = asked.filter(a => a.model !== model);
+    if (!rivals.length) return;
+    const until = Math.max(...rivals.map(a => a.at)) + 1500, inField = chat.composeQuotedMsg === model;
+    let sign = quoteSign(), left = 3;
+    const look = () => {
+      if (run !== replyRun || instanceDestroyed || performance.now() > until) return;
+      const now = quoteSign();
+      if (!now) return; // cytat zamknięty albo wiadomość wysłana
+      const other = inField ? chat.composeQuotedMsg && chat.composeQuotedMsg !== model : now !== sign;
+      sign = now;
+      if (other && left-- > 0) try { again(); } catch (_) { return; }
+      setTimeout(look, 40);
+    };
+    look();
+  }
+  function tryReplyInternal(msgEl, onResult, run = replyRun) {
     resolveWaInternalApis();
-    // Bez jawnej funkcji replyFn nie ruszamy chat.quotedMsg (w WA Web 2026 nie odswieza UI cytatu!)
-    if (!waApi.replyFn) {
-      onResult(false);
-      return;
-    }
-
-    const msgModel = getMsgModelFromDom(msgEl);
-    const chat = getChatForMsg(msgModel);
-    if (!msgModel || !chat) {
-      onResult(false);
-      return;
-    }
+    const msgModel = getMsgModelFromDom(msgEl), chat = getChatForMsg(msgModel);
+    const byField = chat && "composeQuotedMsg" in chat, odd = /^(revoked|e2e_notification|notification|notification_template|gp2|call_log|protocol|debug)$/.test(msgModel?.type || "");
+    if (!msgModel || !chat || odd || !quoteWays || !(waApi.replyFn && quoteWays === 2) && !byField) { onResult(false); return; }
 
     const footer = document.querySelector("#main footer");
-    const beforeH = footer ? footer.getBoundingClientRect().height : 0;
+    const beforeH = footer ? footer.getBoundingClientRect().height : 0, before = quoteSign(), old = byField ? chat.composeQuotedMsg : null;
+    const same = byField && old === msgModel;
+    const byFn = waApi.replyFn && quoteWays === 2;
 
+    const ask = () => { if (byFn) waApi.replyFn(chat, msgModel); else chat.composeQuotedMsg = msgModel; };
+    const now = performance.now();
+    asked = asked.filter(a => now - a.at < 1500);
+
+    quiet(1500);
     try {
-      waApi.replyFn(chat, msgModel);
+      if (same) { quiet(0); holdCompose(); onResult(true); keepLastQuote(run, chat, msgModel, ask); return; }
+      asked.push({ model: msgModel, at: now });
+      ask();
     } catch (err) {
+      quiet(0);
+      quoteWays--;
       console.warn("[WAk Msg v25] Reply API blad:", err);
-      onResult(false);
+      tryReplyInternal(msgEl, onResult, run);
       return;
     }
 
-    setTimeout(() => {
-      const afterH = footer ? footer.getBoundingClientRect().height : 0;
-      if (afterH >= beforeH + 20 || hasFooterReplyBanner()) {
-        console.log("[WAk Msg v25] Odpowiedz OK (internal)");
-        focusComposeInput();
+    // Pasek z cytatem wjeżdża na telefonie nawet po pół sekundy. Zbyt wczesne uznanie tego za
+    // porażkę uruchamiało drugą drogę (menu): klawiatura chowała się i wyskakiwała jeszcze raz.
+    const started = performance.now();
+    const look = () => {
+      if (run !== replyRun) return; // wybrano już inną wiadomość
+      const now = document.querySelector("#main footer"), sign = quoteSign();
+      const waited = performance.now() - started;
+      if (sign && sign !== before || !before && now && now.getBoundingClientRect().height >= beforeH + 6 || before && sign && waited >= 500 && old && old.body === msgModel.body && chat.composeQuotedMsg === msgModel) {
+        console.log("[WAk Msg v25] Odpowiedz OK (" + (byFn ? "funkcja" : "pole rozmowy") + ")");
+        finishReply();
         onResult(true);
+        keepLastQuote(run, chat, msgModel, ask);
+      } else if (waited < 900) {
+        setTimeout(look, 40);
       } else {
-        onResult(false);
+        // Ta droga tu nie działa: sprzątamy po niej i więcej jej nie próbujemy.
+        quoteWays--;
+        if (!byFn) try { chat.composeQuotedMsg = old; } catch (_) {}
+        tryReplyInternal(msgEl, onResult, run);
       }
-    }, 95);
+    };
+    setTimeout(look, 40);
+  }
+  /** Koniec odpowiadania: kursor w polu raz, a przez chwilę strona nie przenosi go z powrotem. */
+  function finishReply() {
+    quiet(500);
+    holdCompose();
   }
 
   async function tryStarInternal(msgEl) {
@@ -1472,7 +1578,16 @@
     }
   }
 
-  function waitForCondition(checkFn, maxMs, onDone) {
+  // Zaraz po starcie WAka menu WhatsAppa jest już na stronie, ale przez 300-400 ms ma rozmiar 0. Drugie otwarcie w tym czasie zamykało pierwsze.
+  function menuOnItsWay() {
+    for (const item of document.querySelectorAll('[role="menuitem"]')) {
+      if (item.closest(`#${HOST_ID}, #side, #main header, #main footer`)) continue;
+      if (!item.getBoundingClientRect().height && MENU_ITEM_RE.test(getCleanLabel(item))) return true;
+    }
+    return false;
+  }
+
+  function waitForCondition(checkFn, maxMs, onDone, coming) {
     const startT = Date.now();
     const tick = () => {
       const res = checkFn();
@@ -1480,7 +1595,8 @@
         onDone(res);
         return;
       }
-      if (Date.now() - startT >= maxMs) {
+      const waited = Date.now() - startT;
+      if (waited >= maxMs && !(waited < 1300 && coming?.())) {
         onDone(null);
         return;
       }
@@ -1609,9 +1725,11 @@
                         });
                         onOpened([]);
                       }
-                    }
+                    },
+                    menuOnItsWay
                   );
-                }
+                },
+                menuOnItsWay
               );
               return;
             }
@@ -1642,7 +1760,8 @@
                     console.log("[WAk Msg v25] Nie znaleziono v + contextmenu fail:", { btns: foundBtns });
                     onOpened([]);
                   }
-                }
+                },
+                menuOnItsWay
               );
             }
           };
@@ -1657,11 +1776,21 @@
   function executeWaMenuAction(msgEl, origTarget, matchList, opts = {}) {
     if (!msgEl || !msgEl.isConnected || waOpInFlight) return;
     lockWaOp();
+    if (opts.focusCompose) quiet(3200);
 
     const { focusCompose = false, notFoundToast = "Niedostępne dla tej wiadomości" } = opts;
 
     openWaMenuStealth(msgEl, origTarget, items => {
+      // Cytat mógł się pojawić w trakcie otwierania menu: nie wybieraj go drugi raz.
+      if (opts.already?.()) {
+        dismissNativePopups();
+        clearHoverOnMessage(msgEl);
+        unlockWaOp();
+        if (focusCompose) finishReply();
+        return;
+      }
       if (!items || items.length < 2) {
+        quiet(0);
         dismissNativePopups();
         clearHoverOnMessage(msgEl);
         setTimeout(() => {
@@ -1676,6 +1805,7 @@
       );
 
       if (!hit) {
+        quiet(0);
         dismissNativePopups();
         clearHoverOnMessage(msgEl);
         setTimeout(() => {
@@ -1701,7 +1831,7 @@
             clearTimeout(waOpSafetyTimer);
             waOpSafetyTimer = 0;
           }
-          if (focusCompose) focusComposeInput();
+          if (focusCompose) whenQuoted(finishReply);
           setTimeout(() => {
             if (!waOpInFlight) endStealth();
           }, 360);
@@ -1710,12 +1840,40 @@
     });
   }
 
+  let quoteBefore = "";
+  /** Kursor wraca dopiero razem z cytatem, więc klawiatura wyjeżdża raz. */
+  function whenQuoted(done) {
+    const from = performance.now();
+    (function look() {
+      const sign = quoteSign();
+      if (sign && sign !== quoteBefore || performance.now() - from > 700) done(); else setTimeout(look, 40);
+    })();
+  }
   function runReplyAction(msgEl, origTarget) {
-    if (!msgEl || !msgEl.isConnected || waOpInFlight) return;
+    if (!msgEl || !msgEl.isConnected || waOpInFlight && !replyMenu) return;
+    const run = ++replyRun;
+    if (waOpInFlight) { // poprzednia odpowiedź idzie przez menu: ta rusza zaraz po niej
+      const from = performance.now();
+      let free = 0;
+      (function next() {
+        if (run !== replyRun || instanceDestroyed || performance.now() - from > 4000) return;
+        if (waOpInFlight) { free = 0; setTimeout(next, 60); return; }
+        free ||= performance.now(); // jej cytat ma się najpierw pokazać, inaczej wyglądałby jak nowy
+        const sign = quoteSign();
+        if ((!sign || sign === quoteBefore) && performance.now() - free < 700) { setTimeout(next, 60); return; }
+        replyRun--;
+        runReplyAction(msgEl, origTarget);
+      })();
+      return;
+    }
+    replyMenu = false;
+    quoteBefore = quoteSign();
     tryReplyInternal(msgEl, ok => {
       if (!ok) {
+        replyMenu = !waOpInFlight;
         executeWaMenuAction(msgEl, origTarget, ["odpowiedz", "reply"], {
           focusCompose: true,
+          already: () => { const sign = quoteSign(); return !!sign && sign !== quoteBefore; },
           notFoundToast: "Nie można odpowiedzieć na tę wiadomość"
         });
       }
@@ -1878,7 +2036,6 @@
     const card = makeEl("div", "card");
     const prevBar = makeEl("div", "preview");
     prevBar.appendChild(makeEl("span", "preview-txt", getMessagePreviewLabel(msgEl)));
-    prevBar.appendChild(makeEl("span", "preview-ver", "v25"));
     card.appendChild(prevBar);
 
     const grid = makeEl("div", "grid");
@@ -1889,7 +2046,7 @@
 
     const actions = [
       {
-        ico: "↩",
+        ico: "reply",
         label: "Odpowiedz",
         allowFocus: true,
         run: (m, ot) => scheduleDomAction(m, ot, runReplyAction)
@@ -1898,7 +2055,7 @@
 
     if (msgText) {
       actions.push({
-        ico: "📋",
+        ico: "copy",
         label: "Kopiuj tekst",
         run: () => {
           const ok = copyTextToClipboard(msgText);
@@ -1909,7 +2066,7 @@
 
     if (hasMedia) {
       actions.push({
-        ico: "⬇",
+        ico: "download",
         label: "Pobierz",
         run: (m, ot) =>
           scheduleDomAction(m, ot, (msg, target) =>
@@ -1920,18 +2077,18 @@
 
     actions.push(
       {
-        ico: "↪",
+        ico: "forward",
         label: "Przekaż",
         run: (m, ot) =>
           scheduleDomAction(m, ot, (msg, target) => executeWaMenuAction(msg, target, ["przekaż", "forward"]))
       },
       {
-        ico: "⭐",
+        ico: "star",
         label: "Oznacz gwiazdką",
         run: (m, ot) => scheduleDomAction(m, ot, runStarAction)
       },
       {
-        ico: "📌",
+        ico: "pin",
         label: "Przypnij / Odepnij",
         run: (m, ot) =>
           scheduleDomAction(m, ot, (msg, target) =>
@@ -1943,7 +2100,7 @@
     const isAudioOrSticker = !!msgEl.querySelector('audio, [data-icon*="audio"], [data-icon*="ptt"], img[src*="sticker"], [data-testid*="sticker"]');
     if (!definitelyIncoming && !isAudioOrSticker) {
       actions.push({
-        ico: "✏️",
+        ico: "edit",
         label: "Edytuj",
         allowFocus: true,
         run: (m, ot) =>
@@ -1957,7 +2114,7 @@
 
     if (!definitelyIncoming) {
       actions.push({
-        ico: "ℹ️",
+        ico: "info",
         label: "Informacje o wiadomości",
         run: (m, ot) =>
           scheduleDomAction(m, ot, (msg, target) =>
@@ -1966,8 +2123,13 @@
       });
     }
 
+    // Inne dodatki mogą dołożyć tu swoje pozycje: window.__wakMsgTools.nazwa = wiadomość => ({ label, ico, run }) albo null.
+    for (const tool of Object.values(window.__wakMsgTools || {})) {
+      try { const own = tool(msgEl); if (own?.label && typeof own.run === "function") actions.push(own); } catch (_) {}
+    }
+
     actions.push({
-      ico: "🗑",
+      ico: "trash",
       label: "Usuń",
       danger: true,
       run: (m, ot) =>
@@ -1977,7 +2139,7 @@
     for (const act of actions) {
       const btn = makeEl("button", act.danger ? "btn danger" : "btn");
       btn.type = "button";
-      btn.appendChild(makeEl("span", "ico", act.ico));
+      btn.appendChild(makeMenuIcon(act.ico));
       btn.appendChild(makeEl("span", "", act.label));
       btn.addEventListener("click", ev => {
         ev.stopPropagation();
@@ -2079,6 +2241,14 @@
         e.stopImmediatePropagation();
       }
     };
+
+    // „✕” przy cytacie nie zabiera kursora z pola, więc klawiatura zostaje.
+    addWinListener("mousedown", e => {
+      const btn = e.target instanceof Element && e.target.closest('#main footer button, #main footer [role="button"]'), box = getComposeBox();
+      if (!btn || !box || !box.contains(document.activeElement) || !hasFooterReplyBanner()) return;
+      const name = ((btn.getAttribute("aria-label") || "") + " " + Array.from(btn.querySelectorAll("[data-icon]"), i => i.getAttribute("data-icon")).join(" ") + " " + (btn.querySelector("svg title")?.textContent || "")).toLowerCase();
+      if (/anuluj|zamknij|cancel|close|(^|\s|-)x(\s|-|$)/.test(name) || btn.getBoundingClientRect().bottom <= box.getBoundingClientRect().top + 4) e.preventDefault();
+    }, true);
 
     addWinListener("pointerup", swallowGhost, true);
     addWinListener("pointercancel", swallowGhost, true);

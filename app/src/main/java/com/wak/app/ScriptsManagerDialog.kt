@@ -12,7 +12,6 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -21,8 +20,7 @@ import com.google.android.material.switchmaterial.SwitchMaterial
 class ScriptsManagerDialog(
     private val context: Context,
     private val store: ScriptStore,
-    private val onReloadRequested: () -> Unit,
-    private val onSyncRemotePlugins: (((Boolean) -> Unit) -> Unit)? = null
+    private val onReloadRequested: () -> Unit
 ) {
 
     fun show() {
@@ -31,107 +29,7 @@ class ScriptsManagerDialog(
             setPadding(dp(18), dp(14), dp(18), dp(10))
         }
 
-        // 1. Przełącznik wbudowanego widoku mobilnego
-        val mobileRow = makeCardRow().apply {
-            val labelCol = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            labelCol.addView(TextView(context).apply {
-                text = "WA Mobile View (wbudowany)"
-                setTextColor(Color.parseColor("#F8FAFC"))
-                textSize = 14f
-                setTypeface(null, Typeface.BOLD)
-            })
-            labelCol.addView(TextView(context).apply {
-                text = "Dopasowuje WhatsApp Web do pionowego ekranu"
-                setTextColor(Color.parseColor("#94A3B8"))
-                textSize = 11.5f
-            })
-            val sw = SwitchMaterial(context).apply {
-                isChecked = store.isMobileViewEnabled()
-                setOnCheckedChangeListener { _, checked ->
-                    store.setMobileViewEnabled(checked)
-                }
-            }
-            addView(labelCol)
-            addView(sw)
-        }
-        content.addView(mobileRow)
-
         var dialogRef: androidx.appcompat.app.AlertDialog? = null
-
-        // 2. Opcjonalne dodatki pobierane z GitHuba (List.json -> "optional": true)
-        val remoteHeaderRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(8), dp(4), dp(6))
-        }
-        remoteHeaderRow.addView(TextView(context).apply {
-            text = "DODATKI WAK (OPCJONALNE)"
-            setTextColor(Color.parseColor("#94A3B8"))
-            textSize = 11f
-            setTypeface(null, Typeface.BOLD)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        val syncStatusText = TextView(context).apply {
-            text = ""
-            setTextColor(Color.parseColor("#64748B"))
-            textSize = 10.5f
-        }
-        remoteHeaderRow.addView(syncStatusText)
-        content.addView(remoteHeaderRow)
-
-        val remoteListContainer = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        content.addView(remoteListContainer)
-
-        fun refreshRemoteList() {
-            remoteListContainer.removeAllViews()
-            val plugins = store.loadRemotePluginsCatalog()
-            if (plugins.isEmpty()) {
-                remoteListContainer.addView(TextView(context).apply {
-                    text = "Brak opcjonalnych dodatków na liście (lub trwa pobieranie z GitHuba)."
-                    setTextColor(Color.parseColor("#94A3B8"))
-                    textSize = 12f
-                    setPadding(dp(6), dp(6), dp(6), dp(10))
-                })
-                return
-            }
-
-            for (plugin in plugins) {
-                val row = makeCardRow()
-                val left = LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        rightMargin = dp(8)
-                    }
-                }
-                left.addView(TextView(context).apply {
-                    text = plugin.name
-                    setTextColor(Color.parseColor("#F8FAFC"))
-                    textSize = 14f
-                    setTypeface(null, Typeface.BOLD)
-                })
-                if (plugin.description.isNotBlank()) {
-                    left.addView(TextView(context).apply {
-                        text = plugin.description
-                        setTextColor(Color.parseColor("#94A3B8"))
-                        textSize = 11.5f
-                    })
-                }
-                val sw = SwitchMaterial(context).apply {
-                    isChecked = store.isRemotePluginEnabled(plugin)
-                    setOnCheckedChangeListener { _, checked ->
-                        store.setRemotePluginEnabled(plugin.file, checked)
-                    }
-                }
-                row.addView(left)
-                row.addView(sw)
-                remoteListContainer.addView(row)
-            }
-        }
 
         // 3. Własne skrypty użytkownika
         val header = TextView(context).apply {
@@ -142,6 +40,12 @@ class ScriptsManagerDialog(
             setPadding(dp(4), dp(10), dp(4), dp(6))
         }
         content.addView(header)
+        content.addView(TextView(context).apply {
+            text = "Zastosuj — przeładuje WAk z wybranymi skryptami."
+            textSize = 12f
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(dp(4), 0, dp(4), dp(8))
+        })
 
         val listContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -247,7 +151,7 @@ class ScriptsManagerDialog(
                     val count = store.importPackJson(clipText)
                     if (count > 0) {
                         refreshList()
-                        Toast.makeText(context, "Zaimportowano $count skryptów — kliknij Zapisz i przeładuj", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, "Zaimportowano $count skryptów — kliknij Zastosuj", Toast.LENGTH_LONG).show()
                     } else {
                         Toast.makeText(context, "Nie znaleziono skryptów w tej paczce", Toast.LENGTH_SHORT).show()
                     }
@@ -260,25 +164,27 @@ class ScriptsManagerDialog(
         shareRow.addView(exportBtn)
         shareRow.addView(importBtn)
         content.addView(shareRow)
+        content.addView(Button(context).apply {
+            text = "+ Dodaj skrypt"
+            setAllCaps(false)
+            setOnClickListener {
+                dialogRef?.dismiss()
+                showEditor(null) { show() }
+            }
+        })
         content.addView(listContainer)
 
-        val scroll = ScrollView(context).apply {
+        val scroll = DialogContentScroll(context).apply {
             addView(content)
         }
 
-        refreshRemoteList()
         refreshList()
 
         val dialog = MaterialAlertDialogBuilder(context)
-            .setTitle("WAk — Dodatki i skrypty")
+            .setTitle("WAk — Własne skrypty")
             .setView(scroll)
-            .setPositiveButton("Zapisz i przeładuj") { _, _ ->
+            .setPositiveButton("Zastosuj") { _, _ ->
                 onReloadRequested()
-            }
-            .setNeutralButton("+ Dodaj skrypt") { _, _ ->
-                showEditor(null) {
-                    show()
-                }
             }
             .setNegativeButton("Zamknij", null)
             .create()
@@ -286,17 +192,6 @@ class ScriptsManagerDialog(
         dialogRef = dialog
         dialog.show()
 
-        if (onSyncRemotePlugins != null) {
-            syncStatusText.text = "Odświeżanie..."
-            onSyncRemotePlugins.invoke { ok ->
-                if (dialogRef?.isShowing == true) {
-                    syncStatusText.text = if (ok) "Aktualne" else "Offline"
-                    if (ok) {
-                        refreshRemoteList()
-                    }
-                }
-            }
-        }
     }
 
     private fun showEditor(existing: UserScript?, onDone: () -> Unit) {

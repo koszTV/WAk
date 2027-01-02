@@ -49,6 +49,7 @@
   const hookedSet = new Set();
   let candidateModNames = null;
   let toastTimer = 0;
+  let typingToastAt = 0;
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -72,7 +73,9 @@
     console.log("[WAk Ghost v1] ZABLOKOWANO:", entry);
     updateModalLiveStats();
 
-    if (cfg.showToast) {
+    // Przy pisaniu napis wyskakiwałby co kilka sekund i zasłaniał nazwisko. Wystarczy raz na 10 minut, reszta jest w statystykach.
+    if (cfg.showToast && (kind !== "typing" || Date.now() - typingToastAt > 600000)) {
+      if (kind === "typing") typingToastAt = Date.now();
       showMiniToast(`Zablokowano: ${detail}`);
     }
   }
@@ -817,6 +820,8 @@
 
     const btn = document.createElement("button");
     btn.id = BTN_ID;
+    btn.setAttribute("data-wak-hub-shortcut", "1");
+    window.__wakHubOpenGhost = () => { openModal(); return true; };
     btn.type = "button";
     btn.setAttribute("aria-label", "Tryb ducha");
     btn.appendChild(document.createTextNode("👻"));
