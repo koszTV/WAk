@@ -240,7 +240,7 @@ Nowe okienka WhatsAppa to `role="alertdialog"` w `[data-wds-dialog-overlay]`, a 
 
 Te okienka słuchają Escape tylko z `keyCode` 27. Escape bez kodu omija pytanie i zamyka czat, dlatego `pressEscape` w `mobile-view-v68.js` dodaje kod przy `alertdialog`, a Wstecz zamyka najpierw pytanie (potwierdzone na telefonie 30.12.2026).
 
-### 7.17 Powiadomienia bez zdjęcia, powtórki i pasek „Nie otrzymujesz powiadomień?” (naprawione 2.01.2027, na telefonie jeszcze niesprawdzone)
+### 7.17 Powiadomienia bez zdjęcia, powtórki i pasek „Nie otrzymujesz powiadomień?” (naprawione 2.01.2027; zniknięcie paska potwierdzone na telefonie, zdjęcia i powtórki jeszcze nie)
 
 - „Zdjęcie” i „Film” bez emotki i bez przycisków pochodzą z odczytu listy czatów (`source: "dom"`), która zna tylko nazwę. `settledByStore` w `wak-notifications-v3.js` pyta najpierw dane WhatsAppa: znane, przeczytane, wyciszone i stare wiadomości milczą, a nieogłoszona dostaje powiadomienie ze swojej rozmowy. Nazwa nigdy nie staje się adresem odpowiedzi.
 - Nieudane pobranie zdjęcia profilowego blokowało kolejne na 12 godzin. Teraz jest powtarzane po 20 s, 2 min i przy następnej wiadomości.
@@ -248,10 +248,11 @@ Te okienka słuchają Escape tylko z `keyCode` 27. Escape bez kodu omija pytanie
 - Do 1.3.8 skrypt powiadomień wczytywał się tylko przy starcie aplikacji, więc po „Zastosuj zmiany” działał stary. Od 1.3.9 robi to `renewNotificationScript`.
 - Test: `scripts/test-notifications.mjs` (stara wersja przez `NOTIFY_PLUGIN`).
 
-### 7.18 Rozmowa na całym ekranie (APK 1.3.9, sprawdzona na emulatorach 14–16)
+### 7.18 Rozmowa na całym ekranie (APK 1.3.9, sprawdzona na emulatorach 14–16, prawdziwa rozmowa jeszcze nie)
 
 - `IncomingCallActivity.kt`, otwierany przez `setFullScreenIntent` i `CallStyle`. Android otwiera go sam tylko przy zgaszonym lub zablokowanym ekranie; w użyciu pokazuje baner, a dotknięcie banera otwiera ekran. „Odbierz” nadal przechodzi przez blokadę WAka i jednorazowy klucz.
-- Przełącznik „Rozmowa na cały ekran” (`ScriptStore.callScreen`) przywraca zwykłe powiadomienie. Próby: `callOnTheWholeScreen`, `buttonsOfACall` (stary wygląd).
+- Przełącznik „Rozmowa na cały ekran” (`ScriptStore.callScreen`) przywraca zwykłe powiadomienie. Próby: `callOnTheWholeScreen`, `buttonsOfACall` (stary wygląd). Kopia sprzed zmiany: znacznik `backup-1.3.8` (tylko lokalnie).
+- Zwykły WhatsApp dzwoni równolegle i może zasłonić ekran WAka.
 
 ### 7.19 Strona `/login/` z zakazem mikrofonu i kamery (zmierzone 2.01.2027)
 
@@ -287,6 +288,7 @@ Te okienka słuchają Escape tylko z `keyCode` 27. Escape bez kodu omija pytanie
 
 **Do sprawdzenia na telefonie**
 
+- rozmowa na całym ekranie (7.18) i zdjęcia w powiadomieniach (7.17),
 - powiadomienia od firm,
 - wersja na prawdziwym iPhonie.
 
