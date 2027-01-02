@@ -13,7 +13,7 @@ WAk to nieoficjalna aplikacja na Androida (Kotlin + WebView), która otwiera Wha
 | Gałąź robocza | `feature/wak-hub-v1.1` (PR #1 do `main`, otwarty) |
 | `main` | `d99dfd1`, stary kod, nie ruszać |
 | APK | 1.3.9, `versionCode` 36, `applicationId` `com.wak.app`, minSdk 26, w Releases |
-| Paczka skryptów | rewizja: patrz `pack.json`, 37 plików, `minApk` 25, gałąź `wak-packs` |
+| Paczka skryptów | rewizja: patrz `pack.json`, 38 plików, `minApk` 25, gałąź `wak-packs` |
 | Theme Studio | 4.5 |
 | Kotlin | 1.3.9: rozmowa na całym ekranie (7.18) i odświeżanie skryptu powiadomień (7.17). Następny APK wydajemy dopiero na znak właściciela |
 | iPhone | wersja próbna `ios-v0.2.0` w Releases, sprawdzona tylko w symulatorze |
@@ -259,6 +259,12 @@ Te okienka słuchają Escape tylko z `keyCode` 27. Escape bez kodu omija pytanie
 - WhatsApp odsyła część nowych gości z `/` na `/login/`, a ta odpowiedź ma `Permissions-Policy: camera=(), microphone=()`. Każda próba kończy się wtedy `NotAllowedError`, choć Android dał zgodę; w konsoli widać „Permissions policy violation”. Decyduje ciasteczko `wa_ul` (`httponly`, 3 miesiące), więc wynik się nie zmienia.
 - To przyczyna odmów w próbie `cameraInACall`. Nie wiadomo, czy dotyczy zalogowanego telefonu.
 - **Ponowne wczytywanie strony ze skryptu nie pomaga** i psuło inne próby na Androidzie 16 (wycofane). Próba na emulatorze zaczyna jako nowy gość. W aplikacji nie kasuj ciasteczek WhatsAppa bez sprawdzenia, co robią z logowaniem.
+
+### 7.20 Wolne pierwsze wejście do czatu (poprawka z 2.01.2027, na telefonie jeszcze niezmierzona)
+
+- Pomiar z nagrania własnego czatu: pierwsze wejście ok. 0,9 s (kółko do 0,7 s, potem skok układu), następne ok. 0,45 s, z czego 0,3 s mija od dotknięcia do ruchu. Oszczędzanie energii w telefonie nie zmienia odczucia właściciela.
+- WhatsApp wczytuje rozmowę z wyprzedzeniem po najechaniu myszką (`WAWebPreloadChatMessagesJob`), czego na telefonie nie ma. `chat-preload.js` robi to sam dla 14 najnowszych rozmów i widocznych wierszy. Nie otwiera czatów i nie oznacza ich jako przeczytane.
+- Test: `scripts/test-chat-preload.mjs`.
 
 ### 7.7 Do obserwowania
 

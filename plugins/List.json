@@ -70,6 +70,11 @@
     "enabled": true
   },
   {
+    "name": "Chat Preload",
+    "file": "chat-preload.js",
+    "enabled": true
+  },
+  {
     "name": "Msg Actions (Swipe & Hold)",
     "file": "msg-actions.js",
     "enabled": true

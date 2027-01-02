@@ -118,6 +118,7 @@ jobs:
           node scripts/test-undo-send.mjs
           node scripts/test-icon-speed.mjs
           node scripts/test-chat-order.mjs
+          node scripts/test-chat-preload.mjs
           node scripts/test-call-rows.mjs
           node scripts/test-live-wallpaper.mjs
           node scripts/test-altus.mjs
