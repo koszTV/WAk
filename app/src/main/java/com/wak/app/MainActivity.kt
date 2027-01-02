@@ -762,7 +762,7 @@ class MainActivity : AppCompatActivity() {
             pack = activePack,
             running = runningPage ?: RunningPage.of(activePack, scriptStore),
             onPackChanged = { activePack = it },
-            onApply = { webView.reload() },
+            onApply = { renewNotificationScript(); webView.reload() },
             onOpenScripts = {
                 ScriptsManagerDialog(this, scriptStore) { webView.reload() }.show()
             },
@@ -960,6 +960,15 @@ class MainActivity : AppCompatActivity() {
             notificationScript = WebViewCompat.addDocumentStartJavaScript(wv, source, setOf("https://web.whatsapp.com:443"))
             notificationSource = source
         }
+    }
+
+    /** A new pack may carry a new script of notifications; without this it came only after WAk was started again. */
+    private fun renewNotificationScript() {
+        val old = notificationScript ?: return
+        val source = notificationSource
+        notificationScript = null
+        installNotificationScript(webView)
+        if (notificationScript == null) { notificationScript = old; notificationSource = source } else old.remove()
     }
 
     private fun openNotificationSettings() {

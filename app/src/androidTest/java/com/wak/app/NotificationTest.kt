@@ -203,6 +203,17 @@ class NotificationTest {
         answer!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         until(20, "answered") { did() == "\"no CALLVISIBLE|yes CALLWANTED\"" }
         until(10, "WAk open, notification gone") { shown() == null && activity.hasWindowFocus() }
+        // "Zastosuj zmiany" also brings the new script of notifications.
+        val source = MainActivity::class.java.getDeclaredField("notificationSource").apply { isAccessible = true }
+        val before = source.get(activity) as String
+        instrumentation.runOnMainSync {
+            source.set(activity, "an older script")
+            MainActivity::class.java.getDeclaredMethod("renewNotificationScript").apply { isAccessible = true }.invoke(activity)
+            page.reload()
+        }
+        assertEquals(before, source.get(activity))
+        SystemClock.sleep(3000L)
+        until(60, "notifications after applying") { js("document.readyState === 'complete' && !window.__did && !!window.__wakNotificationsV3?.act") == "true" }
         log("RESULT call: shown only outside WAk, declined and answered once, hidden when the caller gives up, a foreign app cannot answer")
     }
 

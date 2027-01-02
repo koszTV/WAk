@@ -245,6 +245,7 @@ Te okienka słuchają Escape tylko z `keyCode` 27. Escape bez kodu omija pytanie
 - „Zdjęcie” i „Film” bez emotki i bez przycisków pochodzą z odczytu listy czatów (`source: "dom"`), która zna tylko nazwę. `settledByStore` w `wak-notifications-v3.js` pyta najpierw dane WhatsAppa: znane, przeczytane, wyciszone i stare wiadomości milczą, a nieogłoszona dostaje powiadomienie ze swojej rozmowy. Nazwa nigdy nie staje się adresem odpowiedzi.
 - Nieudane pobranie zdjęcia profilowego blokowało kolejne na 12 godzin. Teraz jest powtarzane po 20 s, 2 min i przy następnej wiadomości.
 - Pasek WhatsAppa pojawia się po 7 dniach bez kliknięcia w jego powiadomienie. `putQuestionAside` odkłada go tak samo jak krzyżyk.
+- Do 1.3.8 skrypt powiadomień wczytywał się tylko przy starcie aplikacji, więc po „Zastosuj zmiany” działał stary. Od 1.3.9 robi to `renewNotificationScript`.
 - Test: `scripts/test-notifications.mjs` (stara wersja przez `NOTIFY_PLUGIN`).
 
 ### 7.18 Rozmowa na całym ekranie (APK 1.3.9, sprawdzona na emulatorach 14–16)
