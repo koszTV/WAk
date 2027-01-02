@@ -99,7 +99,10 @@ try {
   const candidates = [process.env.CHROMIUM_BIN, 'chromium', 'google-chrome', 'google-chrome-stable', 'chromium-browser'].filter(Boolean);
   const browser = candidates.find(c => spawnSync(c,['--version'],{stdio:'ignore'}).status===0);
   assert.ok(browser, 'Install Chromium or set CHROMIUM_BIN');
-  const res=spawnSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-networking','--no-first-run','--user-data-dir='+join(dir,'profile'),'--dump-dom','file://'+file],{encoding:'utf8',timeout:30000,maxBuffer:2*1024*1024});
+  // Seen on GitHub: the first start of the browser may end well and print nothing at all. Only that is repeated, never a failed check.
+  const open=()=>spawnSync(browser,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-networking','--no-first-run','--user-data-dir='+join(dir,'profile'),'--dump-dom','file://'+file],{encoding:'utf8',timeout:30000,maxBuffer:2*1024*1024});
+  let res=open();
+  for(let i=0;i<2&&res.status===0&&!res.stdout.trim();i++){console.log('The browser printed nothing, once more.');res=open();}
   assert.equal(res.status,0,res.error?.message || res.stderr);
   assert.match(res.stdout,/<body[^>]*data-result="pass"/,res.stdout.slice(-600));
   console.log('Mobile UI fixture: clickable selection gutters at 320/392/480px, cleanup, tab state, rejected navigation and fallback OK.');

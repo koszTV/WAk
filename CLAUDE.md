@@ -1,6 +1,6 @@
 # CLAUDE.md: kontekst pracy nad WAkiem
 
-Stan na 30.12.2026, wersja skryptów z gałęzi `wak-packs`. Ten plik jest dla każdego, kto przejmuje pracę (Claude albo człowiek). Po większej zmianie popraw rozdziały 1, 7 i 8.
+Stan na 2.01.2027, wersja skryptów z gałęzi `wak-packs`. Ten plik jest dla każdego, kto przejmuje pracę (Claude albo człowiek). Po większej zmianie popraw rozdziały 1, 7 i 8.
 
 WAk to nieoficjalna aplikacja na Androida (Kotlin + WebView), która otwiera WhatsApp Web i dokłada do niego skrypty JS: układ na telefon, motywy, powiadomienia, głosówki, notatki. Szczegóły techniczne kolejnych wersji są w `README.md`.
 
@@ -12,7 +12,7 @@ WAk to nieoficjalna aplikacja na Androida (Kotlin + WebView), która otwiera Wha
 |---|---|
 | Gałąź robocza | `feature/wak-hub-v1.1` (PR #1 do `main`, otwarty) |
 | `main` | `d99dfd1`, stary kod, nie ruszać |
-| APK | 1.3.8, `versionCode` 35, `applicationId` `com.wak.app`, minSdk 26, w Releases |
+| APK | 1.3.9, `versionCode` 36, `applicationId` `com.wak.app`, minSdk 26, w Releases |
 | Paczka skryptów | rewizja: patrz `pack.json`, 37 plików, `minApk` 25, gałąź `wak-packs` |
 | Theme Studio | 4.5 |
 | Kotlin | wszystko wydane w 1.3.7: kategorie w Hubie i przełączanie głośnika poza wątkiem strony (7.7, 7.14). Następny APK wydajemy dopiero na znak właściciela |
@@ -239,6 +239,18 @@ Naklejki, galeria, ikonki i oszczędzanie baterii są opcjonalne: na telefonie t
 Nowe okienka WhatsAppa to `role="alertdialog"` w `[data-wds-dialog-overlay]`, a nie `role="dialog"`. `unblockHitTarget` w `video-send-fix.js` brał okienko za przeszkodę nad krzyżykiem i dawał mu `pointer-events:none`, więc dotyk trafiał w zdjęcie, a WhatsApp liczył to jak „Anuluj”. Szukając okienek w skryptach, uwzględniaj oba rodzaje. Test: `scripts/test-discard-media.mjs` (stara wersja przez `VIDEO_PLUGIN`, `MOBILE_PLUGIN`). „Odrzuć” potwierdzone na telefonie 30.12.2026.
 
 Te okienka słuchają Escape tylko z `keyCode` 27. Escape bez kodu omija pytanie i zamyka czat, dlatego `pressEscape` w `mobile-view-v68.js` dodaje kod przy `alertdialog`, a Wstecz zamyka najpierw pytanie (potwierdzone na telefonie 30.12.2026).
+
+### 7.17 Powiadomienia bez zdjęcia, powtórki i pasek „Nie otrzymujesz powiadomień?” (naprawione 2.01.2027, na telefonie jeszcze niesprawdzone)
+
+- „Zdjęcie” i „Film” bez emotki i bez przycisków pochodzą z odczytu listy czatów (`source: "dom"`), która zna tylko nazwę. `settledByStore` w `wak-notifications-v3.js` pyta najpierw dane WhatsAppa: znane, przeczytane, wyciszone i stare wiadomości milczą, a nieogłoszona dostaje powiadomienie ze swojej rozmowy. Nazwa nigdy nie staje się adresem odpowiedzi.
+- Nieudane pobranie zdjęcia profilowego blokowało kolejne na 12 godzin. Teraz jest powtarzane po 20 s, 2 min i przy następnej wiadomości.
+- Pasek WhatsAppa pojawia się po 7 dniach bez kliknięcia w jego powiadomienie. `putQuestionAside` odkłada go tak samo jak krzyżyk.
+- Test: `scripts/test-notifications.mjs` (stara wersja przez `NOTIFY_PLUGIN`).
+
+### 7.18 Rozmowa na całym ekranie (APK 1.3.9, sprawdzona na emulatorach 14–16)
+
+- `IncomingCallActivity.kt`, otwierany przez `setFullScreenIntent` i `CallStyle`. Android otwiera go sam tylko przy zgaszonym lub zablokowanym ekranie; w użyciu pokazuje baner, a dotknięcie banera otwiera ekran. „Odbierz” nadal przechodzi przez blokadę WAka i jednorazowy klucz.
+- Przełącznik „Rozmowa na cały ekran” (`ScriptStore.callScreen`) przywraca zwykłe powiadomienie. Próby: `callOnTheWholeScreen`, `buttonsOfACall` (stary wygląd).
 
 ### 7.7 Do obserwowania
 
