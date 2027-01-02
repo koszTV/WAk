@@ -270,6 +270,13 @@ Te okienka słuchają Escape tylko z `keyCode` 27. Escape bez kodu omija pytanie
 - Zostało: praca samego WhatsAppa oraz skok wielkości zdjęć ok. 0,85–0,93 s przy pierwszym wejściu (przyczyna nieznana). Czatów innych osób nie mierzono.
 - Test: `scripts/test-chat-preload.mjs`.
 
+### 7.21 Poprawki po audycie 1.3.9 (2.01.2027)
+
+- **Cytowanie** (skrypt): strona może odpowiedzieć na starszy wybór po nowszym. `keepLastQuote` w `msg-actions.js` prosi wtedy jeszcze raz o ostatni, a przy odpowiadaniu przez menu drugi wybór czeka zamiast przepaść. Test: `scripts/test-reply.mjs`, układy `race` (stara wersja przez `MSG_PLUGIN`, `ALL=1 ONLY=race`).
+- **Mikrofon i kamera** (`CaptureQueue.kt`, w kodzie, czeka na następny APK): prośby strony idą po kolei i każda dostaje odpowiedź. Pusta odpowiedź Androida nie jest zgodą: liczy się stan uprawnień, a pytanie wraca najwyżej dwa razy. Test: `CaptureQueueTest`.
+- **Most `window.WAk`** (`PageBridge.kt`, czeka na następny APK): `addJavascriptInterface` daje obiekt każdej ramce i każdej stronie. Prawdziwy obiekt (`WAkNative`) wymaga teraz klucza, który dostaje tylko główna ramka `https://web.whatsapp.com`. Nowa metoda mostu **musi** mieć `key` jako pierwszy parametr i sprawdzić `known(key)`. Skrypty wołają `WAk.toast("x")` jak dawniej. Próba: `bridgeOnlyForWhatsApp`.
+- **Pamięć dodatków** (`PluginStorage`, czeka na następny APK): wspólny limit 150 MB. Plik, który maleje, da się zapisać zawsze.
+
 ### 7.7 Do obserwowania
 
 - Czy głośnik nie zrywa rozmowy. Trzy razy strona zakończyła ją 1–2 s po włączeniu głośnika, bez „Rozłącz”; przyczyna nieudowodniona. Pomiar: `getCommunicationDevice` tuż po przełączeniu czeka na Androida i zatrzymywał stronę na 0,7–1,6 s. `call-buttons.js` nie pyta teraz przez 2,5 s po przełączeniu i łączy szybkie stuknięcia. Zostało ok. 0,65 s przy wyłączaniu, w `CallSpeaker.quiet()`. Poprawka jest w APK 1.3.7, ale niesprawdzona w prawdziwej rozmowie: `CallSpeaker` przełącza we własnym wątku, a stronie odpowiada od razu. Próba: `speakerInACall`.

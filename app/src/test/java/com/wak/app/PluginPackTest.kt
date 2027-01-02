@@ -138,6 +138,24 @@ class PluginPackTest {
         } finally { dir.deleteRecursively() }
     }
 
+    @Test fun addonsShareOneLimit() {
+        val now = mapOf("a.json" to 60L, "b.json" to 30L, "b.json.bak" to 30L)
+        assertTrue(PluginStorage.fits(now, "c.json", 0L, 120L))
+        assertFalse("all files count", PluginStorage.fits(now, "c.json", 1L, 120L))
+        assertTrue("the copy of the same file does not", PluginStorage.fits(now, "b.json", 60L, 120L))
+        assertFalse(PluginStorage.fits(now, "b.json", 61L, 120L))
+        assertTrue("a full store can be tidied up", PluginStorage.fits(now, "a.json", 59L, 50L))
+        assertFalse(PluginStorage.fits(now, "a.json", 61L, 50L))
+    }
+
+    @Test fun bridgeKeyStaysInsideFunctions() {
+        val names = PageBridge.methods(MainActivity.WakBridge::class.java)
+        assertTrue(names.containsAll(listOf("toast", "storeGet", "storeSet", "saveBase64File", "setOverlayOpen", "callSpeaker", "speechAudioHint", "tilt", "hubTools")))
+        for (m in MainActivity.WakBridge::class.java.declaredMethods) if (m.name in names) assertEquals("${m.name} must take the key first", String::class.java, m.parameterTypes.firstOrNull())
+        val script = PageBridge.script("k\"ey", names)
+        assertTrue(script.contains("location.origin !== \"https://web.whatsapp.com\"")); assertTrue(script.contains("key = \"k\\\"ey\""))
+    }
+
     @Test fun picturesOnlyFromWhatsAppAndOneNotificationPerChat() {
         assertTrue(AvatarStore.allowed("https://pps.whatsapp.net/v/t61/1.jpg?oh=1&oe=2"))
         assertTrue(AvatarStore.allowed("https://media-waw1-1.cdn.whatsapp.net/v/a.jpg"))

@@ -90,7 +90,6 @@ class MainActivity : AppCompatActivity() {
     private var desktopUa: String = WakBrowserIdentity.buildDesktopUa(DEFAULT_CHROME_MAJOR)
 
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
-    private var pendingWebPermissionRequest: PermissionRequest? = null
     private val captureLog by lazy {
         val prefs = getSharedPreferences("wak_capture_log", MODE_PRIVATE)
         CaptureLog({ prefs.getString("lines", "").orEmpty() }, { prefs.edit().putString("lines", it).apply() },
@@ -104,6 +103,8 @@ class MainActivity : AppCompatActivity() {
     private var nativeNotifications: WakNotifications? = null
     private var notificationScript: ScriptHandler? = null
     private var notificationSource: String? = null
+    private val bridgeKey = java.util.UUID.randomUUID().toString()
+    private val bridgeScript by lazy { PageBridge.script(bridgeKey, PageBridge.methods(WakBridge::class.java)) }
     private val notificationSecret = java.util.UUID.randomUUID().toString()
     private var notificationBridgeReady = false
     private var pendingNotificationChat: String? = null
@@ -163,32 +164,52 @@ class MainActivity : AppCompatActivity() {
         callback.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
     }
 
-    private val mediaPermissionLauncher = registerForActivityResult(
+    private val mediaPermissionLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>> = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { grants ->
-        val req = pendingWebPermissionRequest ?: return@registerForActivityResult
-        pendingWebPermissionRequest = null
+    ) { grants -> captureQueue.answered(grants) }
 
-        val allGranted = grants.values.all { it }
-        // An interrupted question comes back empty, which counts as "all granted" below. Only noted for now.
-        if (grants.isEmpty()) noteRefusal(req, CaptureLog.Who.ANDROID, "pytanie-przerwane")
-        try {
-            if (allGranted && isWhatsAppOrigin(req.origin.toString()) && isWhatsAppOrigin(webView.url)) {
-                req.grant(req.resources)
-                if (req.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) callAudioRoute?.prepare()
-            } else {
-                // Android refuses without a question when the user has blocked it before.
-                when {
-                    allGranted -> noteRefusal(req, CaptureLog.Who.WAK, "inna-strona-po-pytaniu")
-                    grants.any { !it.value && !shouldShowRequestPermissionRationale(it.key) } -> noteRefusal(req, CaptureLog.Who.ANDROID, "brak-zgody-bez-pytania")
-                    else -> noteRefusal(req, CaptureLog.Who.ANDROID, "brak-zgody")
+    private val captureQueue: CaptureQueue<PermissionRequest> = CaptureQueue(
+        missing = { req ->
+            buildSet {
+                if (req.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) add(Manifest.permission.RECORD_AUDIO)
+                if (req.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) add(Manifest.permission.CAMERA)
+            }.filterTo(linkedSetOf()) { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+        },
+        ask = { needed ->
+            wakFeatures.suppressLockOnce()
+            mediaPermissionLauncher.launch(needed.toTypedArray())
+        },
+        grant = { req, asked ->
+            try {
+                if (asked && !(isWhatsAppOrigin(req.origin.toString()) && isWhatsAppOrigin(webView.url))) {
+                    noteRefusal(req, CaptureLog.Who.WAK, "inna-strona-po-pytaniu")
+                    req.deny()
+                } else {
+                    req.grant(req.resources)
+                    if (req.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) callAudioRoute?.prepare()
                 }
-                req.deny()
-                Toast.makeText(this, "Brak uprawnień mikrofonu/kamery", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                noteRefusal(req, CaptureLog.Who.WAK, "blad-" + e.javaClass.simpleName)
             }
-        } catch (e: Exception) {
-            noteRefusal(req, CaptureLog.Who.WAK, "blad-" + e.javaClass.simpleName)
-        }
+        },
+        refuse = { req, why, answers ->
+            noteRefusal(req, CaptureLog.Who.ANDROID, when {
+                why == CaptureQueue.Why.INTERRUPTED -> "pytanie-przerwane"
+                // Android refuses without a question when the user has blocked it before.
+                answers.any { !it.value && !shouldShowRequestPermissionRationale(it.key) } -> "brak-zgody-bez-pytania"
+                else -> "brak-zgody"
+            })
+            runCatching { req.deny() }
+            Toast.makeText(this, "Brak uprawnień mikrofonu/kamery", Toast.LENGTH_SHORT).show()
+        },
+        later = { askAgainSoon() }
+    )
+
+    /** After an interrupted question: again when WAk is on the screen and nothing else is asked over it. */
+    private fun askAgainSoon() {
+        bgHandler.postDelayed({
+            if (!isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) captureQueue.resume()
+        }, 400L)
     }
 
     private val notifPermissionLauncher = registerForActivityResult(
@@ -409,7 +430,11 @@ class MainActivity : AppCompatActivity() {
         // The trial has no native JS bridge. Everyday calls keep it: the user accepted that
         // separately, and only the exact WhatsApp Web page may load in this WebView.
         if (!callCompatibilityRestricted) {
-            wv.addJavascriptInterface(WakBridge(), "WAk")
+            wv.addJavascriptInterface(WakBridge(), PageBridge.RAW)
+            // Before any other script: they expect window.WAk. An old WebView gets it in injectPlugins.
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) runCatching {
+                WebViewCompat.addDocumentStartJavaScript(wv, bridgeScript, setOf(PageBridge.ORIGIN))
+            }
             setupNativeNotifications(wv)
             // Keep the page running off screen only when it can be told that nobody is looking.
             if (notificationBridgeReady) (wv as? WakWebView)?.awake = runCatching {
@@ -551,40 +576,12 @@ class MainActivity : AppCompatActivity() {
                         req.deny()
                         return@runOnUiThread
                     }
-                    val needed = mutableListOf<String>()
-                    if (req.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) {
-                        if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                            needed.add(Manifest.permission.RECORD_AUDIO)
-                        }
-                    }
-                    if (req.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) {
-                        if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-                            needed.add(Manifest.permission.CAMERA)
-                        }
-                    }
-
-                    if (needed.isEmpty()) {
-                        try {
-                            req.grant(req.resources)
-                            if (req.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) callAudioRoute?.prepare()
-                        } catch (e: Exception) {
-                            noteRefusal(req, CaptureLog.Who.WAK, "blad-" + e.javaClass.simpleName)
-                        }
-                    } else {
-                        // Only one question can wait; the older one never gets its answer.
-                        pendingWebPermissionRequest?.let { noteRefusal(it, CaptureLog.Who.WAK, "zastapione-nowa-prosba") }
-                        pendingWebPermissionRequest = req
-                        wakFeatures.suppressLockOnce()
-                        mediaPermissionLauncher.launch(needed.toTypedArray())
-                    }
+                    captureQueue.add(req)
                 }
             }
 
             override fun onPermissionRequestCanceled(request: PermissionRequest?) {
-                if (request != null && pendingWebPermissionRequest === request) {
-                    noteRefusal(request, CaptureLog.Who.PAGE, "wycofana-prosba")
-                    pendingWebPermissionRequest = null
-                }
+                if (request != null && captureQueue.cancel(request)) noteRefusal(request, CaptureLog.Who.PAGE, "wycofana-prosba")
             }
         }
     }
@@ -605,6 +602,7 @@ class MainActivity : AppCompatActivity() {
         val custom = if (safe) emptyList() else scriptStore.loadAll().filter { it.enabled && it.code.isNotBlank() }
         documentPluginCount = entries.count { it.file != "notify-bridge.js" || notificationScript == null }
         documentCustomCount = custom.size
+        if (!callCompatibilityRestricted) webView.evaluateJavascript(bridgeScript, null) // does nothing when the page already has it
         // Each navigation gets a token. Queued JavaScript from an old document cannot run in a new one.
         val token = JSONObject.quote(java.util.UUID.randomUUID().toString())
         val css = if (scriptStore.hideShortcutIcons()) "[data-wak-hub-shortcut='1']{display:none!important;}" else ""
@@ -1152,45 +1150,52 @@ class MainActivity : AppCompatActivity() {
         nm.notify(reqCode, notif)
     }
 
+    /** Every method takes the key first, see [PageBridge]; the page calls `WAk.toast("x")`, without it. */
     inner class WakBridge {
+        private fun known(key: String?) = key == bridgeKey
+
         @JavascriptInterface
-        fun openManager() {
+        fun openManager(key: String?) {
+            if (!known(key)) return
             runOnUiThread { openScriptsManager() }
         }
 
         @JavascriptInterface
-        fun reload() {
+        fun reload(key: String?) {
+            if (!known(key)) return
             runOnUiThread { webView.reload() }
         }
 
         /** Add-ons with a panel skip their floating icon when the Hub can open it. */
         @JavascriptInterface
-        fun hubTools(): Boolean = true
+        fun hubTools(key: String?): Boolean = if (!known(key)) false else true
 
         /** Updates that wait in the Hub; the penguin above the chats shows a dot. */
         @JavascriptInterface
-        fun packNews(): Int = packRepository.waiting(activePack)
+        fun packNews(key: String?): Int = if (!known(key)) 0 else packRepository.waiting(activePack)
 
         /** Why the microphone or the camera was refused lately; for the report. No names or addresses. */
         @JavascriptInterface
-        fun captureNotes(): String = JSONArray(captureLog.lines()).toString()
+        fun captureNotes(key: String?): String = if (!known(key)) "" else JSONArray(captureLog.lines()).toString()
 
         /** Loudspeaker of a call: "on", "off", or empty when there is nothing to switch. */
         @JavascriptInterface
-        fun callSpeaker(): String = this@MainActivity.callSpeaker.state()
+        fun callSpeaker(key: String?): String = if (!known(key)) "" else this@MainActivity.callSpeaker.state()
 
         @JavascriptInterface
-        fun setCallSpeaker(on: Boolean): Boolean = this@MainActivity.callSpeaker.set(on)
+        fun setCallSpeaker(key: String?, on: Boolean): Boolean = if (!known(key)) false else this@MainActivity.callSpeaker.set(on)
 
         /** Only shows a question; the user decides. */
         @JavascriptInterface
-        fun offerCalls() {
+        fun offerCalls(key: String?) {
+            if (!known(key)) return
             runOnUiThread { offerCallMode() }
         }
 
         /** Theme Studio: own picture on the floating button, or an empty text for the penguin. */
         @JavascriptInterface
-        fun setHubIcon(dataUrl: String?) {
+        fun setHubIcon(key: String?, dataUrl: String?) {
+            if (!known(key)) return
             val data = dataUrl.orEmpty()
             val prefix = "data:image/png;base64,"
             if (data.length > 400_000 || (data.isNotEmpty() && !data.startsWith(prefix))) return
@@ -1204,19 +1209,22 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun setOverlayOpen(open: Boolean) {
+        fun setOverlayOpen(key: String?, open: Boolean) {
+            if (!known(key)) return
             runOnUiThread { setHubButtonCovered(open) }
         }
 
         @JavascriptInterface
-        fun toast(message: String) {
+        fun toast(key: String?, message: String) {
+            if (!known(key)) return
             runOnUiThread {
                 Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
             }
         }
 
         @JavascriptInterface
-        fun notify(title: String, body: String) {
+        fun notify(key: String?, title: String, body: String) {
+            if (!known(key)) return
             runOnUiThread {
                 if (notificationScript == null && !callCompatibilityRestricted && !comparisonCleanRequested &&
                     isWhatsAppOrigin(webView.url)) showNativeNotification(title.take(120), body.take(2000))
@@ -1224,43 +1232,44 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun saveBase64File(dataUrl: String, fileName: String, mimeType: String) {
+        fun saveBase64File(key: String?, dataUrl: String, fileName: String, mimeType: String) {
+            if (!known(key)) return
             wakFeatures.saveBase64File(dataUrl, fileName, mimeType)
         }
 
         /** Private files of add-ons, see [PluginStorage]. */
         @JavascriptInterface
-        fun storeGet(name: String): String = pluginStorage.get(name)
+        fun storeGet(key: String?, name: String): String = if (!known(key)) "" else pluginStorage.get(name)
 
         @JavascriptInterface
-        fun storeSet(name: String, value: String): Boolean = pluginStorage.set(name, value)
+        fun storeSet(key: String?, name: String, value: String): Boolean = if (!known(key)) false else pluginStorage.set(name, value)
 
         /** Moving wallpapers ask for it only while they draw, see [TiltSensor]. */
         @JavascriptInterface
-        fun tilt(): String = this@MainActivity.tilt.read()
+        fun tilt(key: String?): String = if (!known(key)) "" else this@MainActivity.tilt.read()
 
         @JavascriptInterface
-        fun speechState(): String = speech.state()
+        fun speechState(key: String?): String = if (!known(key)) "" else speech.state()
 
         /** Samples of the message that is being played, as the page decoded them. They stay in memory. */
         @JavascriptInterface
-        fun speechAudio(id: String, base64: String, last: Boolean, language: String) = speech.audio(id, base64, last, language, "")
+        fun speechAudio(key: String?, id: String, base64: String, last: Boolean, language: String) { if (known(key)) speech.audio(id, base64, last, language, "") }
 
         /** [hint]: a few words that may be said. It comes with the add-on, so it can be improved without a new APK. */
         @JavascriptInterface
-        fun speechAudioHint(id: String, base64: String, last: Boolean, language: String, hint: String) = speech.audio(id, base64, last, language, hint)
+        fun speechAudioHint(key: String?, id: String, base64: String, last: Boolean, language: String, hint: String) { if (known(key)) speech.audio(id, base64, last, language, hint) }
 
         @JavascriptInterface
-        fun speechForce() = speech.force()
+        fun speechForce(key: String?) { if (known(key)) speech.force() }
 
         @JavascriptInterface
-        fun speechStop() = speech.stop()
+        fun speechStop(key: String?) { if (known(key)) speech.stop() }
 
         @JavascriptInterface
-        fun speechSetup() { runOnUiThread { speech.offer() } }
+        fun speechSetup(key: String?) { if (known(key)) runOnUiThread { speech.offer() } }
 
         @JavascriptInterface
-        fun speechManage() { runOnUiThread { speech.manage() } }
+        fun speechManage(key: String?) { if (known(key)) runOnUiThread { speech.manage() } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -1300,6 +1309,7 @@ class MainActivity : AppCompatActivity() {
         bgHandler.removeCallbacks(bgHeartbeatRunnable)
         startKeepAliveService()
         wakFeatures.onActivityResume()
+        askAgainSoon()
         openPendingNotificationChat()
         if (notificationsReady()) webView.evaluateJavascript("window.__wakNotificationsV3?.scan?.()", null)
         bgHandler.removeCallbacks(newsCheck)

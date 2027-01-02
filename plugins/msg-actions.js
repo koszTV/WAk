@@ -831,7 +831,26 @@
   }
 
   let quoteWays = 2; // ile dróg bez menu jeszcze próbować: 2 = funkcja strony i pole rozmowy, 1 = samo pole, 0 = tylko menu
-  function tryReplyInternal(msgEl, onResult) {
+  let replyRun = 0, replyMenu = false; // numer ostatniego wyboru; czy trwa odpowiadanie przez menu
+  let asked = []; // o cytowanie czego i kiedy WAk prosił ostatnio stronę
+  /** Strona potrafi odpowiedzieć na starszy wybór po nowszym. Przez chwilę po szybkiej zmianie cytatu WAk prosi wtedy jeszcze raz o ten ostatni. */
+  function keepLastQuote(run, chat, model, again) {
+    const rivals = asked.filter(a => a.model !== model);
+    if (!rivals.length) return;
+    const until = Math.max(...rivals.map(a => a.at)) + 1500, inField = chat.composeQuotedMsg === model;
+    let sign = quoteSign(), left = 3;
+    const look = () => {
+      if (run !== replyRun || instanceDestroyed || performance.now() > until) return;
+      const now = quoteSign();
+      if (!now) return; // cytat zamknięty albo wiadomość wysłana
+      const other = inField ? chat.composeQuotedMsg && chat.composeQuotedMsg !== model : now !== sign;
+      sign = now;
+      if (other && left-- > 0) try { again(); } catch (_) { return; }
+      setTimeout(look, 40);
+    };
+    look();
+  }
+  function tryReplyInternal(msgEl, onResult, run = replyRun) {
     resolveWaInternalApis();
     const msgModel = getMsgModelFromDom(msgEl), chat = getChatForMsg(msgModel);
     const byField = chat && "composeQuotedMsg" in chat, odd = /^(revoked|e2e_notification|notification|notification_template|gp2|call_log|protocol|debug)$/.test(msgModel?.type || "");
@@ -842,15 +861,20 @@
     const same = byField && old === msgModel;
     const byFn = waApi.replyFn && quoteWays === 2;
 
+    const ask = () => { if (byFn) waApi.replyFn(chat, msgModel); else chat.composeQuotedMsg = msgModel; };
+    const now = performance.now();
+    asked = asked.filter(a => now - a.at < 1500);
+
     quiet(1500);
     try {
-      if (same) { quiet(0); holdCompose(); onResult(true); return; }
-      if (byFn) waApi.replyFn(chat, msgModel); else chat.composeQuotedMsg = msgModel;
+      if (same) { quiet(0); holdCompose(); onResult(true); keepLastQuote(run, chat, msgModel, ask); return; }
+      asked.push({ model: msgModel, at: now });
+      ask();
     } catch (err) {
       quiet(0);
       quoteWays--;
       console.warn("[WAk Msg v25] Reply API blad:", err);
-      tryReplyInternal(msgEl, onResult);
+      tryReplyInternal(msgEl, onResult, run);
       return;
     }
 
@@ -858,19 +882,21 @@
     // porażkę uruchamiało drugą drogę (menu): klawiatura chowała się i wyskakiwała jeszcze raz.
     const started = performance.now();
     const look = () => {
+      if (run !== replyRun) return; // wybrano już inną wiadomość
       const now = document.querySelector("#main footer"), sign = quoteSign();
       const waited = performance.now() - started;
       if (sign && sign !== before || !before && now && now.getBoundingClientRect().height >= beforeH + 6 || before && sign && waited >= 500 && old && old.body === msgModel.body && chat.composeQuotedMsg === msgModel) {
         console.log("[WAk Msg v25] Odpowiedz OK (" + (byFn ? "funkcja" : "pole rozmowy") + ")");
         finishReply();
         onResult(true);
+        keepLastQuote(run, chat, msgModel, ask);
       } else if (waited < 900) {
         setTimeout(look, 40);
       } else {
         // Ta droga tu nie działa: sprzątamy po niej i więcej jej nie próbujemy.
         quoteWays--;
         if (!byFn) try { chat.composeQuotedMsg = old; } catch (_) {}
-        tryReplyInternal(msgEl, onResult);
+        tryReplyInternal(msgEl, onResult, run);
       }
     };
     setTimeout(look, 40);
@@ -1824,10 +1850,27 @@
     })();
   }
   function runReplyAction(msgEl, origTarget) {
-    if (!msgEl || !msgEl.isConnected || waOpInFlight) return;
+    if (!msgEl || !msgEl.isConnected || waOpInFlight && !replyMenu) return;
+    const run = ++replyRun;
+    if (waOpInFlight) { // poprzednia odpowiedź idzie przez menu: ta rusza zaraz po niej
+      const from = performance.now();
+      let free = 0;
+      (function next() {
+        if (run !== replyRun || instanceDestroyed || performance.now() - from > 4000) return;
+        if (waOpInFlight) { free = 0; setTimeout(next, 60); return; }
+        free ||= performance.now(); // jej cytat ma się najpierw pokazać, inaczej wyglądałby jak nowy
+        const sign = quoteSign();
+        if ((!sign || sign === quoteBefore) && performance.now() - free < 700) { setTimeout(next, 60); return; }
+        replyRun--;
+        runReplyAction(msgEl, origTarget);
+      })();
+      return;
+    }
+    replyMenu = false;
     quoteBefore = quoteSign();
     tryReplyInternal(msgEl, ok => {
       if (!ok) {
+        replyMenu = !waOpInFlight;
         executeWaMenuAction(msgEl, origTarget, ["odpowiedz", "reply"], {
           focusCompose: true,
           already: () => { const sign = quoteSign(); return !!sign && sign !== quoteBefore; },

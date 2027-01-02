@@ -167,4 +167,22 @@ class StoreTest {
         java.io.File(app.noBackupFilesDir, "plugin-data/chat-notes.json").delete()
         log("RESULT notes: kept after the storage of the page was cleared")
     }
+
+    /** Android puts the object of the app into every frame and every page; only WhatsApp Web itself may use it. */
+    @Test fun bridgeOnlyForWhatsApp() {
+        assertEquals("true", js("WAk.storeSet('bridge-test','secret')")); assertEquals("\"secret\"", js("WAk.storeGet('bridge-test')"))
+        assertEquals("the raw object is gone from the page", "\"undefined\"", js("typeof window.${PageBridge.RAW}"))
+        assertEquals("\"undefined\"", js("(()=>{const f=document.createElement('iframe');f.id='wak-test-frame';document.body.append(f);return typeof f.contentWindow.WAk})()"))
+        val asked = "(w=>{const o=w.${PageBridge.RAW};if(!o)return 'none';try{return JSON.stringify([o.storeGet('guess','bridge-test'),o.storeSet('guess','bridge-test','x'),o.storeGet(null,'bridge-test')])}catch(e){return 'none'}})"
+        val inFrame = js("$asked(document.getElementById('wak-test-frame').contentWindow)")!!
+        log("frame: $inFrame"); assertFalse("a frame read the store", inFrame.contains("secret"))
+        assertEquals("a frame wrote to the store", "\"secret\"", js("WAk.storeGet('bridge-test')"))
+        main { page.loadDataWithBaseURL("https://example.com/", "<html><body>other</body></html>", "text/html", "utf-8", null) }
+        until(20, "another page") { js("location.origin + document.body?.textContent")?.contains("example.comother") == true }
+        assertEquals("\"undefined\"", js("typeof window.WAk"))
+        val elsewhere = js("$asked(window)")!!
+        log("other page: $elsewhere"); assertFalse("another page read the store", elsewhere.contains("secret"))
+        java.io.File(app.noBackupFilesDir, "plugin-data/bridge-test.json").let { assertEquals("secret", it.readText()); it.delete() }
+        log("RESULT bridge: answers only to WhatsApp Web")
+    }
 }
