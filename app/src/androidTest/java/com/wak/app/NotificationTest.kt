@@ -112,6 +112,8 @@ class NotificationTest {
         // tapped in the panel like by a finger: Android opens windows only for that
         instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
         SystemClock.sleep(2000L)
+        // the one just read may still be sliding out of the panel, with a button of the same name
+        until(15, "the read one gone from the panel") { nodes().none { it.text?.contains("Kup chleb") == true } }
         fun find(): AccessibilityNodeInfo? = nodes().firstOrNull { it.text?.toString() == "Wycisz" }?.let { n -> generateSequence(n) { it.parent }.firstOrNull { it.isClickable } }
         val end = SystemClock.elapsedRealtime() + 12_000L
         while (find() == null && SystemClock.elapsedRealtime() < end) {
@@ -126,6 +128,7 @@ class NotificationTest {
         var choice: AccessibilityNodeInfo? = null
         until(12, "question") { choice = nodes().firstOrNull { it.text?.toString() == "1 tydzień" }; choice != null }
         picture("wycisz")
+        assertTrue("asked about another chat", nodes().any { it.text?.toString() == "Wycisz: Ekipa" })
         var tap = choice; while (tap != null && !tap.isClickable) tap = tap.parent
         tap!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         until(12, "muted") { of(crew)?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString() == "Wyciszono na 1 tydzień" }
