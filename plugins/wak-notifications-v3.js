@@ -136,7 +136,7 @@
     }
     if (call || !bound) { notify(title, body, ...rest); return; }
     if (toldRecently(title)) return;
-    setTimeout(() => { if (!toldRecently(title)) notify(title, body, ...rest); }, 1200);
+    setTimeout(() => { if (!toldRecently(title) && !(rest[3] === "dom" && settledByStore(title))) notify(title, body, ...rest); }, 1200);
   }
   function requireModule(name) {
     try { return typeof window.require === "function" ? window.require(name) : null; }
@@ -229,7 +229,8 @@
     return "";
   }
   // Profile pictures. The address comes from the page's own store; each one is fetched once in 12 hours.
-  const pictures = new Map();
+  // A failed attempt is repeated twice and then waits only for the next message.
+  const pictures = new Map(), AGAIN = [20000, 120000];
   function pictureUrl(value) {
     try {
       const url = new URL(value, location.href);
@@ -249,22 +250,30 @@
       return dataAvatar(canvas.toDataURL("image/jpeg", .85));
     } catch (_) { return ""; } finally { clearTimeout(timer); }
   }
-  async function picture(id) {
-    if (!chatId(id) || Date.now() - (pictures.get(id) || 0) < 12 * 3600e3) return;
-    pictures.set(id, Date.now());
+  async function picture(id, attempt = 0) {
+    if (!chatId(id) || (!attempt && Date.now() < (pictures.get(id) || 0))) return;
+    pictures.set(id, Date.now() + 12 * 3600e3);
     if (pictures.size > 300) pictures.delete(pictures.keys().next().value);
+    const failed = () => {
+      pictures.set(id, Date.now() + (AGAIN[attempt] || 0));
+      if (attempt < AGAIN.length) setTimeout(() => picture(id, attempt + 1), AGAIN[attempt]);
+    };
     try {
       const all = requireModule("WAWebCollections")?.ProfilePicThumb || collection("WAWebProfilePicThumbCollection", "ProfilePicThumbCollection");
       const wid = requireModule("WAWebWidFactory")?.createWid?.(id) || id;
-      const thumb = all?.get?.(id) || await all?.find?.(wid);
-      let url = "";
-      try { url = requireModule("WAWebProfilePicThumbGetters")?.getImg?.(thumb); } catch (_) {}
-      url = pictureUrl(url || thumb?.img || thumb?.eurl);
-      if (!url) return; // no picture, or hidden from us
+      const address = thumb => {
+        let url = "";
+        try { url = requireModule("WAWebProfilePicThumbGetters")?.getImg?.(thumb); } catch (_) {}
+        return pictureUrl(url || thumb?.img || thumb?.eurl);
+      };
+      // The entry may be there without an address: stale, or made while the page was offline.
+      const url = address(all?.get?.(id)) || address(await all?.find?.(wid));
+      if (!url) { failed(); return; } // no picture, hidden from us, or not ready yet
       const data = await shrink(url);
       // The page may be refused where the app is not.
       post({ type: "picture", chat: id, avatar: data, url: data ? "" : url });
-    } catch (_) { pictures.delete(id); }
+      if (!data) pictures.set(id, Date.now() + 600000);
+    } catch (_) { failed(); }
   }
   function publishChat(chat, id, key, body, sender = null, msg = null) {
     if (!chat || !key) return;
@@ -388,6 +397,7 @@
   function scan() {
     scans++;
     attachStore();
+    putQuestionAside();
     scanChatStore();
     watchCalls();
     const currentPane = document.getElementById("pane-side");
@@ -421,6 +431,37 @@
     for (const [key, state] of next) rows.set(key, state);
     while (rows.size > 1000) rows.delete(rows.keys().next().value);
     initial = true;
+  }
+  /** The chat behind a row of the list, when exactly one has this name. It decides whether the message is known, and the text comes from the
+   *  store, never from the row. The name alone never becomes an address for an answer. Returns true when the row needs nothing more. */
+  function settledByStore(title) {
+    if (!bound) return false;
+    const same = models(store?.Chat).filter(chat => titleOf(chat) === title);
+    if (same.length !== 1) return false;
+    const chat = same[0], id = chatId(chat.id), unread = Number(chat.unreadCount ?? chat.__x_unreadCount);
+    if (!id || !Number.isFinite(unread)) return false;
+    if (unread === 0 || chatMuted(chat)) return true; // read meanwhile, or not to be announced
+    const key = chat.lastReceivedKey || chat.__x_lastReceivedKey, serialized = key?.fromMe === false && chatId(key.remote) === id ? messageKey(key) : "";
+    if (!serialized) return false;
+    if (seen.has(serialized)) return true; // announced already, only the text in the list has changed
+    const msg = getModel(chat.msgs, key) || getModel(store?.Msg, key);
+    if (!msg) return false;
+    if (messageTime(msg) < started - 30000 || QUIET.test(kind(msg))) return true; // an older one that has just come into view
+    if (!decrypting(msg, serialized, chat)) publishChat(exactChat(id), id, serialized, describe(msg, id, chat), senderOf(msg, id), msg);
+    return true;
+  }
+  /** WhatsApp asks "Not receiving notifications?" after a week without a touch on one. WAk shows them itself, so it never sees any. */
+  let askedAside = false;
+  function putQuestionAside() {
+    if (askedAside) return;
+    const prefs = requireModule("WAWebUserPrefsNotifications");
+    if (!prefs) return;
+    askedAside = true;
+    try {
+      if (prefs.getNotReceivingNotificationsBannerDismissed?.() !== false) return;
+      prefs.setNotReceivingNotificationsBannerDismissed?.(); // the same as its own cross
+      requireModule("WAWebCmd")?.Cmd?.onNotificationInteraction?.();
+    } catch (_) {}
   }
   // The only send path: a user-initiated Android RemoteInput request, exact ID,
   // verified again in the live collection. Never mark read or retry automatically.

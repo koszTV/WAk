@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import assert from 'node:assert/strict';
-const src = readFileSync(new URL('../plugins/wak-notifications-v3.js', import.meta.url), 'utf8');
+const src = readFileSync(process.env.NOTIFY_PLUGIN || new URL('../plugins/wak-notifications-v3.js', import.meta.url), 'utf8');
 const secret = '__WAk_NOTIFICATION_SECRET__';
 const alice = { id: { _serialized: '111@c.us' }, name: 'Kontakt A' };
 const bob = { id: { _serialized: '222@lid' }, name: 'Kontakt B' };
@@ -184,6 +184,46 @@ console.log('Background handoff: bounded unread catch-up, no historic replay or 
   assert.ok(page.includes('const startAway = false;'));
   assert.deepEqual(run(page.replace('const startAway = false;', 'const startAway = true;')).view(), [true, 'hidden', false, 0]);
   console.log('Background page: awake, but reported as hidden and unfocused.');
+}
+
+// Seen on the phone on 1 January: "Zdjęcie" without a face and without buttons, still there after the chat had been read elsewhere. It came from
+// the list on the screen, which knows only a name. And a picture that failed once was not asked for again for 12 hours.
+{
+  const posts = [], prefs = { off: false, told: 0 }; let add, tries = 0, rowsNow = [];
+  const now = Math.floor(Date.now() / 1000), key = (id, k) => ({ remote: id, fromMe: false, _serialized: k });
+  const one = (id, name, unread, k, extra = {}) => ({ id: { _serialized: id }, name, unreadCount: unread, lastReceivedKey: k && key(id, k), ...extra });
+  const chats = [one('701@c.us', 'Znana', 1, 'z1'), one('702@c.us', 'Przeczytana', 0, 'p1'), one('703@c.us', 'Cicha', 2, 'c1', { mute: { isMuted: true } }),
+    one('704@c.us', 'Dawna', 3, 'd1'), one('706@c.us', 'Ta sama', 1, 's1'), one('707@c.us', 'Ta sama', 1, 's2')];
+  const msgs = new Map([['d1', { id: key('704@c.us', 'd1'), t: now - 90000, type: 'image' }]]);
+  const mods = { WAWebCollections: { Chat: { get: id => chats.find(c => c.id._serialized === id), getModelsArray: () => chats }, Msg: { on(_, f) { add = f; }, get: k => msgs.get(k?._serialized || k) },
+      ProfilePicThumb: { get: () => ({ stale: true }), async find() { tries++; if (tries < 3) throw Error('offline'); return { img: 'https://media-waw1-1.cdn.whatsapp.net/a.jpg' }; } } },
+    WAWebUserPrefsNotifications: { getNotReceivingNotificationsBannerDismissed: () => prefs.off, setNotReceivingNotificationsBannerDismissed() { prefs.off = true; } },
+    WAWebCmd: { Cmd: { onNotificationInteraction() { prefs.told++; } } } };
+  const w = { WakNativeNotifications: { postMessage: v => posts.push(JSON.parse(v)) }, require(n) { if (mods[n]) return mods[n]; throw Error('missing'); } }; w.top = w;
+  const jpeg = 'data:image/jpeg;base64,' + 'A'.repeat(40);
+  const list = { querySelectorAll: () => rowsNow };
+  runInNewContext(src, { ...context, window: w, AbortController, Blob, setTimeout: (f, ms) => setTimeout(f, ms > 2000 ? 5 : ms), fetch: async () => ({ ok: true, blob: async () => new Blob(['x']) }),
+    createImageBitmap: async () => ({ width: 200, height: 200 }), document: { ...document, getElementById: () => list, createElement: () => ({ getContext: () => ({ drawImage() {} }), toDataURL: () => jpeg }) } });
+  const api = w.__wakNotificationsV3;
+  add({ id: key('701@c.us', 'z1'), t: now, isNewMsg: true, type: 'image' });
+  await pause(60);
+  assert.deepEqual(posts.filter(p => p.type === 'picture').map(p => [p.chat, p.avatar]), [['701@c.us', jpeg]], 'a picture that failed is asked for again');
+  assert.equal(tries, 3);
+  assert.deepEqual([prefs.off, prefs.told], [true, 1], 'the question of WhatsApp is put aside, once');
+  // Ten seconds later the list changes its text.
+  const real = Date.now; Date.now = () => real() + 10000;
+  try {
+    rowsNow = ['Znana', 'Przeczytana', 'Cicha', 'Dawna', 'Ta sama', 'Obca'].map(n => unread(n, 'Zdjęcie', 1));
+    api.scan(); await pause(1400);
+  } finally { Date.now = real; }
+  assert.deepEqual(posts.filter(p => p.source === 'dom').map(p => [p.title, p.chat]), [['Ta sama', ''], ['Obca', '']], 'known, read, muted and old ones stay quiet; a name never becomes an address');
+  // A message the store has but nobody announced comes with its own chat.
+  chats[0].lastReceivedKey = key('701@c.us', 'z2'); msgs.set('z2', { id: key('701@c.us', 'z2'), t: now, type: 'video' });
+  Date.now = () => real() + 30000;
+  try { rowsNow = [unread('Znana', 'Film', 2)]; chats[0].unreadCount = 1; api.scan(); await pause(1400); } finally { Date.now = real; }
+  const late = posts.filter(p => p.key === 'z2');
+  assert.deepEqual(late.map(p => [p.chat, p.body, p.source]), [['701@c.us', '🎬 Film', 'store']]);
+  console.log('Notification from the list: only what the store does not know; pictures are asked for again; the question of WhatsApp is put aside.');
 }
 
 // Buttons of a notification, profile pictures, and disappearing after reading elsewhere.

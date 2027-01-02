@@ -14,6 +14,7 @@ Najnowszy WAk: nieoficjalna aplikacja na Androida, która otwiera WhatsApp Web i
 - Od wersji 1.3.6 „Zastosuj zmiany” w Hubie nie znika, dopóki strona naprawdę się nie przeładuje, a raport zapisuje, kiedy i dlaczego telefon odmówił mikrofonu lub kamery (bez nazw i treści).
 - Od wersji 1.3.7 dodatki w Hubie są podzielone na kategorie: Wygląd, Wiadomości, Prywatność i Narzędzia. Przełączanie głośnika w rozmowie nie zatrzymuje już na chwilę strony.
 - Od wersji 1.3.8 „Zdjęcia i filmy” otwierają galerię telefonu: siatka zdjęć, albumy i wybór wielu naraz. Stare okno z plikami wraca po wyłączeniu „Zdjęcia z galerii” w Hubie, w Ustawieniach WAka.
+- Od wersji 1.3.9 przychodząca rozmowa pokazuje się na całym ekranie, także na zablokowanym telefonie, ze zdjęciem oraz przyciskami „Odrzuć” i „Odbierz”. Gdy telefon jest w użyciu, Android pokazuje baner u góry. Wyłącznik „Rozmowa na cały ekran” jest w Hubie, w Ustawieniach WAka.
 - Dodatki do zainstalowania w Hubie: pasek ulubionych naklejek, galeria czatu, chowane ikonki i oszczędzanie baterii.
 - Notatki do czatów, własne motywy i ikonki, płynne przejścia, mniejsze wpisy o połączeniach.
 - Wiadomości od firm pokazują nazwę firmy. Jednorazowe kody WhatsApp pokazuje tylko na głównym telefonie, więc w WAku ich nie widać.
@@ -24,4 +25,4 @@ Najnowszy WAk: nieoficjalna aplikacja na Androida, która otwiera WhatsApp Web i
 
 Wymaga telefonu z procesorem ARM 64-bit.
 
-**Jeszcze niepotwierdzone na prawdziwym telefonie:** nowe przełączanie głośnika w trakcie prawdziwej rozmowy. Wcześniej kilka razy rozmowa skończyła się tuż po włączeniu głośnika, a przyczyna nie jest pewna. Reszta była sprawdzana testami kodu i na emulatorach Androida 14–16, a część także na telefonie autora.
+**Jeszcze niepotwierdzone na prawdziwym telefonie:** rozmowa na całym ekranie i nowe przełączanie głośnika w trakcie prawdziwej rozmowy. Wcześniej kilka razy rozmowa skończyła się tuż po włączeniu głośnika, a przyczyna nie jest pewna. Reszta była sprawdzana testami kodu i na emulatorach Androida 14–16, a część także na telefonie autora.

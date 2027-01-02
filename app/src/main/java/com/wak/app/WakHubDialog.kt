@@ -306,6 +306,9 @@ internal class WakHubDialog(
         page.addView(toggle("Zdjęcia z galerii", "Zdjęcia i filmy wybierasz z galerii telefonu. Po wyłączeniu wraca okno z plikami.", store.galleryPicker()) {
             store.setGalleryPicker(it)
         })
+        page.addView(toggle("Rozmowa na cały ekran", "Gdy ktoś dzwoni, a ekran jest zgaszony lub zablokowany. Po wyłączeniu zostaje samo powiadomienie.", store.callScreen()) {
+            store.setCallScreen(it)
+        })
         page.addView(toggle("Tryb awaryjny", "Na czas szukania usterki pomija dodatki i własne skrypty.", store.isSafeMode()) { store.setSafeMode(it) })
         page.addView(action("Własne skrypty (${store.loadAll().size})") { dialog?.dismiss(); onOpenScripts() })
         page.addView(action("WAk Call Diagnostics") { dialog?.dismiss(); onOpenTool("call-diagnostics") })

@@ -975,6 +975,7 @@ class MainActivity : AppCompatActivity() {
             text = "Powiadomienia Androida: " + (if (enabled && channel?.importance != NotificationManager.IMPORTANCE_NONE) "włączone" else "wyłączone") +
                 "\nOptymalizacja baterii: " + (if (unrestricted) "bez ograniczeń Doze" else "aktywna") +
                 "\nNasłuch wiadomości: " + (if (notificationsReady()) "włączony" else "wyłączony (tryb testowy lub strona niegotowa)") +
+                "\nRozmowa na cały ekran: " + (if (!scriptStore.callScreen()) "wyłączona w Hubie" else if (WakNotifications.mayFillScreen(this@MainActivity)) "włączona" else "Android nie pozwala") +
                 "\nPraca w tle i po zamknięciu: " + (if (KeepAliveService.backgroundEnabled(this@MainActivity)) "włączona" else "wyłączona") +
                 "\nUsługa: " + KeepAliveService.describeState() +
                 "\n\nWAk nie ma własnego serwera: wiadomości przychodzą tylko wtedy, gdy WAk działa i telefon ma internet. Wymuszone zatrzymanie w ustawieniach Androida wyłącza powiadomienia do następnego otwarcia."
@@ -1026,6 +1027,9 @@ class MainActivity : AppCompatActivity() {
                     .build()
                 runCatching { androidx.core.app.NotificationManagerCompat.from(app).notify(1002, n) }
             }, 5000L)
+        }
+        if (!WakNotifications.mayFillScreen(this)) action("Zezwól na rozmowę na cały ekran") {
+            if (android.os.Build.VERSION.SDK_INT >= 34) runCatching { startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName"))) }
         }
         action("Ustawienia powiadomień Androida") {
             startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))

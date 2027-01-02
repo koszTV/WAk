@@ -252,6 +252,12 @@ class ScriptStore(private val context: Context) {
         prefs.edit().putBoolean("wak_gallery_picker", on).apply()
     }
 
+    /** Off brings back the plain notification about a call. */
+    fun callScreen() = prefs.getBoolean("wak_call_screen", true)
+    fun setCallScreen(on: Boolean) {
+        prefs.edit().putBoolean("wak_call_screen", on).apply()
+    }
+
     fun hideShortcutIcons() = prefs.getBoolean("wak_hide_shortcuts", false)
     fun setHideShortcutIcons(hidden: Boolean) {
         prefs.edit().putBoolean("wak_hide_shortcuts", hidden).apply()

@@ -70,7 +70,7 @@ class NotificationTest {
         until(90, "notifications in the page") { js("document.readyState === 'complete' && !!window.__wakNotificationsV3?.act") == "true" }
         SystemClock.sleep(3000L)
     }
-    @After fun close() { instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE.takeIf { android.os.Build.VERSION.SDK_INT >= 31 } ?: AccessibilityService.GLOBAL_ACTION_HOME); shade.cancelAll(); instrumentation.runOnMainSync { activity.finish() }; SystemClock.sleep(3000L) }
+    @After fun close() { ScriptStore(app).setCallScreen(true); instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE.takeIf { android.os.Build.VERSION.SDK_INT >= 31 } ?: AccessibilityService.GLOBAL_ACTION_HOME); shade.cancelAll(); instrumentation.runOnMainSync { activity.finish() }; SystemClock.sleep(3000L) }
 
     @Test fun buttonsOfNotifications() {
         js("""(() => { const real = window.require, pic = (c, t) => { const e = document.createElement('canvas'); e.width = e.height = 160; const x = e.getContext('2d'); x.fillStyle = c; x.fillRect(0, 0, 160, 160); x.fillStyle = '#fff'; x.font = '90px sans-serif'; x.fillText(t, 45, 112); return e.toDataURL('image/jpeg', .8); };
@@ -145,8 +145,8 @@ class NotificationTest {
         log("RESULT notifications: picture, sender in a group, read, mute with a question, undo, cleared after reading elsewhere")
     }
 
-    /** The window of the call and its two buttons are played by the test; notifications, touches and opening WAk are real. */
-    @Test fun buttonsOfACall() {
+    /** The window of the call and its two buttons, played by the test. */
+    private fun playCalls() {
         js("""(() => { const real = window.require; window.__did = [];
             const ola = { id: { _serialized: '48500100100@c.us' }, name: 'Ola Nowak', unreadCount: 0 };
             const calls = { activeCall: null, on() {}, off() {} };
@@ -159,6 +159,12 @@ class NotificationTest {
             window.__stop = () => { calls.activeCall = null; box.innerHTML = ''; };
             window.require = n => n === 'WAWebCollections' ? { Chat: { get: id => (id?._serialized || id) === ola.id._serialized ? ola : null, getModelsArray: () => [ola], on() {}, off() {} }, Msg: { on() {}, off() {}, get: () => null } } :
                 n === 'WAWebCallCollection' ? { default: calls } : n === 'WAWebVoipWaCallEnums' ? { CallState: { ReceivedCall: 3 } } : real?.(n); })()""")
+    }
+
+    /** The window of the call and its two buttons are played by the test; notifications, touches and opening WAk are real. */
+    @Test fun buttonsOfACall() {
+        ScriptStore(app).setCallScreen(false) // the plain notification
+        playCalls()
         fun shown() = shade.activeNotifications.firstOrNull { it.id == WakNotifications.CALL_ID }?.notification
         fun did() = js("__did.join('|')")
 
@@ -198,5 +204,51 @@ class NotificationTest {
         until(20, "answered") { did() == "\"no CALLVISIBLE|yes CALLWANTED\"" }
         until(10, "WAk open, notification gone") { shown() == null && activity.hasWindowFocus() }
         log("RESULT call: shown only outside WAk, declined and answered once, hidden when the caller gives up, a foreign app cannot answer")
+    }
+
+    /** The call screen: after a touch on the notification, above the lock screen, closed when the caller gives up, and answering. */
+    @Test fun callOnTheWholeScreen() {
+        ScriptStore(app).setCallScreen(true)
+        playCalls()
+        val power = app.getSystemService(android.os.PowerManager::class.java)
+        fun shown() = shade.activeNotifications.firstOrNull { it.id == WakNotifications.CALL_ID }?.notification
+        fun did() = js("__did.join('|')")
+        fun button(title: String) = nodes().firstOrNull { it.contentDescription?.toString() == title && it.isClickable && it.packageName?.toString() == app.packageName }
+        fun touch(title: String) { until(8, "button $title") { button(title) != null }; button(title)!!.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+        assertTrue("Android allows the call screen", WakNotifications.mayFillScreen(app))
+
+        js("__ring('CALLVISIBLE')"); SystemClock.sleep(4500L)
+        assertNull("WhatsApp's own window is enough while WAk is open", shown()); assertFalse(IncomingCallActivity.isShown("CALLVISIBLE"))
+        js("__stop()"); SystemClock.sleep(1500L)
+
+        // The phone is in use: a banner, and the screen only after a touch.
+        instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME); SystemClock.sleep(1500L)
+        js("__ring('CALLINUSE')"); until(12, "notification") { shown() != null }
+        assertNotNull(shown()!!.fullScreenIntent)
+        if (android.os.Build.VERSION.SDK_INT >= 31) assertTrue(shown()!!.extras.getString(Notification.EXTRA_TEMPLATE).orEmpty().contains("CallStyle"))
+        SystemClock.sleep(1500L); assertFalse("nothing jumps out while the phone is in use", IncomingCallActivity.isShown("CALLINUSE"))
+        picture("baner")
+        shown()!!.contentIntent.send()
+        until(12, "call screen after a touch") { IncomingCallActivity.isShown("CALLINUSE") }
+        SystemClock.sleep(4500L); assertTrue("it stays while it rings", IncomingCallActivity.isShown("CALLINUSE"))
+        assertTrue(nodes().any { it.text?.toString() == "Ola Nowak" }); picture("ekran-rozmowy")
+        touch("Odrzuć")
+        until(12, "declined") { did() == "\"no CALLINUSE\"" && shown() == null && !IncomingCallActivity.isShown("CALLINUSE") }
+
+        // Locked and dark: Android opens the screen itself.
+        instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
+        until(12, "dark screen") { !power.isInteractive }; SystemClock.sleep(2500L)
+        js("__ring('CALLLOCKED')")
+        until(15, "call screen on a locked phone") { IncomingCallActivity.isShown("CALLLOCKED") && power.isInteractive }
+        picture("zablokowany")
+        js("__stop()"); until(8, "the caller gave up") { !IncomingCallActivity.isShown("CALLLOCKED") && shown() == null }
+
+        if (power.isInteractive) instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
+        until(12, "dark again") { !power.isInteractive }; SystemClock.sleep(2500L)
+        js("__ring('CALLWANTED')"); until(15, "call screen again") { IncomingCallActivity.isShown("CALLWANTED") && power.isInteractive }
+        SystemClock.sleep(1500L); touch("Odbierz")
+        until(25, "answered") { did() == "\"no CALLINUSE|yes CALLWANTED\"" }
+        until(10, "WAk open, the rest gone") { shown() == null && !IncomingCallActivity.isShown("CALLWANTED") && activity.hasWindowFocus() }
+        log("RESULT call screen: banner in use, screen after a touch and on a locked phone, closed when the caller gives up, declined and answered once")
     }
 }

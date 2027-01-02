@@ -53,6 +53,7 @@ internal class WakNotifications(
     private val acts = mutableMapOf<String, Act>()
     private val callActs = mutableMapOf<String, CallAct>()
     private var shownCall = ""
+    private var shownAt = 0L
     private val avatars = avatarStore(context)
     private var nextId = kotlin.random.Random.nextInt(10_000, Int.MAX_VALUE - 100_000)
     private val self = Person.Builder().setName("Ty").build()
@@ -125,9 +126,13 @@ internal class WakNotifications(
     private fun receiveCall(data: JSONObject) {
         val call = data.optString("call").takeIf { validCall(it) } ?: return
         if (data.optString("state") != "ringing") { if (shownCall == call) hideCall(); return }
-        if (!canReceive()) { hideCall(); return } // WhatsApp's own window is on the screen
+        if (!canReceive()) { // WhatsApp's own window is on the screen, unless the call screen has just been opened above it
+            if (!IncomingCallActivity.isShown(call) && SystemClock.elapsedRealtime() - shownAt > 3000L) hideCall()
+            return
+        }
         if (shownCall == call || !manager.areNotificationsEnabled()) return
         shownCall = call
+        shownAt = SystemClock.elapsedRealtime()
         val chat = data.optString("chat").takeIf { validChat(it) }.orEmpty()
         pictureBytes(data.optString("avatar"))?.let { if (chat.isNotEmpty()) avatars.put(chat, it) }
         val title = data.optString("title").trim().take(120).ifBlank { "Nieznany numer" }
@@ -141,20 +146,29 @@ internal class WakNotifications(
         }, flags)
         val decline = PendingIntent.getBroadcast(context, CALL_ID, Intent(context, WakReplyReceiver::class.java)
             .setAction(ACTION_DECLINE).setData(Uri.fromParts("wak-call", call, null)), flags)
-        val n = NotificationCompat.Builder(context, CALL_CHANNEL).setSmallIcon(R.drawable.ic_wak_fab)
-            .setLargeIcon(avatars.get(chat) ?: initials(title)).setContentTitle(title).setContentText(text)
+        val face = avatars.get(chat) ?: initials(title)
+        ring = Ring(call, title, text, face)
+        val wide = ScriptStore(context).callScreen()
+        val screen = PendingIntent.getActivity(context, CALL_ID + 2, IncomingCallActivity.intent(context, call), flags)
+        val accept = activity(CALL_ID + 1, offerAnswer(call))
+        val builder = NotificationCompat.Builder(context, CALL_CHANNEL).setSmallIcon(R.drawable.ic_wak_fab)
+            .setLargeIcon(face).setContentTitle(title).setContentText(text)
             .setCategory(NotificationCompat.CATEGORY_CALL).setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(NotificationCompat.Builder(context, CALL_CHANNEL).setSmallIcon(R.drawable.ic_wak_fab).setContentTitle("WAk").setContentText("Dzwoni telefon").build())
-            .setContentIntent(activity(CALL_ID, null)).setTimeoutAfter(90_000L)
-            .addAction(NotificationCompat.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "Odrzuć", decline).setShowsUserInterface(false).build())
-            .addAction(NotificationCompat.Action.Builder(android.R.drawable.ic_menu_call, "Odbierz", activity(CALL_ID + 1, offerAnswer(call)))
+            .setContentIntent(if (wide) screen else activity(CALL_ID, null)).setTimeoutAfter(90_000L)
+        // Android shows the call screen at once when the phone is locked or dark, and a lasting banner when it is in use.
+        if (wide) builder.setFullScreenIntent(screen, true).setStyle(NotificationCompat.CallStyle.forIncomingCall(
+            Person.Builder().setName(title).setIcon(IconCompat.createWithBitmap(face)).setImportant(true).build(), decline, accept).setIsVideo(data.optBoolean("video")))
+        else builder.addAction(NotificationCompat.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "Odrzuć", decline).setShowsUserInterface(false).build())
+            .addAction(NotificationCompat.Action.Builder(android.R.drawable.ic_menu_call, "Odbierz", accept)
                 .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_CALL).build())
-        runCatching { manager.notify(CALL_ID, n.build()) }
+        runCatching { manager.notify(CALL_ID, builder.build()) }
     }
 
     private fun hideCall() {
         if (shownCall.isEmpty()) return
+        endRing(shownCall)
         shownCall = ""
         runCatching { manager.cancel(CALL_ID) }
     }
@@ -163,6 +177,7 @@ internal class WakNotifications(
     fun callAct(call: String, what: String, done: () -> Unit) {
         val request = UUID.randomUUID().toString()
         callActs[request] = CallAct(call, what, done)
+        endRing(call)
         runCatching { manager.cancel(CALL_ID) } // shownCall stays, so the same call does not come back
         if (!validCall(call) || !canReply()) { callActed(request, "unavailable"); return }
         val args = listOf(secret, request, call, what).joinToString(",") { JSONObject.quote(it) }
@@ -426,11 +441,22 @@ internal class WakNotifications(
         const val CALL_ID = 1010
         const val ACTION_DECLINE = "com.wak.app.DECLINE_CALL"
         const val EXTRA_ANSWER = "wak_answer_call"
+        /** What the call screen shows. Outside the instance, because WAk may move from its window to the background while it rings. */
+        internal class Ring(val call: String, val title: String, val text: String, val face: Bitmap)
+        internal var ring: Ring? = null
+            private set
+        private fun endRing(call: String) { if (ring?.call == call) ring = null; IncomingCallActivity.close(call) }
+        internal fun mayFillScreen(context: Context) = Build.VERSION.SDK_INT < 34 ||
+            context.getSystemService(NotificationManager::class.java)?.canUseFullScreenIntent() == true
         // MainActivity is open to other apps, so "answer" is accepted only with a single-use secret known to the notification alone.
         // Kept outside the instance: WAk may move from the background to its window between the touch and the answer.
         private var answer: Triple<String, String, Long>? = null
-        internal fun offerAnswer(call: String, now: Long = SystemClock.elapsedRealtime()): String =
-            UUID.randomUUID().toString().also { answer = Triple(it, call, now) }
+        // The notification and the call screen offer the same call, so they share the secret.
+        internal fun offerAnswer(call: String, now: Long = SystemClock.elapsedRealtime()): String {
+            val token = answer?.takeIf { it.second == call && now - it.third in 0..120_000L }?.first ?: UUID.randomUUID().toString()
+            answer = Triple(token, call, now)
+            return token
+        }
         internal fun takeAnswer(token: String?, now: Long = SystemClock.elapsedRealtime()): String? {
             val a = answer?.takeIf { token != null && it.first == token } ?: return null
             answer = null
