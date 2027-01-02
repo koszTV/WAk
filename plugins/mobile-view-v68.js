@@ -1576,7 +1576,10 @@
  function openTappedChat() {
  if (mode !== "list" || Date.now() < flipPending || Date.now() < exitCooldownUntil) return;
  const main = document.getElementById("main"), name = getChatName(main);
- if (name && (name !== lastChatName || !hadMain)) syncLayout();
+ if (!name || (name === lastChatName && hadMain)) return;
+ // Układ ekranu policzy samo przejście. Liczony też przed nim opóźniał ruch o ok. 30 ms.
+ if (!curRightCol && curWorkspace?.contains(main) && slideTo("in", "chat")) { userClickChatUntil = 0; lastChatName = name; return; }
+ syncLayout();
  }
 
  function findRailEl(app, side, main) {

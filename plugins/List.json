@@ -190,9 +190,9 @@
     "optional": true,
     "enabled": true,
     "icon": "🎨",
-    "version": "4.5",
+    "version": "4.6",
     "uses": "Zapisuje w telefonie Twój wygląd, tapety i ikonki.",
-    "changes": "Ulubione naklejki mają własne miejsce na ikonkę."
+    "changes": "Szybsze wejście do czatu z ramkami wiadomości."
   },
   {
     "name": "Żywe tapety",

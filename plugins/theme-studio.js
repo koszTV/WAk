@@ -261,9 +261,8 @@
     waiting.delete(el);
     for (const name of FRAME_VARS) el.style.removeProperty(name);
   }
-  function paintFrame(el, look, seed, still) {
+  function paintFrame(el, look, seed, still, w = el.offsetWidth, h = el.offsetHeight) {
     if (look) look = { ...look, first: look.first ?? el.hasAttribute("data-wak-th-corner") };
-    const w = el.offsetWidth, h = el.offsetHeight;
     if (!look || w < 20 || h < 14) { if (!look) wipeFrame(el); return; }
     const key = [look.id, look.side, look.first, w, h, look.color, look.accent || ""].join(), old = painted.get(el);
     if (old?.key === key && el.style.getPropertyValue("--wak-fr")) return;
@@ -1044,7 +1043,8 @@
   let frameKnown = new WeakSet(), frameNear = null, frameRoot = null;
   const frameSide = el => el.hasAttribute("data-wak-th-typing") ? null : frameLook[el.getAttribute("data-wak-th-b")] || null;
   const frameSeed = el => hash(el.closest("[data-id]")?.getAttribute("data-id") || "pisze");
-  const drawFrame = el => paintFrame(el, frameSide(el), frameSeed(el));
+  /** Najpierw wszystkie pomiary, potem malowanie. Na zmianę przeglądarka układała stronę od nowa dla każdego dymka (18 × 2 ms przy wejściu do czatu). */
+  const drawAll = els => { const sized = Array.from(els, el => [el, el.offsetWidth, el.offsetHeight]); for (const [el, w, h] of sized) paintFrame(el, frameSide(el), frameSeed(el), false, w, h); };
   /** Margines liczy się tylko względem tego, co się przewija, dlatego obserwator pilnuje listy wiadomości, a nie okna. */
   function watchNear(box) {
     frameNear?.disconnect();
@@ -1052,11 +1052,13 @@
     frameKnown = new WeakSet();
     frameRoot = box;
     frameNear = new IntersectionObserver(list => {
-      for (const e of list) if (e.isIntersecting) { near.add(e.target); drawFrame(e.target); } else if (e.boundingClientRect.height || !e.target.isConnected) { near.delete(e.target); wipeFrame(e.target); } // cały czat schowany na chwilę: ramki zostają
+      const fresh = [];
+      for (const e of list) if (e.isIntersecting) { near.add(e.target); fresh.push(e.target); } else if (e.boundingClientRect.height || !e.target.isConnected) { near.delete(e.target); wipeFrame(e.target); } // cały czat schowany na chwilę: ramki zostają
+      drawAll(fresh);
       burn();
     }, { root: box, rootMargin: "600px 0px" });
   }
-  const frameSize = new ResizeObserver(list => { for (const e of list) if (near.has(e.target)) drawFrame(e.target); burn(); });
+  const frameSize = new ResizeObserver(list => { drawAll(list.map(e => e.target).filter(el => near.has(el))); burn(); });
   function drawFrames() {
     if (!frameLook.in && !frameLook.out) {
       if (frameNear) { near.forEach(wipeFrame); near.clear(); frameNear.disconnect(); frameSize.disconnect(); frameNear = null; burn(); }
@@ -1073,7 +1075,7 @@
       frameNear.observe(el);
       frameSize.observe(el);
     }
-    near.forEach(drawFrame);
+    drawAll(near);
     burn();
   }
   const igniteSoon = () => { if (!waiting.size) return; clearTimeout(igniteWait); igniteWait = setTimeout(igniteNext, 220); };
@@ -1794,7 +1796,7 @@
       "RAPORT WAk · " + new Date().toLocaleString("pl-PL"),
       ...part("TELEFON", () => [
         (agent.match(/Android [\d.]+/) || ["Android ?"])[0] + " · " + (agent.match(/Chrome\/\d+/) || ["?"])[0] + " · ekran " + innerWidth + "x" + innerHeight + " x" + devicePixelRatio,
-        "aktualizacja czeka: " + ask("packNews", "?") + " · edytor 4.5",
+        "aktualizacja czeka: " + ask("packNews", "?") + " · edytor 4.6",
         "stan strony: " + (Array.from(root.classList).filter(c => c.startsWith("wak-")).join(" ") || "brak")]),
       ...part("DODATKI", () => [
         "działają: " + (Array.from(document.querySelectorAll('style[id*="wak"]'), el => el.id.replace(/[^\w-]/g, "").slice(0, 40)).join(", ") || "brak"),
