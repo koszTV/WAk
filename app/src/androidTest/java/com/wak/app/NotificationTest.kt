@@ -228,7 +228,14 @@ class NotificationTest {
         if (android.os.Build.VERSION.SDK_INT >= 31) assertTrue(shown()!!.extras.getString(Notification.EXTRA_TEMPLATE).orEmpty().contains("CallStyle"))
         SystemClock.sleep(1500L); assertFalse("nothing jumps out while the phone is in use", IncomingCallActivity.isShown("CALLINUSE"))
         picture("baner")
-        shown()!!.contentIntent.send()
+        // A real finger on the banner: Android refuses a window opened from the background by the app itself.
+        val banner = nodes().firstOrNull { it.text?.toString() == "Ola Nowak" && it.packageName?.toString() != app.packageName }
+        assertNotNull("no banner: " + nodes().mapNotNull { it.text?.toString() }.joinToString(" | ").take(500), banner)
+        val at = android.graphics.Rect().also { banner!!.getBoundsInScreen(it) }; val down = SystemClock.uptimeMillis()
+        for (what in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+            val e = android.view.MotionEvent.obtain(down, SystemClock.uptimeMillis(), what, at.exactCenterX(), at.exactCenterY(), 0)
+            e.source = android.view.InputDevice.SOURCE_TOUCHSCREEN; instrumentation.uiAutomation.injectInputEvent(e, true); e.recycle(); SystemClock.sleep(60L)
+        }
         until(12, "call screen after a touch") { IncomingCallActivity.isShown("CALLINUSE") }
         SystemClock.sleep(4500L); assertTrue("it stays while it rings", IncomingCallActivity.isShown("CALLINUSE"))
         assertTrue(nodes().any { it.text?.toString() == "Ola Nowak" }); picture("ekran-rozmowy")
