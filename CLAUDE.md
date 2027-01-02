@@ -277,6 +277,13 @@ Te okienka słuchają Escape tylko z `keyCode` 27. Escape bez kodu omija pytanie
 - **Most `window.WAk`** (`PageBridge.kt`, czeka na następny APK): `addJavascriptInterface` daje obiekt każdej ramce i każdej stronie. Prawdziwy obiekt (`WAkNative`) wymaga teraz klucza, który dostaje tylko główna ramka `https://web.whatsapp.com`. Nowa metoda mostu **musi** mieć `key` jako pierwszy parametr i sprawdzić `known(key)`. Skrypty wołają `WAk.toast("x")` jak dawniej. Próba: `bridgeOnlyForWhatsApp`.
 - **Pamięć dodatków** (`PluginStorage`, czeka na następny APK): wspólny limit 150 MB. Plik, który maleje, da się zapisać zawsze.
 
+### 7.22 Prawdziwa rozmowa na telefonie (sprawdzone 2.01.2027, APK 1.3.9)
+
+- Odebranie w WAku, 6 przełączeń głośnika co ok. 4 s, 5 szybkich stuknięć i „Rozłącz” działają. Dźwięk zmieniał się za każdym razem, rozmowa się nie zerwała.
+- Zwykły WhatsApp jest o ok. 0,9 s szybszy. Przy zgaszonym ekranie to on zajmuje cały ekran, a WAk pokazuje nad nim baner „Dzwoni” z przyciskami. Przy włączonym ekranie jego baner zasłania okno rozmowy WAka: trzeba go odsunąć w górę.
+- O jednej rozmowie przychodziły dwa powiadomienia, bo WhatsApp pisze teraz „Przychodząca rozmowa głosowa”, a WAk znał tylko „połączenie”. Naprawione w `fallback` w `wak-notifications-v3.js`, na telefonie jeszcze niesprawdzone. Test: `scripts/test-notifications.mjs`.
+- `uiautomator` nie odczytuje okna trwającej rozmowy (coś się w nim ciągle rusza). Używaj zrzutu ekranu.
+
 ### 7.7 Do obserwowania
 
 - Czy głośnik nie zrywa rozmowy. Trzy razy strona zakończyła ją 1–2 s po włączeniu głośnika, bez „Rozłącz”; przyczyna nieudowodniona. Pomiar: `getCommunicationDevice` tuż po przełączeniu czeka na Androida i zatrzymywał stronę na 0,7–1,6 s. `call-buttons.js` nie pyta teraz przez 2,5 s po przełączeniu i łączy szybkie stuknięcia. Zostało ok. 0,65 s przy wyłączaniu, w `CallSpeaker.quiet()`. Poprawka jest w APK 1.3.7, ale niesprawdzona w prawdziwej rozmowie: `CallSpeaker` przełącza we własnym wątku, a stronie odpowiada od razu. Próba: `speakerInACall`.

@@ -129,7 +129,7 @@
   const toldRecently = title => Date.now() - (told.get(title) || 0) < 8000;
   /** Browser and chat-list sources only fill in when the message store stayed silent. */
   function fallback(title, body, ...rest) {
-    const call = /połączeni|dzwoni|\bcall/i.test(body);
+    const call = /połączeni|dzwoni|\bcall|(?:przychodząca|nieodebrana)(?: grupowa)? rozmowa/i.test(body);
     if (call && nativeCalls && !/nieodebran|missed/i.test(body)) { // the notification with "Odbierz" says the same
       setTimeout(() => { if (Date.now() - rangAt > 10000) notify(title, body, ...rest); }, 1500);
       return;

@@ -380,9 +380,12 @@ console.log('Background handoff: bounded unread catch-up, no historic replay or 
   t.start('CALLAAA1');
   assert.deepEqual({ ...t.say()[0], avatar: '' }, { type: 'call', state: 'ringing', call: 'CALLAAA1', chat: '111@c.us', title: 'Kontakt A', video: true, group: false, avatar: '' });
   new t.w.Notification('Kontakt A', { body: 'Połączenie przychodzące' });
+  // The words on the phone on 2 January; a second notification covered the one with "Odbierz".
+  for (const body of ['🔔📞 Przychodząca rozmowa głosowa', 'Przychodząca rozmowa wideo', 'Przychodząca grupowa rozmowa głosowa']) new t.w.Notification('Kontakt A', { body });
   new t.w.Notification('Kontakt A', { body: 'Nieodebrane połączenie' });
+  new t.w.Notification('Kontakt A', { body: 'Nieodebrana rozmowa głosowa' });
   await pause(1700);
-  assert.deepEqual(t.posts.filter(p => p.type === 'message').map(p => p.body), ['Nieodebrane połączenie'], 'two notifications about one call');
+  assert.deepEqual(t.posts.filter(p => p.type === 'message').map(p => p.body), ['Nieodebrane połączenie', 'Nieodebrana rozmowa głosowa'], 'two notifications about one call');
   assert.equal(await t.answer('CALLAAA1', 'decline', 'wrong'), undefined);
   assert.equal(await t.answer('CALLOTHER', 'decline'), 'unavailable');
   assert.equal(await t.answer('CALLOTHER', 'accept'), 'unavailable');
