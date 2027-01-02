@@ -15,7 +15,7 @@ WAk to nieoficjalna aplikacja na Androida (Kotlin + WebView), która otwiera Wha
 | APK | 1.3.9, `versionCode` 36, `applicationId` `com.wak.app`, minSdk 26, w Releases |
 | Paczka skryptów | rewizja: patrz `pack.json`, 37 plików, `minApk` 25, gałąź `wak-packs` |
 | Theme Studio | 4.5 |
-| Kotlin | wszystko wydane w 1.3.7: kategorie w Hubie i przełączanie głośnika poza wątkiem strony (7.7, 7.14). Następny APK wydajemy dopiero na znak właściciela |
+| Kotlin | 1.3.9: rozmowa na całym ekranie (7.18) i odświeżanie skryptu powiadomień (7.17). Następny APK wydajemy dopiero na znak właściciela |
 | iPhone | wersja próbna `ios-v0.2.0` w Releases, sprawdzona tylko w symulatorze |
 
 ## 2. Zasady właściciela
@@ -253,6 +253,12 @@ Te okienka słuchają Escape tylko z `keyCode` 27. Escape bez kodu omija pytanie
 - `IncomingCallActivity.kt`, otwierany przez `setFullScreenIntent` i `CallStyle`. Android otwiera go sam tylko przy zgaszonym lub zablokowanym ekranie; w użyciu pokazuje baner, a dotknięcie banera otwiera ekran. „Odbierz” nadal przechodzi przez blokadę WAka i jednorazowy klucz.
 - Przełącznik „Rozmowa na cały ekran” (`ScriptStore.callScreen`) przywraca zwykłe powiadomienie. Próby: `callOnTheWholeScreen`, `buttonsOfACall` (stary wygląd).
 
+### 7.19 Odmowa mikrofonu i kamery po otwarciu WAka (poprawione 2.01.2027, na telefonie niepotwierdzone)
+
+- WhatsApp czasem (ok. 1 na 14 wejść) przekierowuje `/` na `/login/`, a ta odpowiedź ma `Permissions-Policy: camera=(), microphone=()`. Zakaz trwa do przeładowania strony, więc każda próba kończy się `NotAllowedError`, choć Android dał zgodę. Widać to w konsoli: „Permissions policy violation”. Tak zawiodła próba `cameraInACall` na Androidzie 15.
+- `call-camera.js` wczytuje wtedy `/` od nowa, tylko na początku strony i najwyżej 2 razy. W zapisie odmów dopisuje „strona z zakazem”.
+- Testy: `scripts/test-barred-page.mjs` (stara wersja przez `CAMERA_PLUGIN`), na emulatorze `cameraInAPageThatStartedAtLogin`.
+
 ### 7.7 Do obserwowania
 
 - Czy głośnik nie zrywa rozmowy. Trzy razy strona zakończyła ją 1–2 s po włączeniu głośnika, bez „Rozłącz”; przyczyna nieudowodniona. Pomiar: `getCommunicationDevice` tuż po przełączeniu czeka na Androida i zatrzymywał stronę na 0,7–1,6 s. `call-buttons.js` nie pyta teraz przez 2,5 s po przełączeniu i łączy szybkie stuknięcia. Zostało ok. 0,65 s przy wyłączaniu, w `CallSpeaker.quiet()`. Poprawka jest w APK 1.3.7, ale niesprawdzona w prawdziwej rozmowie: `CallSpeaker` przełącza we własnym wątku, a stronie odpowiada od razu. Próba: `speakerInACall`.
@@ -260,7 +266,7 @@ Te okienka słuchają Escape tylko z `keyCode` 27. Escape bez kodu omija pytanie
 - Przy połączonym zegarku WebView wybiera do rozmowy zegarek. Zapis dźwięku: `adb shell dumpsys audio`.
 - Odmowa mikrofonu i kamery zdarzyła się raz także na emulatorze (Android 15, `cameraInACall`), a potem 60 na 60 prób przeszło. `phone-test.sh` wypisuje teraz przy takim błędzie dziennik systemu.
 
-- Mikrofon albo kamera czasem odmawiają zaraz po ponownym otwarciu WAka. Przyczyna nieznana, czekamy na raport. Trop niesprawdzony: przerwane pytanie Androida wraca puste i `mediaPermissionLauncher` traktuje je jak zgodę (w zapisie „pytanie-przerwane”).
+- Mikrofon albo kamera czasem odmawiają zaraz po ponownym otwarciu WAka. Prawdopodobna przyczyna i poprawka: 7.19. Drugi trop, niesprawdzony: przerwane pytanie Androida wraca puste i `mediaPermissionLauncher` traktuje je jak zgodę (w zapisie „pytanie-przerwane”).
 - Karta w ostatnich aplikacjach jest szara zamiast granatowej, gdy inna aplikacja otworzy się wprost nad WAkiem. To celowe: nie ma czasu zasłonić czatu, więc zdjęcie jest zabronione.
 
 ### Naprawione i potwierdzone na telefonie

@@ -101,6 +101,18 @@ class CameraTest {
         assertEquals("presses", if (asks) "2" else "1", js("window.__t.taps"))
     }
 
+    /** WhatsApp sometimes starts at /login/, whose answer forbids the microphone and the camera until the page is loaded again. */
+    @Test fun cameraInAPageThatStartedAtLogin() {
+        val may = "(() => { const p = document.permissionsPolicy || document.featurePolicy; return !p?.allowsFeature ? 'unknown' : p.allowsFeature('microphone') && p.allowsFeature('camera') ? 'yes' : 'no'; })()"
+        js("window.__old = true; sessionStorage.removeItem('wak_barred_page'); location.href = '/login/'")
+        until(60, "a page that may use the camera") { js("!window.__old && document.readyState === 'complete' && !!window.__wakCallCameraV1") == "true" && js(may) != "\"no\"" }
+        val tries = js("JSON.parse(sessionStorage.getItem('wak_barred_page') || '[]').length")
+        js("navigator.mediaDevices.getUserMedia({ audio: true }).then(s => { s.getTracks().forEach(t => t.stop()); window.__mic = 'ok'; }, e => window.__mic = e.name)")
+        until(20, "microphone") { js("window.__mic || ''") != "\"\"" }
+        log("RESULT login page: may ${js(may)}, loaded again $tries, microphone ${js("window.__mic")}")
+        assertEquals("\"ok\"", js("window.__mic"))
+    }
+
     /** Android's own audio settings; the sound itself can only be heard on a phone. */
     @Test fun speakerInACall() {
         val audio = app.getSystemService(android.media.AudioManager::class.java)

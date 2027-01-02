@@ -5,6 +5,19 @@
 (() => {
   "use strict";
   if (window.__wakCallCameraV1) return;
+
+  // ------------------------------------------------------------ strona wczytana z zakazem mikrofonu i kamery
+  // WhatsApp czasem przekierowuje „/” na „/login/”, a ta odpowiedź ma Permissions-Policy: camera=(), microphone=().
+  // Zakaz trwa do przeładowania, także po zalogowaniu. Zwykły adres wczytujemy od nowa tylko na samym początku i najwyżej 2 razy.
+  const barred = (() => { try { const p = document.permissionsPolicy || document.featurePolicy; return !!p?.allowsFeature && !p.allowsFeature("microphone") && !p.allowsFeature("camera"); } catch (_) { return false; } })();
+  if (barred && window === window.top && performance.now() < 8000 && /^\/(login\/?)?$/.test(location.pathname)) try {
+    const KEY = "wak_barred_page", tries = JSON.parse(sessionStorage.getItem(KEY) || "[]").filter(at => Date.now() - at < 120000);
+    if (tries.length < 2) {
+      sessionStorage.setItem(KEY, JSON.stringify([...tries, Date.now()])); // bez zapisu nie ma przeładowania, więc nie ma pętli
+      console.info("[WAk] Strona zaczęła się bez prawa do mikrofonu i kamery, wczytuję ją od nowa");
+      location.replace("/");
+    }
+  } catch (_) {}
   const md = navigator.mediaDevices, NAMES = ["camera", "video_capture"];
   if (typeof md?.getUserMedia !== "function") return;
 
@@ -68,7 +81,7 @@
       const list = JSON.parse(localStorage.getItem(REFUSED) || "[]"), s = ms => (ms / 1000).toFixed(1) + " s", p = n => String(n).padStart(2, "0"), d = new Date(), now = performance.now();
       const words = WORDS.find(w => String(e?.message || "").startsWith(w));
       list.push(p(d.getDate()) + "." + p(d.getMonth() + 1) + " " + p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds()) + " · " + (ask?.audio && ask?.video ? "mikrofon i kamera" : ask?.video ? "kamera" : "mikrofon") +
-        " · błąd na stronie: " + kind(e) + (words ? " (" + words + ")" : "") + " · odpowiedź po " + s(now - from) + " · na ekranie od " + s(now - shownAt) + ", strona od " + s(now) + (document.hidden ? " · w tle" : ""));
+        " · błąd na stronie: " + kind(e) + (words ? " (" + words + ")" : "") + " · odpowiedź po " + s(now - from) + " · na ekranie od " + s(now - shownAt) + ", strona od " + s(now) + (document.hidden ? " · w tle" : "") + (barred ? " · strona z zakazem" : ""));
       localStorage.setItem(REFUSED, JSON.stringify(list.slice(-12)));
     } catch (_) {}
   }
