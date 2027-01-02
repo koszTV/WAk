@@ -113,7 +113,23 @@ class NotificationTest {
         instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
         SystemClock.sleep(2000L)
         // the one just read may still be sliding out of the panel, with a button of the same name
-        until(15, "the read one gone from the panel") { nodes().none { it.text?.contains("Kup chleb") == true } }
+        fun left() = nodes().filter { it.text?.contains("Kup chleb") == true }
+        val gone = SystemClock.elapsedRealtime() + 8000L
+        while (left().isNotEmpty() && SystemClock.elapsedRealtime() < gone) SystemClock.sleep(250L)
+        if (left().isNotEmpty()) {
+            // Does Android still have it, or does only the panel draw it?
+            fun tell(at: String) {
+                val fresh = left().map { it.refresh().toString() + (if (it.isVisibleToUser) " visible " else " hidden ") + android.graphics.Rect().also { r -> it.getBoundsInScreen(r) }.toShortString() }
+                log("LEFT $at: android has ${shade.activeNotifications.map { it.id.toString() + "/" + it.tag + "/" + it.notification.flags.toString(16) }}, read one ${WakNotifications.idFor(ola)}; panel $fresh")
+            }
+            tell("after 8 s"); picture("zostalo")
+            val dump = android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand("dumpsys notification")).bufferedReader().readLines()
+            dump.filter { it.contains("NotificationRecord(") && it.contains("com.wak.app") }.take(8).forEach { log("LEFT record " + it.trim().take(230)) }
+            instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK); SystemClock.sleep(1500L)
+            instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS); SystemClock.sleep(2500L)
+            tell("panel opened again"); picture("zostalo-2")
+            fail("the read one stayed in the panel")
+        }
         fun find(): AccessibilityNodeInfo? = nodes().firstOrNull { it.text?.toString() == "Wycisz" }?.let { n -> generateSequence(n) { it.parent }.firstOrNull { it.isClickable } }
         val end = SystemClock.elapsedRealtime() + 12_000L
         while (find() == null && SystemClock.elapsedRealtime() < end) {
