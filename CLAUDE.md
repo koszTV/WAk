@@ -260,10 +260,12 @@ Te okienka słuchają Escape tylko z `keyCode` 27. Escape bez kodu omija pytanie
 - To przyczyna odmów w próbie `cameraInACall`. Nie wiadomo, czy dotyczy zalogowanego telefonu.
 - **Ponowne wczytywanie strony ze skryptu nie pomaga** i psuło inne próby na Androidzie 16 (wycofane). Próba na emulatorze zaczyna jako nowy gość. W aplikacji nie kasuj ciasteczek WhatsAppa bez sprawdzenia, co robią z logowaniem.
 
-### 7.20 Wolne pierwsze wejście do czatu (poprawka z 2.01.2027, na telefonie jeszcze niezmierzona)
+### 7.20 Wolne pierwsze wejście do czatu (częściowo poprawione, zmierzone na telefonie 2.01.2027)
 
 - Pomiar z nagrania własnego czatu: pierwsze wejście ok. 0,9 s (kółko do 0,7 s, potem skok układu), następne ok. 0,45 s, z czego 0,3 s mija od dotknięcia do ruchu. Oszczędzanie energii w telefonie nie zmienia odczucia właściciela.
 - WhatsApp wczytuje rozmowę z wyprzedzeniem po najechaniu myszką (`WAWebPreloadChatMessagesJob`), czego na telefonie nie ma. `chat-preload.js` robi to sam dla 14 najnowszych rozmów i widocznych wierszy. Nie otwiera czatów i nie oznacza ich jako przeczytane.
+- Po zmianie (jeden pomiar): bez kółka, cała rozmowa na ekranie po ok. 0,6 s zamiast 0,85 s. Następne wejścia bez zmian, ok. 0,43 s.
+- Zostało: 0,25–0,48 s od dotknięcia do ruchu oraz skok wielkości zdjęć ok. 0,85–0,93 s przy pierwszym wejściu (przyczyna nieznana). Czatów innych osób nie mierzono.
 - Test: `scripts/test-chat-preload.mjs`.
 
 ### 7.7 Do obserwowania
