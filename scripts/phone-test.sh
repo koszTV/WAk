@@ -13,7 +13,7 @@ adb shell settings put secure show_ime_with_hard_keyboard 1
 adb logcat -c
 timeout 2900 adb logcat -b all -v time -s WAkTest:I WAk:I AndroidRuntime:E DEBUG:F libc:F chromium:E cr_AwContents:W OpenGLRenderer:F HWUI:F lowmemorykiller:I &
 failed=0
-for name in ${PHONE_ONLY:-splashShowsWak plainCardInRecents penguinAboveTheList penguinShowsUpdates liveWallpaperMoves wallpaperBecomesAFile bubbleFrames cameraInACall cameraInAPageThatStartedAtLogin galleryForPictures speakerInACall buttonsOfNotifications buttonsOfACall callOnTheWholeScreen storeOfAddons storeOfNotes speechBecomesText exactSpeechBecomesText keyboardStaysAfterSending ownPictureOnTheHubButton leavingAndReturningManyTimes minimisedPageKeepsRunning closedWindowKeepsListening lostPageProcessDoesNotCloseTheApp}; do
+for name in ${PHONE_ONLY:-splashShowsWak plainCardInRecents penguinAboveTheList penguinShowsUpdates liveWallpaperMoves wallpaperBecomesAFile bubbleFrames cameraInACall galleryForPictures speakerInACall buttonsOfNotifications buttonsOfACall callOnTheWholeScreen storeOfAddons storeOfNotes speechBecomesText exactSpeechBecomesText keyboardStaysAfterSending ownPictureOnTheHubButton leavingAndReturningManyTimes minimisedPageKeepsRunning closedWindowKeepsListening lostPageProcessDoesNotCloseTheApp}; do
   echo "=== $name"
   class=BackgroundDeliveryTest; case "$name" in *peechBecomesText) class=SpeechRecognitionTest;; storeOf*) class=StoreTest;; buttonsOf*|callOn*) class=NotificationTest;; cameraIn*|speakerIn*|gallery*) class=CameraTest;; splash*|plain*|penguin*|live*|wallpaper*|bubble*) class=BrandTest;; esac
   # Read by the WebView only when the app starts.

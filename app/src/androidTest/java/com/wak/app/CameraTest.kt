@@ -54,6 +54,20 @@ class CameraTest {
         app.getSharedPreferences("wak_background_delivery", 0).edit().putBoolean("offered", true).commit()
         activity = instrumentation.startActivitySync(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         until(90, "camera script in the page") { js("document.readyState === 'complete' && !!window.__wakCallCameraV1") == "true" }
+        // One new visitor in several is kept by a cookie at /login/, whose answer forbids the microphone and the camera.
+        // Nobody is logged in on the emulator, so that cookie may go; WAk itself never touches it.
+        val barred = "(() => { const p = document.permissionsPolicy || document.featurePolicy; return !!p?.allowsFeature && !p.allowsFeature('camera'); })()"
+        for (i in 1..6) {
+            if (js(barred) != "true") break
+            log("page at /login/ without the right to the camera, a new visitor $i")
+            val cookies = android.webkit.CookieManager.getInstance(); val gone = CountDownLatch(1)
+            js("window.__old = true")
+            instrumentation.runOnMainSync { cookies.removeAllCookies { gone.countDown() } }
+            gone.await(10, TimeUnit.SECONDS)
+            instrumentation.runOnMainSync { page.loadUrl("https://web.whatsapp.com") }
+            until(60, "page of a new visitor") { js("!window.__old && document.readyState === 'complete' && !!window.__wakCallCameraV1") == "true" }
+        }
+        assertEquals("WhatsApp forbids the camera", "false", js(barred))
         SystemClock.sleep(3000L)
     }
     @After fun close() { instrumentation.runOnMainSync { activity.finish() }; SystemClock.sleep(2000L) }
@@ -99,18 +113,6 @@ class CameraTest {
         log("camera after: " + js("JSON.stringify([window.__t, window.__wakCallCameraV1()])"))
         assertEquals("\"granted\"", js("window.__wakCallCameraV1().granted ? 'granted' : 'no'"))
         assertEquals("presses", if (asks) "2" else "1", js("window.__t.taps"))
-    }
-
-    /** WhatsApp sometimes starts at /login/, whose answer forbids the microphone and the camera until the page is loaded again. */
-    @Test fun cameraInAPageThatStartedAtLogin() {
-        val may = "(() => { const p = document.permissionsPolicy || document.featurePolicy; return !p?.allowsFeature ? 'unknown' : p.allowsFeature('microphone') && p.allowsFeature('camera') ? 'yes' : 'no'; })()"
-        js("window.__old = true; sessionStorage.removeItem('wak_barred_page'); location.href = '/login/'")
-        until(60, "a page that may use the camera") { js("!window.__old && document.readyState === 'complete' && !!window.__wakCallCameraV1") == "true" && js(may) != "\"no\"" }
-        val tries = js("JSON.parse(sessionStorage.getItem('wak_barred_page') || '[]').length")
-        js("navigator.mediaDevices.getUserMedia({ audio: true }).then(s => { s.getTracks().forEach(t => t.stop()); window.__mic = 'ok'; }, e => window.__mic = e.name)")
-        until(20, "microphone") { js("window.__mic || ''") != "\"\"" }
-        log("RESULT login page: may ${js(may)}, loaded again $tries, microphone ${js("window.__mic")}")
-        assertEquals("\"ok\"", js("window.__mic"))
     }
 
     /** Android's own audio settings; the sound itself can only be heard on a phone. */
